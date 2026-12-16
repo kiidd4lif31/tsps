@@ -18,6 +18,12 @@
       "xpScale": 3.5,
       "spareChance": 0.5,
       "spareMessage": "The Dark Lord spares your sacrifice but still rewards you for your efforts."
+    },
+    {
+      "name": "Edgeville hub gilded altar",
+      "loc": "poh_altar_saradomin_7",
+      "x": 3081, "y": 3506, "z": 0,
+      "xpScale": 3.5
     }
   ]
 }

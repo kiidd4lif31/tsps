@@ -85,7 +85,7 @@ test("the home's NPCs and objects stand where the plan puts them", () => {
   assert.deepEqual([at("Mac").x, at("Mac").y], [3092, 3498]);
   assert.deepEqual([at("Wise Old Man").x, at("Wise Old Man").y], [3086, 3498]);
   const objects = read("object-spawns.json").map((object) => object.id);
-  for (const id of [29241, 409, 31858]) assert.ok(objects.includes(id), "object " + id);
+  for (const id of [29241, 13197, 31858]) assert.ok(objects.includes(id), "object " + id);
 });
 
 test("the home pool and altars stand in their new places", () => {
@@ -94,7 +94,7 @@ test("the home pool and altars stand in their new places", () => {
     .map((object) => [object.position.x, object.position.y, object.position.z, object.face]);
   // Pool and prayer altar outside, side by side against the general store's south wall, by the Wilderness sign.
   assert.deepEqual(placed(29241), [[3083, 3505, 0, 3]], "ornate pool against the general store's south wall");
-  assert.deepEqual(placed(409), [[3081, 3506, 0, 0]], "altar against the general store's south wall");
+  assert.deepEqual(placed(13197), [[3081, 3506, 0, 0]], "gilded altar against the general store's south wall");
   assert.deepEqual(placed(31858), [[3097, 3512, 0, 0]], "Altar of the Occult against the barn's north wall, opening south into the barn");
   // Val: the extra booth beside the bank's east door "shouldn't be here". The hub spawns no bank booth;
   // the bank keeps its original booths (3096 and 3098 at 3493, 3095 at 3491 and 3489).
