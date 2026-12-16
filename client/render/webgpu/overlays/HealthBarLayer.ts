@@ -9,6 +9,9 @@ import { SpriteLoader } from "../../../rs/sprite/SpriteLoader";
 import type { OverlayHost } from "./OverlayHost";
 import type { ScreenLayer, ScreenTexture } from "./ScreenLayer";
 import { indexedSpriteToPixels } from "./textTextures";
+import { BitmapFont } from "../../../rs/font/BitmapFont";
+import { FONT_PLAIN_11 } from "../../../ui/fonts";
+import { activeHealthBarRenderer, type HealthBarQuad } from "../../../game/plugins/hdhealthbars/HealthBarRenderHook";
 
 /**
  * Port of client/ui/devoverlay/HealthBarOverlay.ts to the WebGPU screen layer. The fill
@@ -24,6 +27,9 @@ export class HealthBarLayer {
 
     private spriteTextures = new Map<number, ScreenTexture>();
     private fallbackTexture?: ScreenTexture;
+    // HD Health Bars plugin: label textures, made only while that plugin draws.
+    private pluginFont?: BitmapFont;
+    private pluginTexts = new Map<string, ScreenTexture>();
 
     private stackOffsets = new Map<number, number>();
 
@@ -123,6 +129,33 @@ export class HealthBarLayer {
 
             const centerX = Math.round(screenPos[0]);
             const centerY = Math.round(screenPos[1]);
+
+            // HD Health Bars plugin (off by default): while it runs it may draw its own bar in
+            // this slot instead. With the plugin off this is one undefined check and nothing else.
+            const pluginBars = activeHealthBarRenderer();
+            if (pluginBars) {
+                try {
+                    const result = pluginBars.drawHealthBar({
+                        entry,
+                        gameCycle,
+                        visualScale,
+                        stack: var18,
+                        defWidth: barWidth,
+                        displayDuration,
+                        fadeOutStartCycle,
+                        localPlayerId: this.host.getEffectiveControlledPlayerId() | 0,
+                        whiteTexture: () => this.ensureFallbackTexture(),
+                        textTexture: (text) => this.pluginTextTexture(text),
+                        quad: (q) => this.drawPluginQuad(q, centerX, centerY),
+                    });
+                    if (result.drawn) {
+                        if (groupKey !== undefined) stacks.set(groupKey, result.stack | 0);
+                        continue;
+                    }
+                } catch (err) {
+                    // A plugin failure falls back to the stock bar rather than losing the bar.
+                }
+            }
             const drawQuad = (
                 tex: ScreenTexture,
                 x: number,
@@ -205,6 +238,55 @@ export class HealthBarLayer {
             if (groupKey !== undefined) {
                 stacks.set(groupKey, var18 | 0);
             }
+        }
+    }
+
+    /** HD Health Bars: a tinted quad, placed like the stock bar's quads. */
+    private drawPluginQuad(q: HealthBarQuad, centerX: number, centerY: number): void {
+        this.screen.queueTexture(
+            q.texture as ScreenTexture,
+            centerX + q.x,
+            centerY + q.y,
+            q.w,
+            q.h,
+            0,
+            0,
+            q.u1 ?? 1,
+            q.v1 ?? 1,
+            q.r ?? 1,
+            q.g ?? 1,
+            q.b ?? 1,
+            q.a ?? 1,
+        );
+    }
+
+    /** HD Health Bars: a white label with a shadow, as a texture. */
+    private pluginTextTexture(text: string): { texture: unknown; w: number; h: number } | undefined {
+        const cached = this.pluginTexts.get(text);
+        if (cached) return { texture: cached, w: cached.width, h: cached.height };
+        try {
+            if (!this.pluginFont) {
+                this.pluginFont = BitmapFont.tryLoad(this.host.osrsClient.cacheSystem, FONT_PLAIN_11) ?? undefined;
+            }
+            const bmp = this.pluginFont;
+            if (!bmp) return undefined;
+            const w = Math.max(1, (bmp.measure(text) | 0) + 1);
+            const h = Math.max(1, ((bmp.maxAscent + bmp.maxDescent) | 0 || 12) + 1);
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            const c2d = canvas.getContext("2d");
+            if (!c2d) return undefined;
+            const baseline = bmp.maxAscent | 0;
+            bmp.draw(c2d, text, 1, baseline + 1, "#000000");
+            bmp.draw(c2d, text, 0, baseline, "#ffffff");
+            const image = c2d.getImageData(0, 0, w, h);
+            const texture = this.screen.createPixelTexture(new Uint8Array(image.data.buffer.slice(0)), w, h);
+            if (this.pluginTexts.size >= 128) this.pluginTexts.clear();
+            this.pluginTexts.set(text, texture);
+            return { texture, w, h };
+        } catch {
+            return undefined;
         }
     }
 

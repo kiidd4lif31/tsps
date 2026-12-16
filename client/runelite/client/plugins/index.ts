@@ -58,6 +58,7 @@ import { NpcIndicatorsPlugin } from "../../../game/plugins/npcindicators/NpcIndi
 import { PlayerIndicatorsPlugin } from "../../../game/plugins/playerindicators/PlayerIndicatorsPlugin";
 import { NotesPlugin } from "../../../game/plugins/notes/NotesPlugin";
 import { StatusBarsPlugin } from "../../../game/plugins/statusbars/StatusBarsPlugin";
+import { HdHealthBarsPlugin } from "../../../game/plugins/hdhealthbars/HdHealthBarsPlugin";
 import { StretchedModePlugin } from "../../../game/plugins/stretchedmode/StretchedModePlugin";
 import { PrayerPlugin } from "../../../game/plugins/tabreorder/PrayerPlugin";
 import { FairyRingPlugin } from "../../../game/plugins/fairyring/FairyRingPlugin";
@@ -131,6 +132,7 @@ export const CORE_PLUGINS: ReadonlyArray<PluginClass> = [
     AnimationSmoothingPlugin,
     TimersPlugin,
     StatusBarsPlugin,
+    HdHealthBarsPlugin,
     RegenMeterPlugin,
     PingGrapherPlugin,
     RunEnergyPlugin,
