@@ -3446,6 +3446,54 @@ test("a confirm entry needs a mesbox", () => {
   assert.throws(() => build({ name: "x", object: 1, level: 1, confirm: "go", steps: [] }, 0), /confirm needs a mesbox/);
 });
 
+// A player's report (Dec 2026): on Canifis, every other lap, the server took them off a roof while
+// the client drew them running in mid-air. Laps back to back, each obstacle landing where live
+// does, on a level-2 tile that is a roof (bridged), or on level 3 / the ground where live is.
+test("Canifis Rooftop: laps in a row land every obstacle on its roof tile and level", () => {
+  const CanifisRooftops = require("../plugins/areas/CanifisRooftops.plugin");
+  const { readTemplateRegion } = require("../dist/game/collision/TemplateRegionData");
+  const settings = readTemplateRegion(CanifisRooftops._test.REGION_ID).settings;
+  const canifis = course("canifis");
+  const landings = {
+    1: [3506, 3492, 2], 2: [3502, 3504, 2], 3: [3493, 3504, 2], 4: [3479, 3499, 3],
+    5: [3478, 3486, 2], 6: [3489, 3476, 3], 7: [3510, 3476, 2], 8: [3510, 3485, 0],
+  };
+  const failLanding = [3482, 3499, 0];
+  const random = Math.random;
+  try {
+    for (const [level, rolls] of [[99, [0.5]], [40, [0.99, 0.01, 0.5]]]) {
+      const player = createPlayer(3508, 3488, 0, level);
+      let roll = 0;
+      let fails = 0;
+      Math.random = () => rolls[roll++ % rolls.length];
+      for (let lap = 1; lap <= 4; lap++) {
+        for (const obstacle of [...canifis.obstacles].sort((a, b) => a.index - b.index)) {
+          const before = tileOf(player);
+          operate(player, obstacle.object, [before[0], before[1] + 1, before[2]]);
+          const at = tileOf(player);
+          if (obstacle.fail && at[2] === 0 && obstacle.index !== 8) {
+            // A failed wall jump (the course's only failing obstacle): the ground below, and the lap restarts.
+            assert.deepEqual(at, failLanding, "lap " + lap + ": the gap's fall lands below it");
+            fails++;
+            player.setLocation(new Location(3508, 3488, 0));
+            break;
+          }
+          assert.deepEqual(at, landings[obstacle.index], "lap " + lap + ", level " + level + ": obstacle " + obstacle.index);
+          if (at[2] === 2) {
+            assert.ok(CanifisRooftops._test.isRoofTile(settings, at[0], at[1]),
+              "lap " + lap + ": obstacle " + obstacle.index + " lands on a roof, not the air beside it");
+          }
+          assert.equal(player.getAttribute("agility.obstacle") ?? null, null, "unlocked after obstacle " + obstacle.index);
+        }
+      }
+      if (level === 99) assert.equal(player.getAttribute("agility.laps")?.canifis, 4, "four laps counted");
+      else assert.ok(fails > 0 && fails < 4, "level 40 both falls and finishes laps (" + fails + " falls)");
+    }
+  } finally {
+    Math.random = random;
+  }
+});
+
 // The older tests above use local fake hooks. This final test exercises the actual loader,
 // equipment producer, cache map, object-action listener and World task phases.
 test("Broken Raft checks the grapple requirements on both approaches", async (t) => {

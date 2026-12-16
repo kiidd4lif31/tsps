@@ -450,6 +450,7 @@ import type { PluginWorldMapPointEntry, RenderedWorldMapPoint } from "@runelite/
 import type { WorldMapViewport } from "./worldMap/WorldMapTypes";
 import { WorldViewManager } from "./worldview/WorldViewManager";
 import { keybindingTabFor } from "./keybindingTabs";
+import { isSceneInputBlocked } from "./input/SceneLoadInputGate";
 
 const DEVICE_OPTION_INTERFACE_SCALING = 27;
 
@@ -4506,6 +4507,8 @@ export class OsrsClient {
 
     // Client-side local route prediction (server remains authoritative).
     async routePlayerTo(tileX: number, tileY: number, running: boolean, immediate = false): Promise<void> {
+        // "Loading - please wait.": no walking (the world map's or a plugin's) until the map is built.
+        if (isSceneInputBlocked()) return;
         const worldX = tileX | 0;
         const worldY = tileY | 0;
         const run = !!running;
