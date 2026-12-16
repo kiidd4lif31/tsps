@@ -95,7 +95,7 @@ test("the home pool, altars and extra bank booth stand in their new places", () 
   // Pool and prayer altar outside, side by side against the general store's south wall, by the Wilderness sign.
   assert.deepEqual(placed(29241), [[3083, 3505, 0, 3]], "ornate pool against the general store's south wall");
   assert.deepEqual(placed(409), [[3081, 3506, 0, 0]], "altar against the general store's south wall");
-  assert.deepEqual(placed(31858), [[3097, 3512, 0, 3]], "Altar of the Occult against the barn's north wall");
+  assert.deepEqual(placed(31858), [[3097, 3512, 0, 0]], "Altar of the Occult against the barn's north wall, opening south into the barn");
   // The extra booth is inside the bank's east wall, facing west, not on the wall tile outside it.
   assert.deepEqual(placed(10355), [[3098, 3494, 0, 3]]);
   const removed = objects.filter((object) => object.remove).map((object) => [object.id, object.position.x, object.position.y]);
@@ -117,6 +117,15 @@ test("the home pool, altars and extra bank booth stand in their new places", () 
   // Thieving stalls east of the bank, same order, 4 tiles south so the fruit stall no longer blocks the east door.
   const stallY = (id) => objects.filter((o) => o.id === id && !o.remove).map((o) => [o.position.x, o.position.y]);
   assert.deepEqual([11730, 28823, 11732, 11734, 11731].map(stallY), [[[3099, 3494]], [[3099, 3492]], [[3099, 3490]], [[3099, 3488]], [[3099, 3486]]]);
+  // Facings (Val: "make sure they are facing the right way"). Stall fronts face east, toward the walkway at x 3101;
+  // the fruit stall's model is turned the other way, so it uses face 3 where the others use face 1.
+  const stallFace = (id) => objects.filter((o) => o.id === id && !o.remove).map((o) => o.face);
+  assert.deepEqual([11730, 28823, 11732, 11734, 11731].map(stallFace), [[1], [3], [1], [1], [1]], "stall counters face the east walkway");
+  // The shop-row NPCs face south (direction 1), away from the barn's south wall; unset means the cache default, south.
+  for (const name of ["Vannaka", "Elven Crystal Merchant", "Wizard Akutha", "Untradeables", "Lowe", "Fishmonger", "Farmer Bea"]) {
+    const npc = spawns.find((spawn) => spawn.name === name);
+    assert.ok(npc.direction === undefined || npc.direction === 1, name + " faces south");
+  }
 });
 
 test("training cash drops: 45% for a coin stack sized by tier, 10k to 75k in 5k steps", () => {
