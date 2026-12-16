@@ -143,7 +143,8 @@ test("the bonus is applied once, by the item plugin rather than EquipmentEffects
   assert.ok(Math.abs(pluginAccuracy.reduce((value, fn) => fn(player, value), 100) - 130) < 1e-9);
 });
 
-test("per-piece bonuses only count while charged, and only for crystal weapons", () => {
+// Val's world: crystal armour is permanent, so an inactive piece still gives its bonus.
+test("per-piece bonuses count for inactive pieces too, and only for crystal weapons", () => {
   const helmOnly = createPlayer({ [Equipment.HEAD_SLOT]: ItemIds.CRYSTAL_HELM });
   const helmBonus = CrystalArmour._test.bonus(helmOnly);
   assert.ok(Math.abs(helmBonus.accuracy - 0.05) < 1e-9);
@@ -151,9 +152,11 @@ test("per-piece bonuses only count while charged, and only for crystal weapons",
 
   const inactiveBody = createPlayer({
     [Equipment.HEAD_SLOT]: ItemIds.CRYSTAL_HELM,
-    [Equipment.BODY_SLOT]: ItemIds.CRYSTAL_HELM_INACTIVE_,
+    [Equipment.BODY_SLOT]: ItemIds.CRYSTAL_BODY_INACTIVE_,
   });
-  assert.deepEqual(CrystalArmour._test.bonus(inactiveBody), helmBonus, "an inactive piece gives nothing");
+  const inactiveBonus = CrystalArmour._test.bonus(inactiveBody);
+  assert.ok(Math.abs(inactiveBonus.accuracy - 0.20) < 1e-9, "an inactive piece still gives its bonus");
+  assert.ok(Math.abs(inactiveBonus.damage - 0.10) < 1e-9, "an inactive piece still gives its bonus");
 
   const wrongWeapon = createPlayer(FULL_SET, ItemIds.DRAGON_SCIMITAR);
   assert.deepEqual(CrystalArmour._test.bonus(wrongWeapon), { accuracy: 0, damage: 0 });
@@ -209,7 +212,7 @@ test("the slayer helmet (i) multiplies the body+legs damage bonus to about 29.37
   assert.equal(SlayerHelmet._test.rangedDamageBoost(player, crystalDamage), crystalDamage, "off task there is no helmet boost");
 });
 
-test("pieces start at 2,500 charges, lose one per hit and deactivate at zero", () => {
+test("pieces are permanent: hits spend no charges and they never deactivate", () => {
   const helm = item(ItemIds.CRYSTAL_HELM);
   const player = createPlayer({ [Equipment.HEAD_SLOT]: ItemIds.CRYSTAL_HELM });
   player.getEquipment().getItems()[Equipment.HEAD_SLOT] = helm;
@@ -219,12 +222,13 @@ test("pieces start at 2,500 charges, lose one per hit and deactivate at zero", (
   assert.equal(CrystalArmour._test.charges(helm), 2500, "a fully reduced hit spends nothing");
 
   CrystalArmour._test.onIncomingDamage(player, { getDamage: () => 5 });
-  assert.equal(CrystalArmour._test.charges(helm), 2499);
+  assert.equal(CrystalArmour._test.charges(helm), 2500, "a hit spends nothing");
 
   helm.setMetaValue("crystal-armour", { charges: 1 });
   CrystalArmour._test.onIncomingDamage(player, { getDamage: () => 5 });
-  assert.equal(helm.getId(), ItemIds.CRYSTAL_HELM_INACTIVE_);
-  assert.match(player.messages.at(-1), /run out of charges/);
+  assert.equal(helm.getId(), ItemIds.CRYSTAL_HELM, "still active on its last charge");
+  assert.equal(CrystalArmour._test.charges(helm), 1);
+  assert.ok(!player.messages.some((m) => /run out of charges/.test(m)));
 });
 
 test("Check says how many charges remain, with a thousands separator, for every piece", () => {
@@ -285,7 +289,7 @@ test("shards revive an inactive piece in its own colour; a full piece takes none
   assert.match(other.messages.at(-1), /cannot hold any more charges/);
 });
 
-test("every clan colour and the Deadman pieces keep charges like the base piece", () => {
+test("every clan colour and the Deadman pieces are permanent like the base piece", () => {
   for (const colour of ["hefin", "ithell", "iorwerth", "trahaearn", "cadarn", "crwys", "amlodd", "deadman"]) {
     for (const [piece, slot] of [["crystal_helmet", Equipment.HEAD_SLOT], ["crystal_chestplate", Equipment.BODY_SLOT], ["crystal_platelegs", Equipment.LEG_SLOT]]) {
       const id = obj(`${piece}_${colour}`);
@@ -297,7 +301,8 @@ test("every clan colour and the Deadman pieces keep charges like the base piece"
       player.getEquipment().getItems()[slot] = worn;
       assert.ok(CrystalArmour._test.bonus(player).accuracy > 0, "the colour gives the set bonus");
       CrystalArmour._test.onIncomingDamage(player, { getDamage: () => 3 });
-      assert.equal(worn.getId(), obj(`${piece}_inactive_${colour}`), "it goes inactive in its colour");
+      assert.equal(worn.getId(), id, "it stays active in its colour");
+      assert.equal(CrystalArmour._test.charges(worn), 1, "no charge spent");
     }
   }
   const player = createPlayer();
@@ -305,7 +310,7 @@ test("every clan colour and the Deadman pieces keep charges like the base piece"
   assert.equal(player.messages.at(-1), "Your crystal helm has 215 charges remaining.");
 });
 
-test("a worn elven or celestial signet gives each piece a 10% chance to keep its charge", () => {
+test("with or without a worn elven or celestial signet, no piece loses a charge", () => {
   for (const ring of [ItemIdentifiers.ELVEN_SIGNET, ItemIdentifiers.CELESTIAL_SIGNET]) {
     const player = createPlayer(FULL_SET);
     player.getEquipment().getItems()[Equipment.RING_SLOT] = item(ring);
@@ -313,11 +318,11 @@ test("a worn elven or celestial signet gives each piece a 10% chance to keep its
     CrystalArmour._test.onIncomingDamage(player, { getDamage: () => 4 }, () => rolls.shift());
     const items = player.getEquipment().getItems();
     const left = [Equipment.HEAD_SLOT, Equipment.BODY_SLOT, Equipment.LEG_SLOT].map((slot) => CrystalArmour._test.charges(items[slot]));
-    assert.deepEqual(left, [2500, 2499, 2500]);
+    assert.deepEqual(left, [2500, 2500, 2500]);
   }
   const plain = createPlayer(FULL_SET);
   CrystalArmour._test.onIncomingDamage(plain, { getDamage: () => 4 }, () => 0);
-  assert.equal(CrystalArmour._test.charges(plain.getEquipment().getItems()[Equipment.HEAD_SLOT]), 2499, "no signet, no save");
+  assert.equal(CrystalArmour._test.charges(plain.getEquipment().getItems()[Equipment.HEAD_SLOT]), 2500, "no signet, still no charge spent");
 });
 
 test("inactive crystal armour can be worn: no equip check stops it", () => {
@@ -327,7 +332,7 @@ test("inactive crystal armour can be worn: no equip check stops it", () => {
 });
 
 
-test("reverting a crystal armour piece returns its seeds and forfeits the charges", () => {
+test("reverting a crystal armour piece is refused: it stays, with its charges, and gives no seeds", () => {
   for (const [name, seeds] of [["crystal_helmet", 1], ["crystal_chestplate", 3], ["crystal_platelegs_cadarn", 2], ["crystal_helmet_inactive_hefin", 1]]) {
     const inventory = createInventory({ [ItemIds.CRYSTAL_ARMOUR_SEED]: 0 });
     const player = createPlayer({}, null, {}, inventory);
@@ -335,9 +340,10 @@ test("reverting a crystal armour piece returns its seeds and forfeits the charge
     inventory.adds(armour.getId(), 1);
 
     CrystalArmour._test.dismantle({ player, item: armour, interfaceId: 3214, slot: 0 });
-    assert.equal(inventory.getAmount(ItemIds.CRYSTAL_ARMOUR_SEED), seeds, name);
-    assert.equal(inventory.getAmount(armour.getId()), 0, name);
-    assert.equal(armour.getMetaValue("crystal-armour"), undefined, "charges are lost");
+    void seeds;
+    assert.equal(inventory.getAmount(ItemIds.CRYSTAL_ARMOUR_SEED), 0, name);
+    assert.equal(inventory.getAmount(armour.getId()), 1, name);
+    assert.deepEqual(armour.getMetaValue("crystal-armour"), { charges: 1234 }, "charges are kept");
   }
 });
 
@@ -377,6 +383,7 @@ test("the full set of active pieces shows the crystal armour text in the equipme
   assert.deepEqual(shown(createPlayer(FULL_SET, null)), [24], "shown with any weapon");
   const { [Equipment.LEG_SLOT]: _legs, ...noLegs } = FULL_SET;
   assert.deepEqual(shown(createPlayer(noLegs)), []);
+  // Permanent crystal armour: an inactive piece still counts towards the full set.
   const inactive = { ...FULL_SET, [Equipment.BODY_SLOT]: CrystalArmour._test.inactiveOf(ItemIds.CRYSTAL_BODY) };
-  assert.deepEqual(shown(createPlayer(inactive)), []);
+  assert.deepEqual(shown(createPlayer(inactive)), [24]);
 });
