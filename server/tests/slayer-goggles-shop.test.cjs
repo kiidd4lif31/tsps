@@ -76,6 +76,6 @@ test("a player without the quest is not shown the row, and one who finished it i
   const row = finished.shop.stock.find((entry) => entry.itemId === GOGGLES);
   assert.ok(row, "the row appears after the quest");
   assert.equal(row.priceEach, 100, "Wiki: 100 coins");
-  assert.equal(row.quantity, 50, "Wiki: 50 in stock");
+  assert.equal(row.quantity, 2_000_000_000, "Wiki: 50 in stock; unlimited now that head-slot armour is stocked without limit");
   questComplete = false;
 });

@@ -329,10 +329,10 @@ for (const [shopName, delta] of [["Martin Thwait's Lost and Found.", 20], ['Band
     const value = core.ItemDefinition.forId(id).getValue();
     await sale(f, id);
     assert.equal(inv.getAmount(id), 1, f.messages.join('\n'));
-    assert.equal(inv.getAmount(core.ItemIdentifiers.COINS), Math.floor(value * 600 / 1000));
+    assert.equal(inv.getAmount(core.ItemIdentifiers.COINS), Math.min(Math.floor(value * 600 / 1000), 31899), "high alchemy value, capped below the cheapest unlimited shop price");
     await sale(f, id);
     assert.equal(inv.getAmount(id), 0);
-    assert.equal(inv.getAmount(core.ItemIdentifiers.COINS), Math.floor(value * 600 / 1000) + Math.floor(value * (600 - delta) / 1000));
+    assert.equal(inv.getAmount(core.ItemIdentifiers.COINS), Math.min(Math.floor(value * 600 / 1000), 31899) + Math.min(Math.floor(value * (600 - delta) / 1000), 31899));
     assert.equal(stock(f, id), 2);
   });
 }
@@ -502,7 +502,7 @@ test('Culinaromancer chest selects persisted tiers and charges canonical full-st
     await buy(f, id);
     assert.equal(inv.getAmount(I.COINS), coins - expectedPrice, 'actual coin debit');
     assert.equal(inv.getAmount(id), previous + 1, 'actual delivery');
-    assert.equal(line(f, id)?.amount, expectedStock - 1, 'actual stock transfer');
+    assert.equal(line(f, id)?.amount, expectedStock >= UNLIMITED ? expectedStock : expectedStock - 1, 'actual stock transfer (unlimited stock stays)');
   }
   await t.test('canonical equipment identities survive and all food variants are separately generated', child => {
     for (const [index, suffix] of itemNames.entries()) {
@@ -537,6 +537,8 @@ test('Culinaromancer chest selects persisted tiers and charges canonical full-st
     assert.deepEqual(event.destination, {x: 3218, y: 9623, z: 0});
   });
   const gloves = [7453, 7454, 7455, 7456, 7457, 7458, 7459, 7460, 7461];
+  // Val's shop rules: gloves (armour) are stocked without limit.
+  const UNLIMITED = 2_000_000_000;
   const weapons = [7433, 7435, 7437, 7439, 7441, 7443, 7445, 7447, 7449];
   const eggStock = [1, 2, 3, 4, 5, 10, 13, 15, 18];
   const flourStock = [1, 2, 3, 4, 5, 6, 6, 7, 7];
@@ -546,7 +548,7 @@ test('Culinaromancer chest selects persisted tiers and charges canonical full-st
       use(f, 'Buy-items');
       assert.equal(core.ShopManager.getOpenShop(f.p).name, named(itemNames[count + 2]));
       assert.deepEqual(core.ShopManager.getOpenShop(f.p).stock.map(row => [row.itemId, row.amount]),
-        [...gloves.slice(0, count + 1).map(id => [id, 30]), ...weapons.slice(0, count + 1).map(id => [id, 5])]);
+        [...gloves.slice(0, count + 1).map(id => [id, UNLIMITED]), ...weapons.slice(0, count + 1).map(id => [id, 5])]);
       assert.equal(line(f, 7462), undefined, 'eight rescues is not finale completion');
       use(f, 'Buy-food');
       assert.equal(core.ShopManager.getOpenShop(f.p).name, named(foodNames[count + 2]));
@@ -559,9 +561,9 @@ test('Culinaromancer chest selects persisted tiers and charges canonical full-st
     const f = setup(child, 5, 255);
     use(f, 'Buy-items');
     assert.equal(core.ShopManager.getOpenShop(f.p).name, named('Full'));
-    assert.equal(line(f, 7462)?.amount, 60);
+    assert.equal(line(f, 7462)?.amount, UNLIMITED, 'Barrows gloves: unlimited stock');
     assert.equal(line(f, 7451)?.amount, 10);
-    await payment(f, 7453, 65, 60);
+    await payment(f, 7453, 65, UNLIMITED);
   });
   await t.test('claimed elite cannot substitute for the finale with only eight rescues', child => {
     const f = setup(child, 4, 255);
@@ -569,7 +571,7 @@ test('Culinaromancer chest selects persisted tiers and charges canonical full-st
     use(f, 'Buy-items');
     assert.equal(core.ShopManager.getOpenShop(f.p).name, named('8 Subquests'));
     assert.equal(line(f, 7462), undefined);
-    assert.equal(line(f, 7461)?.amount, 30);
+    assert.equal(line(f, 7461)?.amount, UNLIMITED, 'unlimited stock');
     use(f, 'Buy-food');
     assert.equal(core.ShopManager.getOpenShop(f.p).name, named('food, 8 Subquests'));
     assert.equal(line(f, I.EGG)?.amount, 18);
@@ -585,7 +587,7 @@ test('Culinaromancer chest selects persisted tiers and charges canonical full-st
     assert.equal(reward.claimed, false);
     use(f, 'Buy-items');
     assert.equal(core.ShopManager.getOpenShop(f.p).name, named('Full'));
-    await payment(f, 7453, 65, 60);
+    await payment(f, 7453, 65, UNLIMITED);
   });
   await t.test('claimed elite uses the reward API and actual discounted equipment payment', async child => {
     const f = setup(child, 5, 255);
@@ -596,7 +598,7 @@ test('Culinaromancer chest selects persisted tiers and charges canonical full-st
     assert.equal(query.claimed, true);
     use(f, 'Buy-items');
     assert.equal(core.ShopManager.getOpenShop(f.p).name, named('Elite Diary'));
-    await payment(f, 7453, 52, 60);
+    await payment(f, 7453, 52, UNLIMITED);
   });
   for (const elite of [false, true]) await t.test(`${elite ? 'claimed elite' : 'normal'} full food quotes and real payment round once`, async child => {
     const f = setup(child, 5, 255);
@@ -604,7 +606,7 @@ test('Culinaromancer chest selects persisted tiers and charges canonical full-st
     use(f, 'Buy-food');
     assert.equal(core.ShopManager.getOpenShop(f.p).name, named(elite ? 'food, full, diary' : 'food, full'));
     await payment(f, I.BUCKET_OF_MILK, elite ? 6 : 7, 50);
-    await payment(f, I.CHOCOLATE_BAR, elite ? 10 : 13, 50);
+    await payment(f, I.CHOCOLATE_BAR, elite ? 10 : 13, UNLIMITED);
     await payment(f, I.POT_OF_FLOUR, elite ? 10 : 13, 10);
     await payment(f, I.EGG, elite ? 4 : 5, 50);
   });
@@ -653,14 +655,14 @@ test('Culinaromancer chest selects persisted tiers and charges canonical full-st
     await buy(f, 7453);
     assert.equal(inv.getAmount(I.COINS), 64);
     assert.equal(inv.getAmount(7453), 0);
-    assert.equal(line(f, 7453)?.amount, 60);
+    assert.equal(line(f, 7453)?.amount, UNLIMITED);
     inv.add(new core.Item(I.COINS, 100), false);
     for (let i = 0; i < 27; i++) inv.add(new core.Item(I.RAKE), false);
     assert.equal(inv.getFreeSlots(), 0);
     await buy(f, 7453);
     assert.equal(inv.getAmount(I.COINS), 164);
     assert.equal(inv.getAmount(7453), 0);
-    assert.equal(line(f, 7453)?.amount, 60);
+    assert.equal(line(f, 7453)?.amount, UNLIMITED);
   });
   await t.test('fresh save restoration retains nonconsecutive rescue tier and food selection', child => {
     const f = setup(child, 4, 129);

@@ -7,6 +7,8 @@ process.env.DISABLE_PLAYER_BOTS = "1";
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { before, after, test } = require("node:test");
+// Val's shop rules: armour and thrown ammo are stocked without limit.
+const UNLIMITED = 2_000_000_000;
 require("../dist/Server").Server.installProductionPathResolver();
 const { CachePipeline } = require("../dist/game/cache/CachePipeline");
 const { ShopDefinitionLoader } = require("../dist/game/definition/loader/impl/ShopDefinitionLoader");
@@ -129,9 +131,9 @@ test("Leagues IV to VI add their shop stock; the charter ship crossbow only at S
   assert.deepEqual([4, 5, 0].map((type) => stocked(type, lumbridge)(I.BOX_TRAP)), [5, 5, 0]);
   assert.deepEqual([4, 5, 0].map((type) => stocked(type, "Varrock General Store")(I.BOX_TRAP)), [5, 5, 0], "every general store (the Wiki)");
   assert.deepEqual([4, 5].map((type) => stocked(type, lumbridge)(I.FISHING_BAIT)), [0, 1500]);
-  assert.equal(stocked(4, "Horvik's Armour Shop.")(I.BLACK_PLATELEGS), 1);
+  assert.equal(stocked(4, "Horvik's Armour Shop.")(I.BLACK_PLATELEGS), UNLIMITED, "league stock of 1, raised to unlimited armour stock");
   assert.equal(stocked(5, "General Store (Canifis)")(I.BLOOD_TALISMAN), 0, "Demonic Pacts only (the Wiki)");
-  assert.deepEqual([4, 5].map((type) => stocked(type, "Slayer Equipment (shop)")(I.ELEMENTAL_SHIELD)), [50, 50]);
+  assert.deepEqual([4, 5].map((type) => stocked(type, "Slayer Equipment (shop)")(I.ELEMENTAL_SHIELD)), [UNLIMITED, UNLIMITED], "shields: unlimited armour stock");
   const trader = "Trader Stan's Trading Post";
   assert.deepEqual([4, 5, 6, 0].map((type) => stocked(type, trader, 1514, 2973)(I.HUNTERS_CROSSBOW)), [0, 2, 2, 0]);
   assert.equal(stocked(6, trader, 1742, 3133)(I.HUNTERS_CROSSBOW), 0, "Civitas illa Fortis's traders (rsprox 237/01098)");
@@ -181,8 +183,8 @@ test("Demonic Pacts adds its shop stock at the published quantities and normal p
       [I.BRONZE_DAGGER, 5, 10], [I.IRON_DAGGER, 3, 35], [I.STEEL_DAGGER, 2, 125],
       [I.BRONZE_HALBERD, 5, 80], [I.IRON_HALBERD, 3, 280], [I.STEEL_HALBERD, 2, 1000],
     ]],
-    ["Arcuani's Archery Supplies", [[I.BRONZE_KNIFE, 2000, 1], [I.IRON_KNIFE, 1000, 3], [I.STEEL_KNIFE, 800, 11]]],
-    ["Slayer Equipment (shop)", [[I.ELEMENTAL_SHIELD, 50, 20], [I.ANTI_DRAGON_SHIELD, 50, 20]]],
+    ["Arcuani's Archery Supplies", [[I.BRONZE_KNIFE, UNLIMITED, 1], [I.IRON_KNIFE, UNLIMITED, 3], [I.STEEL_KNIFE, UNLIMITED, 11]]],
+    ["Slayer Equipment (shop)", [[I.ELEMENTAL_SHIELD, UNLIMITED, 20], [I.ANTI_DRAGON_SHIELD, UNLIMITED, 20]]],
     ["Fortis General Store", [[I.PESTLE_AND_MORTAR, 10, 5], [I.BOX_TRAP, 5, 41], [I.BIRD_SNARE, 5, 6]]],
     ["Outer Fortis General Store", [[I.PESTLE_AND_MORTAR, 10, 5], [I.BOX_TRAP, 5, 41], [I.BIRD_SNARE, 5, 6]]],
     ["Auburnvale General Store", [[I.FISHING_ROD, 5, 6]]],
