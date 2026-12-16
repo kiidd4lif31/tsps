@@ -1,5 +1,5 @@
 // Run after a server build: node --test tests/untradeable-shop.test.cjs
-// The Edgeville Untradeables shop (45): Trade on the custom NPC "Untradeables" (50002) at (3095, 3503),
+// The Edgeville Untradeables shop (45): Trade on the custom NPC "Untradeables" (50002) at (3095, 3506),
 // between Wizard Akutha and Lowe, sells untradeable quest rewards and the Infernal cape and Dizana's quiver
 // (1,500,000,000 coins each, Val's price) with no quest or minigame requirement.
 //
@@ -143,7 +143,7 @@ test("the amulets are in the Edgeville melee, magic and ranged shops, once each"
   assert.ok(loaded(40, 19553) && loaded(40, 6585) && loaded(41, 12002) && loaded(42, 19547), "loaded stock");
 });
 
-test("the Untradeables NPC is defined with Trade and spawned at (3095, 3503), clear of the other home NPCs", () => {
+test("the Untradeables NPC is defined with Trade and spawned at (3095, 3506), clear of the other home NPCs", () => {
   const row = read("custom-definitions.json").rows.find((entry) => entry.kind === "npc" && entry.id === NPC);
   assert.ok(row, "custom NPC 50002");
   assert.equal(row.fields.name, "Untradeables");
@@ -152,9 +152,9 @@ test("the Untradeables NPC is defined with Trade and spawned at (3095, 3503), cl
   assert.equal(definition.getActions()[2], "Trade", "Trade is option 3");
   const spawns = read("npc-spawns-custom.json");
   const spawn = spawns.find((entry) => entry.id === NPC);
-  assert.deepEqual([spawn.x, spawn.y, spawn.level], [3095, 3503, 0]);
-  const taken = [[3094, 3503], [3097, 3503], [3100, 3503], [3104, 3503], [3098, 3494], [3093, 3501], [3088, 3504],
-    [3086, 3501], [3092, 3498], [3086, 3498], [3090, 3494], [3091, 3510], [3091, 3513], [3097, 3512], [3083, 3504]];
+  assert.deepEqual([spawn.x, spawn.y, spawn.level], [3095, 3506, 0]);
+  const taken = [[3094, 3506], [3097, 3506], [3100, 3506], [3104, 3506], [3098, 3494], [3093, 3501], [3088, 3506],
+    [3086, 3501], [3092, 3498], [3086, 3498], [3090, 3494], [3083, 3505], [3081, 3506], [3097, 3512], [3083, 3504]];
   for (const [x, y] of taken) assert.ok(x !== spawn.x || y !== spawn.y, `not on ${x},${y}`);
   assert.equal(spawns.filter((entry) => entry.x === spawn.x && entry.y === spawn.y).length, 1, "alone on its tile");
   // No other shop claims this NPC's Trade.

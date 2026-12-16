@@ -11,15 +11,15 @@ goes there and it is the default respawn.
 | What | Tile | Does |
 | --- | --- | --- |
 | Wizard (4399) | 3086, 3501 | Talk-to opens `::teleports` (HomeHub) |
-| Vannaka (403) | 3088, 3504 | Trade: melee shop (40). Assignment/Rewards: the level-scaled Slayer master |
-| Wizard Akutha (3247) | 3094, 3503 | Trade: magic shop (41) |
-| Lowe (2883) | 3097, 3503 | Trade: ranged shop (42) |
-| Fishmonger (775) | 3100, 3503 | Trade: food, potions and supplies, slayer tools (43) |
-| Farmer Bea (3218) | 3104, 3503 | Trade: skilling supplies shop (44), only on this home copy |
+| Vannaka (403) | 3088, 3506 | Trade: melee shop (40). Assignment/Rewards: the level-scaled Slayer master |
+| Wizard Akutha (3247) | 3094, 3506 | Trade: magic shop (41) |
+| Lowe (2883) | 3097, 3506 | Trade: ranged shop (42) |
+| Fishmonger (775) | 3100, 3506 | Trade: food, potions and supplies, slayer tools (43) |
+| Farmer Bea (3218) | 3104, 3506 | Trade: skilling supplies shop (44), only on this home copy |
 | Mac (1053) | 3092, 3498 | Max cape and hood for `max.price` (2,270,000), every skill at 99 |
 | Wise Old Man (2108) | 3086, 3498 | Talk-to: any skillcape the player has 99 in, 99,000 coins (HomeHub) |
-| Ornate pool of Rejuvenation | 3091, 3510 (barn, west wall) | Restores everything, free |
-| Altar | 3091, 3513 (barn, north wall) | Prayer |
+| Ornate pool of Rejuvenation | 3083, 3505 (outside, against the general store's south wall) | Restores everything, free |
+| Altar | 3081, 3506 (outside, against the general store's south wall) | Prayer |
 | Altar of the Occult | 3097, 3512 (barn, north wall) | Spellbook switch (its unlocks still apply) |
 | Bank booth | 3098, 3494 (inside the bank's east wall) | Bank |
 
@@ -30,8 +30,15 @@ walls, these cache objects were removed with `remove` entries: hay bales 298 at 
 356 at (3098, 3513) and 357 at (3099, 3513). The extra bank booth used to stand at (3099, 3494), on the
 wall tile just outside the bank's east wall and on the plant there.
 
+Later the pool (29241) and the prayer altar (409) were moved back outside, side by side against the
+south wall of the general store (west of the bank), east of its door and west of the Wilderness sign
+(3085, 3506). The Altar of the Occult stays in the barn. The shop-row NPCs (Vannaka, Elven Crystal
+Merchant, Akutha, Untradeables, Lowe, Fishmonger, Farmer Bea) stand on y 3506, one tile south of the
+barn's south wall. The five thieving stalls east of the bank (x 3099) moved 4 tiles south, same order,
+so the fruit stall no longer stands in front of the bank's east door (3098, 3496-3497).
+
 ### Skilling supplies shop (44)
-Farmer Bea (3218) at (3104, 3503), four tiles east of the Fishmonger. Her id is not bound in
+Farmer Bea (3218) at (3104, 3506), four tiles east of the Fishmonger. Her id is not bound in
 `custom-shops.json`, because the Farmer Bea at her farm opens "Bea's Hunting Gear" with Trade after
 The Birds and the Wasps. Instead `homehub/SkillingShop.HomeHub.js` opens shop 44 on Trade only when
 she stands within `HomeHub:radius` of the spawn.

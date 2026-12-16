@@ -1,6 +1,6 @@
 // Run after yarn build: node --test tests/val-edgeville-stalls.test.cjs
 // Val's Edgeville thieving stalls: five stalls in a north-south column just east of the bank's east
-// wall, his five coin tiers with no spread, and every depleting stall restocking after 3 ticks (Val: 1.5 seconds, 3 game ticks).
+// wall, moved 4 tiles south so none stands in front of the bank's east door (3098, 3496-3497), his five coin tiers with no spread, and every depleting stall restocking after 3 ticks (Val: 1.5 seconds, 3 game ticks).
 const assert = require('node:assert/strict');
 const { test, beforeEach } = require('node:test');
 const fs = require('node:fs');
@@ -22,8 +22,8 @@ const I = core.ItemIdentifiers;
 const world = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'definitions', 'world.json'), 'utf8')).pluginConfig;
 const spawns = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'definitions', 'object-spawns.json'), 'utf8'));
 const FIVE = [
-    ['bakery', 11730, 3099, 3498, 5000, 5], ['fruit', 28823, 3099, 3496, 12500, 25], ['fur', 11732, 3099, 3494, 20000, 35],
-    ['silver', 11734, 3099, 3492, 27500, 50], ['gem', 11731, 3099, 3490, 35000, 75],
+    ['bakery', 11730, 3099, 3494, 5000, 5], ['fruit', 28823, 3099, 3492, 12500, 25], ['fur', 11732, 3099, 3490, 20000, 35],
+    ['silver', 11734, 3099, 3488, 27500, 50], ['gem', 11731, 3099, 3486, 35000, 75],
 ];
 
 const config = { ...world };
@@ -89,7 +89,12 @@ test('the five Edgeville stalls are spawned in one column east of the bank, walk
         // Reachable from the north or south end of the column along x 3101 (checked below).
     }
     // The column is walkable past the stalls on the east (3101) from the gem to the bakery.
-    for (let y = 3489; y <= 3500; y++) assert.ok(!RegionManager.blocked(new Location(3101, y, 0), null), 'path 3101,' + y);
+    for (let y = 3485; y <= 3500; y++) assert.ok(!RegionManager.blocked(new Location(3101, y, 0), null), 'path 3101,' + y);
+    // The bank's east door (1514/1515 at 3098, 3496-3497) is not blocked from outside by a stall.
+    for (const y of [3496, 3497]) {
+        const outside = (MapObjects.getObjectsAt(new Location(3099, y, 0), null) || []).filter((o) => [11730, 28823, 11732, 11734, 11731].includes(o.getId()));
+        assert.deepEqual(outside, [], 'no stall in front of the east door at 3099,' + y);
+    }
 });
 
 test('each Edgeville stall pays its exact tier, keeps its XP and level, and restocks after 3 ticks', () => {

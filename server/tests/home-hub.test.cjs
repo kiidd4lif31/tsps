@@ -80,7 +80,7 @@ test("the four home shops: no bronze at Vannaka, ranger boots at 5m, nothing fro
 test("the home's NPCs and objects stand where the plan puts them", () => {
   const spawns = read("npc-spawns-custom.json");
   const at = (name) => spawns.find((spawn) => spawn.name === name);
-  assert.deepEqual([at("Vannaka").x, at("Vannaka").y], [3088, 3504]);
+  assert.deepEqual([at("Vannaka").x, at("Vannaka").y], [3088, 3506]);
   assert.deepEqual([at("Wizard").x, at("Wizard").y], [3086, 3501]);
   assert.deepEqual([at("Mac").x, at("Mac").y], [3092, 3498]);
   assert.deepEqual([at("Wise Old Man").x, at("Wise Old Man").y], [3086, 3498]);
@@ -92,9 +92,9 @@ test("the home pool, altars and extra bank booth stand in their new places", () 
   const objects = read("object-spawns.json");
   const placed = (id) => objects.filter((object) => object.id === id && !object.remove)
     .map((object) => [object.position.x, object.position.y, object.position.z, object.face]);
-  // Pool and altars inside the barn north of the bank, against its walls.
-  assert.deepEqual(placed(29241), [[3091, 3510, 0, 2]], "ornate pool against the barn's west wall");
-  assert.deepEqual(placed(409), [[3091, 3513, 0, 0]], "altar against the barn's north wall");
+  // Pool and prayer altar outside, side by side against the general store's south wall, by the Wilderness sign.
+  assert.deepEqual(placed(29241), [[3083, 3505, 0, 3]], "ornate pool against the general store's south wall");
+  assert.deepEqual(placed(409), [[3081, 3506, 0, 0]], "altar against the general store's south wall");
   assert.deepEqual(placed(31858), [[3097, 3512, 0, 3]], "Altar of the Occult against the barn's north wall");
   // The extra booth is inside the bank's east wall, facing west, not on the wall tile outside it.
   assert.deepEqual(placed(10355), [[3098, 3494, 0, 3]]);
@@ -105,9 +105,18 @@ test("the home pool, altars and extra bank booth stand in their new places", () 
     [1391, 3099, 3493], [1123, 3099, 3491], [1393, 3099, 3490]]);
   const spawns = read("npc-spawns-custom.json");
   const akutha = spawns.find((spawn) => spawn.name === "Wizard Akutha");
-  assert.deepEqual([akutha.x, akutha.y], [3094, 3503], "magic shopkeeper in the shop row");
+  assert.deepEqual([akutha.x, akutha.y], [3094, 3506], "magic shopkeeper in the shop row");
   const lowe = spawns.find((spawn) => spawn.name === "Lowe");
-  assert.deepEqual([lowe.x, lowe.y], [3097, 3503], "ranged shopkeeper in the shop row");
+  assert.deepEqual([lowe.x, lowe.y], [3097, 3506], "ranged shopkeeper in the shop row");
+  // The shop row stands flush against the barn's south wall (one tile south of it, y 3506).
+  for (const name of ["Vannaka", "Elven Crystal Merchant", "Wizard Akutha", "Untradeables", "Lowe", "Fishmonger", "Farmer Bea"]) {
+    const npc = spawns.find((spawn) => spawn.name === name);
+    assert.equal(npc.y, 3506, name + " flush against the barn's south wall");
+    assert.equal(npc.wanderRadius, 0, name + " stays put");
+  }
+  // Thieving stalls east of the bank, same order, 4 tiles south so the fruit stall no longer blocks the east door.
+  const stallY = (id) => objects.filter((o) => o.id === id && !o.remove).map((o) => [o.position.x, o.position.y]);
+  assert.deepEqual([11730, 28823, 11732, 11734, 11731].map(stallY), [[[3099, 3494]], [[3099, 3492]], [[3099, 3490]], [[3099, 3488]], [[3099, 3486]]]);
 });
 
 test("training cash drops: 45% for a coin stack sized by tier, 10k to 75k in 5k steps", () => {
