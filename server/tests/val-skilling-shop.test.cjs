@@ -1,6 +1,6 @@
 // Run after yarn build: node --test tests/val-skilling-shop.test.cjs
 // The Edgeville skilling supplies shop (docs/home-hub.md): shop 44, opened by Trade on the home's
-// Farmer Bea (3218) at (3104, 3506). Her farm copy keeps its own Trade.
+// Farmer Bea (3218) at (3099, 3506). Her farm copy keeps its own Trade.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -54,9 +54,9 @@ test("shop 44 stocks the skilling supplies, priced at the GE guide price", () =>
   for (const banned of [1351, 1265, 21483, 22994, 7409]) assert.ok(!ids.includes(banned), "not sold: " + banned);
 });
 
-test("Farmer Bea stands on an open tile east of the Fishmonger, and no other shop uses her id", () => {
+test("Farmer Bea stands on her own tile in the shop row, and no other shop uses her id", () => {
   const spawn = read("npc-spawns-custom.json").find((entry) => entry.id === 3218);
-  assert.deepEqual([spawn.x, spawn.y, spawn.level], [3104, 3506, 0]);
+  assert.deepEqual([spawn.x, spawn.y, spawn.level], [3099, 3506, 0]);
   for (const file of ["shops.json", "custom-shops.json"]) {
     for (const shop of read(file)) {
       for (const trader of shop.npcInteractions ?? []) assert.ok(!trader.npcIds.includes(3218), file + " shop " + shop.id);
@@ -64,7 +64,8 @@ test("Farmer Bea stands on an open tile east of the Fishmonger, and no other sho
   }
   const others = [...read("npc-spawns-custom.json").filter((entry) => entry.id !== 3218).map((entry) => [entry.x, entry.y]),
     ...read("object-spawns.json").map((object) => [object.position.x, object.position.y])];
-  for (const [x, y] of others) assert.ok(Math.max(Math.abs(x - 3104), Math.abs(y - 3506)) >= 3, "away from " + x + "," + y);
+  // Shoulder to shoulder in the shop row (Val): her neighbours stand one tile away, nobody shares her tile.
+  for (const [x, y] of others) assert.ok(x !== 3099 || y !== 3506, "alone on her tile, not " + x + "," + y);
 });
 
 test("Trade on the home's Farmer Bea opens shop 44; her farm copy keeps its Trade", () => {
@@ -83,14 +84,14 @@ test("Trade on the home's Farmer Bea opens shop 44; her farm copy keeps its Trad
   const event = (x, y, clickType = 3, npcId = 3218) => ({
     player: {}, npcId, clickType, handled: false, npc: { getLocation: () => new core.Location(x, y, 0) },
   });
-  const home = event(3104, 3506);
+  const home = event(3099, 3506);
   before_(home);
   assert.equal(home.handled, true);
   assert.deepEqual(opened, [44]);
   const farm = event(3313, 3376);
   before_(farm);
   assert.equal(farm.handled, false, "the farm's Bea keeps Bea's Hunting Gear");
-  const talk = event(3104, 3506, 1);
+  const talk = event(3099, 3506, 1);
   before_(talk);
   assert.equal(talk.handled, false, "Talk-to is untouched");
   assert.deepEqual(opened, [44]);

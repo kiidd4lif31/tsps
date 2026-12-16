@@ -1,5 +1,5 @@
 // Run after a server build: node --test tests/crystal-shop.test.cjs
-// The Elven Crystal Merchant (custom NPC 50003, Eluned's model) at (3092, 3506) in the Edgeville home
+// The Elven Crystal Merchant (custom NPC 50003, Eluned's model) at (3094, 3506) in the Edgeville home
 // sells shop 46: Bow of Faerdhinen 120,000,000, crystal halberd 60,000,000, crystal helm 10,000,000,
 // crystal body 40,000,000 and crystal legs 30,000,000 (Val's prices; change them in custom-shops.json).
 //
@@ -36,7 +36,7 @@ const read = (file) => JSON.parse(fs.readFileSync(path.join(DEFINITIONS, file), 
 const COINS = 995;
 const SHOP = 46;
 const NPC = 50003;
-const TILE = [3092, 3506];
+const TILE = [3094, 3506];
 const UNLIMITED = 2000000000;
 
 /** Val's prices. */

@@ -80,7 +80,7 @@ test("the four home shops: no bronze at Vannaka, ranger boots at 5m, nothing fro
 test("the home's NPCs and objects stand where the plan puts them", () => {
   const spawns = read("npc-spawns-custom.json");
   const at = (name) => spawns.find((spawn) => spawn.name === name);
-  assert.deepEqual([at("Vannaka").x, at("Vannaka").y], [3088, 3506]);
+  assert.deepEqual([at("Vannaka").x, at("Vannaka").y], [3093, 3506]);
   assert.deepEqual([at("Wizard").x, at("Wizard").y], [3086, 3501]);
   assert.deepEqual([at("Mac").x, at("Mac").y], [3092, 3498]);
   assert.deepEqual([at("Wise Old Man").x, at("Wise Old Man").y], [3086, 3498]);
@@ -106,7 +106,7 @@ test("the home pool and altars stand in their new places", () => {
     [1391, 3099, 3493], [1123, 3099, 3491], [1393, 3099, 3490]]);
   const spawns = read("npc-spawns-custom.json");
   const akutha = spawns.find((spawn) => spawn.name === "Wizard Akutha");
-  assert.deepEqual([akutha.x, akutha.y], [3094, 3506], "magic shopkeeper in the shop row");
+  assert.deepEqual([akutha.x, akutha.y], [3095, 3506], "magic shopkeeper in the shop row");
   const lowe = spawns.find((spawn) => spawn.name === "Lowe");
   assert.deepEqual([lowe.x, lowe.y], [3097, 3506], "ranged shopkeeper in the shop row");
   // The shop row stands flush against the barn's south wall (one tile south of it, y 3506).
@@ -127,6 +127,10 @@ test("the home pool and altars stand in their new places", () => {
     const npc = spawns.find((spawn) => spawn.name === name);
     assert.ok(npc.direction === undefined || npc.direction === 1, name + " faces south");
   }
+  // Val: shopkeepers shoulder to shoulder, one per tile, same order, centred on the old row (x 3093-3099).
+  const row = ["Vannaka", "Elven Crystal Merchant", "Wizard Akutha", "Untradeables", "Lowe", "Fishmonger", "Farmer Bea"];
+  assert.deepEqual(row.map((name) => { const n = spawns.find((spawn) => spawn.name === name); return [n.x, n.y]; }),
+    row.map((_, i) => [3093 + i, 3506]), "shop row on consecutive tiles");
 });
 
 test("training cash drops: 45% for a coin stack sized by tier, 10k to 75k in 5k steps", () => {
