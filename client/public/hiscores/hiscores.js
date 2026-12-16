@@ -1,10 +1,11 @@
-/* Hiscores page logic: reads /api/hiscores (scripts/hiscores.mjs). */
+/* Hiscores page logic: reads /api/hiscores (scripts/serve-build.mjs). */
 (function () {
   "use strict";
 
   var PAGE_SIZE = 50;
-  var state = { skill: "overall", offset: 0, name: "" };
+  var state = { skill: "overall", mode: "all", offset: 0, name: "" };
   var skills = [{ key: "overall", name: "Overall" }];
+  var modes = [{ key: "all", name: "All" }];
 
   var list = document.getElementById("skill-list");
   var select = document.getElementById("skill-select");
@@ -18,12 +19,25 @@
   var searchForm = document.getElementById("search-form");
   var searchInput = document.getElementById("search-input");
   var requestId = 0;
+  var modeTabs = document.getElementById("mode-tabs");
+  var modeSelect = document.getElementById("mode-select");
+
+  // Short tags shown next to names in the All view (the game's mode icons aren't available as images here).
+  var MODE_TAGS = {
+    ironman: "IM",
+    hardcore: "HCIM",
+    ultimate: "UIM",
+    group: "GIM",
+    "group-hardcore": "HCGIM",
+    "group-unranked": "UGIM"
+  };
 
   function readHash() {
     var params = new URLSearchParams(location.hash.replace(/^#/, ""));
     state.skill = params.get("skill") || "overall";
     state.offset = Math.max(0, parseInt(params.get("offset") || "0", 10) || 0);
     state.name = params.get("name") || "";
+    state.mode = params.get("mode") || "all";
   }
 
   function writeHash() {
@@ -31,6 +45,7 @@
     if (state.skill !== "overall") params.set("skill", state.skill);
     if (state.offset > 0 && !state.name) params.set("offset", String(state.offset));
     if (state.name) params.set("name", state.name);
+    if (state.mode !== "all") params.set("mode", state.mode);
     var hash = params.toString();
     history.replaceState(null, "", hash ? "#" + hash : location.pathname);
   }
@@ -62,6 +77,37 @@
     select.value = state.skill;
   }
 
+  function renderModes() {
+    modeTabs.textContent = "";
+    modeSelect.textContent = "";
+    modes.forEach(function (mode) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.setAttribute("role", "tab");
+      button.textContent = mode.name;
+      button.dataset.mode = mode.key;
+      button.setAttribute("aria-selected", mode.key === state.mode ? "true" : "false");
+      button.addEventListener("click", function () { chooseMode(mode.key); });
+      modeTabs.appendChild(button);
+
+      var option = document.createElement("option");
+      option.value = mode.key;
+      option.textContent = mode.name;
+      modeSelect.appendChild(option);
+    });
+    modeSelect.value = state.mode;
+  }
+
+  function chooseMode(mode) {
+    state.mode = mode;
+    state.offset = 0;
+    state.name = "";
+    searchInput.value = "";
+    load();
+  }
+
+  modeSelect.addEventListener("change", function () { chooseMode(modeSelect.value); });
+
   function choose(skill) {
     state.skill = skill;
     state.offset = 0;
@@ -92,13 +138,19 @@
     if (Array.isArray(data.skills) && data.skills.length) {
       skills = data.skills;
     }
+    if (Array.isArray(data.modes) && data.modes.length) {
+      modes = data.modes;
+    }
+    if (data.mode) state.mode = data.mode;
+    renderModes();
     renderSkills();
-    title.textContent = data.skillName + (state.name ? " - \"" + state.name + "\"" : "");
+    var modePrefix = data.mode && data.mode !== "all" ? data.modeName + " " : "";
+    title.textContent = modePrefix + data.skillName + (state.name ? " - \"" + state.name + "\"" : "");
     levelHeading.textContent = data.skill === "overall" ? "Total" : "Level";
     document.title = "Hiscores - " + data.skillName;
 
     if (!data.entries.length) {
-      message(state.name ? "No ranked player named \"" + state.name + "\"." : "No ranked players yet.");
+      message(state.name ? "No ranked player named \"" + state.name + "\"" + (state.mode !== "all" ? " in " + data.modeName : "") + "." : "No ranked players yet.");
     } else {
       rows.textContent = "";
       data.entries.forEach(function (entry) {
@@ -116,7 +168,12 @@
           load();
         });
         name.appendChild(link);
-        if (entry.mode) name.appendChild(cell("span", entry.mode, "mode"));
+        if (entry.mode && data.mode === "all") {
+          var tag = cell("span", MODE_TAGS[entry.modeKey] || entry.mode, "mode mode-" + entry.modeKey);
+          tag.title = entry.mode;
+          tag.setAttribute("aria-label", entry.mode);
+          name.appendChild(tag);
+        }
         tr.appendChild(name);
         tr.appendChild(cell("td", fmt(entry.level), "col-level"));
         tr.appendChild(cell("td", fmt(entry.xp), "col-xp"));
@@ -142,6 +199,7 @@
     var params = new URLSearchParams();
     params.set("skill", state.skill);
     params.set("limit", String(PAGE_SIZE));
+    if (state.mode !== "all") params.set("mode", state.mode);
     if (state.name) params.set("name", state.name);
     else if (state.offset) params.set("offset", String(state.offset));
     fetch("/api/hiscores?" + params.toString(), { headers: { Accept: "application/json" } })
@@ -193,5 +251,6 @@
   readHash();
   searchInput.value = state.name;
   renderSkills();
+  renderModes();
   load();
 })();

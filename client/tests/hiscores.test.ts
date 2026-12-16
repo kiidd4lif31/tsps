@@ -171,7 +171,7 @@ test("hiscores endpoint ranks players, hides staff and leaks no private save fie
         }
         const alice = JSON.parse((await get("/api/hiscores?name=Alice")).text);
         assert.equal(alice.found, true);
-        assert.deepEqual(Object.keys(alice.entries[0]).sort(), ["level", "mode", "name", "rank", "xp"]);
+        assert.deepEqual(Object.keys(alice.entries[0]).sort(), ["level", "mode", "modeKey", "name", "rank", "xp"]);
 
         // Limit and bad input.
         const limited = JSON.parse((await get("/api/hiscores?limit=2&offset=1")).text);
@@ -222,6 +222,106 @@ test("hiscores endpoint returns an empty list when there is no saves database ye
         assert.equal(res.status, 200);
         assert.deepEqual(((await res.json()) as any).entries, []);
         assert.equal(fs.existsSync(missing), false, "must not create the database");
+    } finally {
+        run.child.kill("SIGTERM");
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});
+
+function makeModeDb(file: string) {
+    const db = new DatabaseSync(file);
+    db.exec("CREATE TABLE player_saves (username TEXT PRIMARY KEY, save_json TEXT NOT NULL, updated_at TEXT NOT NULL)");
+    const insert = db.prepare("INSERT INTO player_saves (username, save_json, updated_at) VALUES (?, ?, ?)");
+    const at = "2026-12-16T05:00:00.000Z";
+    const lv = (base: number) => {
+        const a = Array(24).fill(base);
+        a[3] = Math.max(10, base);
+        return a;
+    };
+    const rows: [string, string][] = [
+        ["nora", save({ name: "nora", levels: lv(80), tutorial: 1000 })],
+        ["ned", save({ name: "ned", levels: lv(40), tutorial: 1000 })],
+        ["ivy", save({ name: "ivy", levels: lv(60), tutorial: 1000, mode: "ironman" })],
+        ["ian", save({ name: "ian", levels: lv(30), tutorial: 1000, mode: "ironman" })],
+        ["hank", save({ name: "hank", levels: lv(55), tutorial: 1000, mode: "hardcore" })],
+        ["uma", save({ name: "uma", levels: lv(45), tutorial: 1000, mode: "ultimate" })],
+        ["gus", save({ name: "gus", levels: lv(35), tutorial: 1000, mode: "group" })],
+        ["iron_admin", save({ name: "iron admin", rankId: 2, levels: lv(99), tutorial: 1000, mode: "ironman" })],
+        ["hc_owner", save({ name: "hc owner", rankId: 3, levels: lv(99), tutorial: 1000, mode: "hardcore" })],
+        ["uim_newbie", save({ name: "uim newbie", levels: lv(1), tutorial: 30, mode: "ultimate" })],
+        ["league:league_iron", save({ name: "league iron", levels: lv(99), tutorial: 1000, mode: "ironman" })],
+    ];
+    for (const [username, json] of rows) insert.run(username, json, at);
+    db.close();
+}
+
+test("hiscores mode filter ranks within each game mode and keeps the staff and tutorial exclusions", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hiscores-modes-"));
+    const dir = fakeClient(tmp);
+    const dbPath = path.join(tmp, "players.sqlite");
+    makeModeDb(dbPath);
+    const run = await startServer(dir, dbPath);
+    try {
+        const json = async (p: string) => {
+            const res = await fetch(run.base + p);
+            return { status: res.status, body: (await res.json()) as any };
+        };
+        const names = (body: any) => body.entries.map((e: any) => e.name);
+
+        const all = await json("/api/hiscores");
+        assert.equal(all.body.mode, "all");
+        assert.deepEqual(names(all.body), ["nora", "ivy", "hank", "uma", "ned", "gus", "ian"]);
+        assert.deepEqual(all.body.entries.map((e: any) => e.modeKey), ["normal", "ironman", "hardcore", "ultimate", "normal", "group", "ironman"]);
+        assert.deepEqual(
+            all.body.modes.map((m: any) => m.key),
+            ["all", "normal", "ironman", "hardcore", "ultimate", "group", "group-hardcore", "group-unranked"],
+        );
+
+        const expect: Record<string, [string, string[]]> = {
+            normal: ["Normal", ["nora", "ned"]],
+            ironman: ["Ironman", ["ivy", "ian"]],
+            hardcore: ["Hardcore Ironman", ["hank"]],
+            ultimate: ["Ultimate Ironman", ["uma"]],
+            group: ["Group Ironman", ["gus"]],
+            "group-hardcore": ["Hardcore Group Ironman", []],
+            "group-unranked": ["Unranked Group Ironman", []],
+        };
+        for (const [mode, [modeName, expected]] of Object.entries(expect)) {
+            const res = await json("/api/hiscores?mode=" + mode);
+            assert.equal(res.status, 200, mode);
+            assert.equal(res.body.mode, mode);
+            assert.equal(res.body.modeName, modeName);
+            assert.deepEqual(names(res.body), expected, mode);
+            // Ranks restart at 1 inside the mode.
+            assert.deepEqual(res.body.entries.map((e: any) => e.rank), expected.map((_, i) => i + 1), mode);
+        }
+
+        // Aliases and a per-skill board inside a mode.
+        assert.equal((await json("/api/hiscores?mode=UIM")).body.mode, "ultimate");
+        assert.equal((await json("/api/hiscores?mode=hcim")).body.mode, "hardcore");
+        const ironAttack = await json("/api/hiscores?mode=ironman&skill=attack");
+        assert.deepEqual(names(ironAttack.body), ["ivy", "ian"]);
+        assert.equal(ironAttack.body.entries[0].level, 60);
+
+        // Staff, Tutorial Island and other-profile saves stay out of every mode.
+        for (const mode of ["all", "ironman", "hardcore", "ultimate"]) {
+            const text = JSON.stringify((await json("/api/hiscores?mode=" + mode + "&limit=500")).body);
+            for (const hidden of ["iron admin", "hc owner", "uim newbie", "league iron"]) {
+                assert.ok(!text.includes('"' + hidden + '"'), hidden + " must not be ranked in " + mode);
+            }
+            for (const secret of [SECRET, "discord-secret", "private-token", "passwordHash"]) {
+                assert.ok(!text.includes(secret), mode + " leaked " + secret);
+            }
+        }
+        const lookup = await json("/api/hiscores?mode=normal&name=ivy");
+        assert.equal(lookup.body.found, false, "an Ironman is not found in the Normal mode");
+        assert.equal((await json("/api/hiscores?mode=ironman&name=ivy")).body.found, true);
+
+        assert.equal((await json("/api/hiscores?mode=deadman")).status, 400);
+
+        // The page carries the mode tabs.
+        const page = await (await fetch(run.base + "/hiscores/")).text();
+        assert.match(page, /id="mode-tabs"/);
     } finally {
         run.child.kill("SIGTERM");
         fs.rmSync(tmp, { recursive: true, force: true });

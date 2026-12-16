@@ -206,3 +206,61 @@ td.col-rank { color: var(--muted); }
 }
 
 [hidden] { display: none !important; }
+
+/* Game mode tabs (All, Normal, Ironman, ...). */
+.modes {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  padding: 8px 10px;
+  background: rgba(62, 53, 41, 0.96);
+  border: 2px solid var(--border-dark);
+  outline: 1px solid var(--border-light);
+}
+.modes-label { color: var(--gold); text-shadow: 1px 1px 0 #000; }
+.mode-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.mode-tabs button {
+  color: var(--text);
+  background: linear-gradient(#5a4d3a, #3b3328);
+  border: 1px solid var(--border-dark);
+  outline: 1px solid var(--border-light);
+  padding: 5px 10px;
+  font: inherit;
+  cursor: pointer;
+  text-shadow: 1px 1px 0 #000;
+}
+.mode-tabs button:hover { color: #fff; }
+.mode-tabs button[aria-selected="true"] { color: var(--yellow); background: linear-gradient(#3b3328, #2a241c); }
+.mode-select { display: none; }
+
+/* Mode tag beside a name in the All view. */
+.mode {
+  display: inline-block;
+  padding: 0 4px;
+  border: 1px solid var(--border-light);
+  border-radius: 2px;
+  font-size: 11px;
+  line-height: 15px;
+  vertical-align: 1px;
+}
+.mode-ironman { color: #d8d8d8; }
+.mode-hardcore { color: #ff5050; }
+.mode-ultimate { color: #c8c8ff; }
+.mode-group, .mode-unranked, .mode-group-unranked { color: #7fd4ff; }
+.mode-group-hardcore { color: #ff9a9a; }
+
+@media (max-width: 700px) {
+  .mode-tabs { display: none; }
+  .mode-select {
+    display: block;
+    flex: 1;
+    background: #1d1913;
+    color: var(--yellow);
+    border: 1px solid var(--border-dark);
+    outline: 1px solid var(--border-light);
+    padding: 8px;
+    font: inherit;
+  }
+}

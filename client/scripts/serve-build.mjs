@@ -268,6 +268,38 @@ const MODE_LABELS = {
     "group-hardcore": "Hardcore Group Ironman",
     "group-unranked": "Unranked Group Ironman",
 };
+/** Game modes the mode= filter accepts, from plugins/modes/data/ironman.json ("none" = a normal account). */
+const MODES = [
+    { key: "all", name: "All" },
+    { key: "normal", name: "Normal" },
+    { key: "ironman", name: "Ironman" },
+    { key: "hardcore", name: "Hardcore Ironman" },
+    { key: "ultimate", name: "Ultimate Ironman" },
+    { key: "group", name: "Group Ironman" },
+    { key: "group-hardcore", name: "Hardcore Group Ironman" },
+    { key: "group-unranked", name: "Unranked Group Ironman" },
+];
+const MODE_ALIASES = {
+    "": "all",
+    standard: "normal",
+    none: "normal",
+    hcim: "hardcore",
+    hardcoreironman: "hardcore",
+    uim: "ultimate",
+    ultimateironman: "ultimate",
+    gim: "group",
+    groupironman: "group",
+    hcgim: "group-hardcore",
+};
+
+/** Returns the canonical mode key, "all" when absent, or undefined when unknown. */
+function findMode(value) {
+    const raw = String(value ?? "").trim().toLowerCase();
+    const compact = raw.replace(/[\s_-]+/g, "");
+    if (MODE_ALIASES[compact] !== undefined) return MODE_ALIASES[compact];
+    const dashed = raw.replace(/[\s_]+/g, "-");
+    return MODES.some((mode) => mode.key === dashed) ? dashed : undefined;
+}
 
 function xpForLevel(level) {
     let points = 0;
@@ -325,6 +357,7 @@ function entryFromSave(username, save, { showStaff = false } = {}) {
         name: displayName(username, save),
         key: username.toLowerCase(),
         mode: MODE_LABELS[modeKey] ?? null,
+        modeKey: MODE_LABELS[modeKey] ? modeKey : "normal",
         levels,
         xp,
         totalLevel: levels.reduce((a, b) => a + b, 0),
@@ -413,6 +446,10 @@ function createHiscores({ dbPath, cacheMs = 30_000, showStaff = false, now = () 
         const limit = clampInt(params.get("limit"), DEFAULT_LIMIT, 1, MAX_LIMIT);
         const offset = clampInt(params.get("offset"), 0, 0, 1_000_000);
         const search = normaliseSearch(params.get("name"));
+        const mode = findMode(params.get("mode"));
+        if (mode === undefined) {
+            return { status: 400, body: { error: "Unknown mode", modes: MODES.map((m) => m.key) } };
+        }
         let data;
         try {
             data = load();
@@ -420,11 +457,14 @@ function createHiscores({ dbPath, cacheMs = 30_000, showStaff = false, now = () 
             console.error("[hiscores] could not read player saves:", error?.message ?? error);
             return { status: 503, body: { error: "Hiscores are unavailable right now" } };
         }
-        const ranked = skill ? sortSkill(data.entries, skill.index) : sortOverall(data.entries);
+        // Ranks are within the chosen mode, as on the OSRS Ironman hiscores.
+        const pool = mode === "all" ? data.entries : data.entries.filter((entry) => entry.modeKey === mode);
+        const ranked = skill ? sortSkill(pool, skill.index) : sortOverall(pool);
         const rows = ranked.map((entry, i) => ({
             rank: i + 1,
             name: entry.name,
             mode: entry.mode,
+            modeKey: entry.modeKey,
             level: skill ? entry.levels[skill.index] : entry.totalLevel,
             xp: skill ? entry.xp[skill.index] : entry.totalXp,
         }));
@@ -440,6 +480,9 @@ function createHiscores({ dbPath, cacheMs = 30_000, showStaff = false, now = () 
             body: {
                 skill: skill ? skill.key : "overall",
                 skillName: skill ? skill.name : "Overall",
+                mode,
+                modeName: MODES.find((m) => m.key === mode).name,
+                modes: MODES,
                 total: rows.length,
                 offset: search ? 0 : offset,
                 limit,
