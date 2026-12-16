@@ -217,6 +217,13 @@ function location(request) {
 function respawn(event) {
   const { player } = event;
   if (event.handled || !player) return;
+  // Ours: every death respawns at the world's spawn (Edgeville home), whatever point was chosen.
+  // The escape crystal and other items that send a player to their respawn point keep it.
+  if (event.escape !== true && pointOf(player) !== "lumbridge") {
+    player.moveTo(api.core.GameConstants.DEFAULT_LOCATION.clone());
+    event.handled = true;
+    return;
+  }
   if (pointOf(player) === "lumbridge") return;
   player.moveTo(locationOf(player));
   event.handled = true;

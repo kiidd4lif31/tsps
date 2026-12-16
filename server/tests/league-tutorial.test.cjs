@@ -599,12 +599,12 @@ test("Tutorial Island leaves new and returning Leagues VI characters' journal us
   // This integration case adds the real deferred area hooks before creating its characters.
   require("../plugins/modes/AreaUnlocks.LeagueMode").register(api);
   const T = require("../plugins/areas/tutorialisland/Common.TutorialIsland");
-  // A normal character remains opted into Tutorial Island, with its locked journal.
+  // Ours: a normal new character no longer starts Tutorial Island; it starts at the Edgeville home spawn.
   const ordinary = character("island control", { profile: "main" });
-  assert.equal(T.isActive(ordinary), true);
+  assert.equal(T.isActive(ordinary), false, "no island for a new normal character");
   hooks.onPlayerProcess({ player: ordinary });
-  assert.equal(ordinary.open.has(629), false, "normal Tutorial Island still hides the journal");
-  assert.equal(ordinary.getLocation().getX(), 3094);
+  assert.equal(ordinary.open.has(629), true, "the journal is usable from the start");
+  assert.deepEqual([ordinary.getLocation().getX(), ordinary.getLocation().getY()], [3089, 3502], "Edgeville home spawn");
 
   for (const options of [{}, { isNewAccount: false, stage: 3, tutorialProgress: T.STEP.GIELINOR_TALK }]) {
     const league = character("pacts with island", { league: 6, ...options });

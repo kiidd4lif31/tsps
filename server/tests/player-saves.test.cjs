@@ -674,3 +674,21 @@ test("custom rank identity survives SQLite saves and deleted ranks lose access",
   assert.equal(orphaned.getRankId(), 0);
   assert.equal(orphaned.getRights(), PlayerRights.NONE, "the saved rights object cannot restore removed rank privileges");
 });
+
+// Ours: normal logins restore the tile the player logged out on (not the Edgeville home spawn,
+// which is only a brand-new account's first spawn). Logout and autosave writes both count.
+for (const [name, backend] of persistenceBackends) {
+  test(`${name}: a saved logout position is restored on login, not replaced by the world spawn`, async () => {
+    const { Location } = require("../dist/game/model/Location");
+    for (const reason of ["logout", "autosave"]) {
+      const original = player(`Position ${name} ${reason}`);
+      original.setLocation(new Location(3222, 3218, 1)); // Varrock-side tile, upstairs
+      backend.save(original, reason);
+      await backend.flush();
+      const loggedIn = player(original.getUsername());
+      backend.load(original.getUsername()).applyToPlayer(loggedIn);
+      const at = loggedIn.getLocation();
+      assert.deepEqual([at.getX(), at.getY(), at.getZ()], [3222, 3218, 1], `${reason}: the saved tile`);
+    }
+  });
+}

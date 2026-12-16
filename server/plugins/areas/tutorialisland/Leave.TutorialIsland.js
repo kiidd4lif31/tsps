@@ -165,12 +165,46 @@ function dropStarterItems(player, items) {
 const SKIP_PENDING_ATTRIBUTE = "tutorial-island:skip-pending";
 
 /**
+ * Ours: this world has no Tutorial Island for new accounts. A new account starts at the world's
+ * spawn (Edgeville) and, once its character design is confirmed, is asked the skip's Ironman
+ * question; the answer ends the tutorial through complete(), as skipping the island does (starter
+ * kit, completed progress and varp, welcome). Saved while that is still to happen, so a logout
+ * meanwhile offers it again on the next login. Existing accounts are never touched by this.
+ */
+const EDGEVILLE_START_ATTRIBUTE = "tutorial-island:edgeville-start-pending";
+const APPEARANCE_INTERFACE = 679;
+
+function startAtEdgeville(player) {
+  player.setAttribute(T.PROGRESS_ATTRIBUTE, NOT_STARTED);
+  player.setAttribute(EDGEVILLE_START_ATTRIBUTE, true);
+  player.moveTo(core.GameConstants.DEFAULT_LOCATION.clone());
+  applyExperienceSettings(player, "new");
+}
+
+/** The skip's question, once the character design is done; complete() if the Ironman plugin is off. */
+function offerEdgevilleStart(player) {
+  if (!player || player.getAttribute(EDGEVILLE_START_ATTRIBUTE) !== true) return;
+  if (player.isRegistered?.() === false) return;
+  if (player.getInterfaceId?.() === APPEARANCE_INTERFACE) return;
+  player.setAttribute(EDGEVILLE_START_ATTRIBUTE, null);
+  // The skip's paths expect an account still on the island.
+  player.setAttribute(T.PROGRESS_ATTRIBUTE, STEP.GIELINOR_TALK);
+  skipTutorial(player);
+}
+
+function appearanceConfirmed({ player }) {
+  if (!player || player.getAttribute(EDGEVILLE_START_ATTRIBUTE) !== true) return;
+  T.later(1, () => offerEdgevilleStart(player));
+}
+
+/**
  * Ends the tutorial where the player stands (or at the world's spawn when that isn't Lumbridge).
  * "tutorial-island:destination" { player, location, welcome } lets a mode send them elsewhere
  * (a Group Ironman goes to The Node) with its own welcome line instead of Lumbridge's box.
  */
 function complete(player) {
   player.setAttribute(SKIP_PENDING_ATTRIBUTE, null);
+  player.setAttribute(EDGEVILLE_START_ATTRIBUTE, null);
   clearItems(player);
   const toDrop = giveStarterKit(player);
   const destination = { player, location: null, welcome: null };
@@ -194,10 +228,11 @@ function onLogin(event) {
   const player = event.player;
   if (!player || !T.appliesTo(player)) return;
   if (event.isNewAccount) {
-    // Drawn on the first tick, once the gameframe and the character design are up.
-    player.setAttribute(T.PROGRESS_ATTRIBUTE, STEP.PAST_EXPERIENCE);
-    player.moveTo(new core.Location(TUTORIAL_SPAWN.x, TUTORIAL_SPAWN.y, TUTORIAL_SPAWN.z));
-    pluginApi.emitCustomEvent("tutorial:started", { player });
+    // No island: start at the world's spawn (Edgeville) and offer the mode choice after the design.
+    startAtEdgeville(player);
+  } else if (player.getAttribute(EDGEVILLE_START_ATTRIBUTE) === true) {
+    // A new account that logged out before its mode choice: offer it again, where it logged out.
+    T.later(2, () => offerEdgevilleStart(player));
   } else if (!T.isActive(player)) {
     // Done with the island (or from before it existed): the quest list reads the varp.
     player.getPacketSender().sendConfig(T.data.varps.progress, STEP.COMPLETED);
@@ -283,6 +318,10 @@ function onLeave(request) {
  * to close, no quest point). One that has talked to the Gielinor Guide keeps its progress.
  */
 function skipOnboarding({ player }) {
+  if (player && player.getAttribute(EDGEVILLE_START_ATTRIBUTE) === true) {
+    player.setAttribute(EDGEVILLE_START_ATTRIBUTE, null);
+    player.setAttribute(T.PROGRESS_ATTRIBUTE, STEP.PAST_EXPERIENCE);
+  }
   if (!player || !T.isActive(player) || T.progress(player) > STEP.GIELINOR_TALK) return;
   if (player.getInterfaceId?.() === T.data.interfaces.experience) player.getPacketSender().sendInterfaceRemoval();
   player.setAttribute(SKIP_PENDING_ATTRIBUTE, null);
@@ -391,6 +430,8 @@ module.exports = function attach(api) {
   api.persistAttribute(T.LEGACY_STAGE_ATTRIBUTE);
   api.persistAttribute(T.EXPERIENCE_ATTRIBUTE);
   api.persistAttribute(SKIP_PENDING_ATTRIBUTE);
+  api.persistAttribute(EDGEVILLE_START_ATTRIBUTE);
+  api.onCustomEvent("appearance:confirmed", appearanceConfirmed);
   const { experience, experienceOptions } = T.data.interfaces;
   api.onInterfaceActionButton((experience << 16) | experienceOptions, onExperience);
   api.onCustomEvent("interface:closed", onInterfaceClosed);
@@ -405,4 +446,4 @@ module.exports = function attach(api) {
   api.onCustomEvent("tutorial-island:leave", onLeave);
 };
 
-Object.assign(module.exports, { complete, skipTutorial, finishSkip, onLogin, skipOnboarding, SKIP_PENDING_ATTRIBUTE });
+Object.assign(module.exports, { complete, skipTutorial, finishSkip, onLogin, skipOnboarding, SKIP_PENDING_ATTRIBUTE, EDGEVILLE_START_ATTRIBUTE, offerEdgevilleStart });

@@ -102,7 +102,8 @@ test("Crefydd's Prifddinas: only after Song of the Elves; his conditions follow 
   assert.equal(ask(player, 'Bob', "If the player's respawn point is in Prifddinas:"), null, 'another NPC is not ours');
   const event = died(player);
   assert.equal(event.handled, true);
-  assert.deepEqual(at(player), [3263, 6066, 0]);
+  // Ours: every death respawns at the Edgeville home spawn, whatever point was chosen; the items still use the point.
+  assert.deepEqual(at(player), spawn(), 'a death respawns at the Edgeville home spawn');
   assert.deepEqual(where(player), [3263, 6066, 0]);
   members = false;
   assert.deepEqual(where(player), spawn(), 'a members point is Lumbridge on a free world');
@@ -166,7 +167,7 @@ test("Krystilia's and Ferox's points cost 5 million coins once, from the invento
   assert.equal(ask(player, 'Krystilia', "If the player's respawn is in Edgeville:"), true);
   members = false;
   died(player);
-  assert.deepEqual(at(player), [3094, 3469, 0], 'Edgeville works on free worlds too');
+  assert.deepEqual(at(player), spawn(), 'a death respawns at the Edgeville home spawn, on free worlds too');
   members = true;
 
   assert.equal(PM.emitNpcDialogueVariant({ player, definition: npc('Ferox'), npcId: 1, pages: [] }), data.feroxVariants.unpaid);
@@ -213,17 +214,18 @@ test("PvP mode opens presets after a death at the player's own respawn point", (
   const edgeville = actor(5_000_000);
   action(edgeville, 'Krystilia', 'Player pays 5 million coins and their respawn point is set to Edgeville.');
   died(edgeville);
-  assert.deepEqual(at(edgeville), [3094, 3469, 0]);
+  assert.deepEqual(at(edgeville), spawn(), 'a death respawns at the Edgeville home spawn');
   afterDeath(edgeville);
-  assert.deepEqual(opened, [edgeville], 'Edgeville is their respawn point');
+  // Ours: a death now lands at the Edgeville home spawn, not Krystilia's Edgeville point, so no presets there.
+  assert.deepEqual(opened, [], "the home spawn is not Krystilia's Edgeville point");
   edgeville.moveTo(core.GameConstants.DEFAULT_LOCATION.clone());
   afterDeath(edgeville);
-  assert.equal(opened.length, 1, 'Lumbridge is not their respawn point');
+  assert.equal(opened.length, 0, "the home spawn is not Krystilia's Edgeville point");
 
   const lumbridge = actor();
   lumbridge.moveTo(core.GameConstants.DEFAULT_LOCATION.clone());
   afterDeath(lumbridge);
-  assert.deepEqual(opened, [edgeville, lumbridge], 'no point: the world spawn, as before');
+  assert.deepEqual(opened, [lumbridge], 'no point: the world spawn, as before');
 });
 
 test('the Knight Waves grant Camelot and set the respawn point', () => {
@@ -252,4 +254,19 @@ test('the points with a spawn varbit set it, as live does (RuneLite Shortest Pat
   player.setAttribute(T.POINT_ATTRIBUTE, 'edgeville');
   PM.emitPlayerLogin({ player, username: player.getUsername() });
   assert.deepEqual(varbits(), { ...none, edgeville: 1 }, 'login sends the saved point');
+});
+
+// Ours: death respawns at the Edgeville home spawn even with another respawn point chosen.
+test('a death respawns at the Edgeville home spawn with any respawn point; the escape crystal keeps the point', () => {
+  assert.deepEqual(spawn(), [3089, 3502, 0]);
+  const player = actor(5_000_000);
+  action(player, 'Krystilia', 'Player pays 5 million coins and their respawn point is set to Edgeville.');
+  PM.emitCustomEvent('respawn-point:grant', { player, key: 'camelot', set: true });
+  assert.equal(T.pointOf(player), 'camelot');
+  player.moveTo(new core.Location(3200, 3200, 0));
+  assert.equal(died(player).handled, true);
+  assert.deepEqual(at(player), [3089, 3502, 0]);
+  player.moveTo(new core.Location(3200, 3200, 0));
+  PM.emitCustomEvent('player:respawn', { player, killer: null, escape: true, handled: false });
+  assert.deepEqual(at(player), [2757, 3478, 0], 'the escape crystal still goes to the chosen point');
 });

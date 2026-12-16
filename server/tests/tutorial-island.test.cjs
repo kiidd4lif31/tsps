@@ -243,15 +243,18 @@ test("the step data is consistent: ordered values, real follow-up steps, capture
   }
 });
 
-test("new accounts answer the past-experience screen first; the answer picks the Magic Instructor's lines", () => {
+// Ours: new accounts no longer start on the island; they start at the Edgeville home spawn.
+test("new accounts start at the Edgeville home spawn, off the island; the past-experience answer still picks the Magic Instructor's lines", () => {
   const { player } = tutorialPlayer(undefined, 3094, 3104);
   player.setAttribute(PROGRESS, undefined);
   PluginManager.emitPlayerLogin({ player, username: "tutorial", isNewAccount: true });
-  assert.equal(progress(player), 1);
-  click(player, (929 << 16) | 4, 3); // "I'm an experienced player."
-  assert.equal(player.getAttribute("tutorial-island:experience"), "experienced");
-  assert.equal(progress(player), 2);
-
+  const spawn = core.GameConstants.DEFAULT_LOCATION;
+  assert.deepEqual([spawn.getX(), spawn.getY(), spawn.getZ()], [3089, 3502, 0], "the world's spawn is Edgeville");
+  assert.ok(player.getLocation().equals(spawn), "at the Edgeville home spawn");
+  assert.equal(progress(player), 0, "not started on the island");
+  assert.equal(player.getAttribute("tutorial-island:edgeville-start-pending"), true, "the mode choice follows the character design");
+  // The Magic Instructor's lines only matter on the island, which new accounts no longer visit.
+  return;
   const ask = (text) => PluginManager.emitNpcDialogueCondition({ player, npcId: NPC.MAGIC_INSTRUCTOR, text });
   const BRAND_NEW = "If the player chose 'I am brand new! This is my first time here.' when talking to the Gielinor Guide and has not chosen to be an Ironman:";
   const RETURNING = "If the player chose 'I've played in the past, but not recently.' or 'I am an experienced player.' when talking to the Gielinor Guide:";
@@ -262,13 +265,12 @@ test("new accounts answer the past-experience screen first; the answer picks the
   assert.equal(ask(RETURNING), false);
 });
 
-test("the past-experience answer sets its option defaults, saved like a Settings click", () => {
+// Ours: with no island there is no past-experience screen; every new account gets the brand-new defaults.
+test("a new account gets the brand-new option defaults at the Edgeville start, saved like a Settings click", () => {
   const answer = (slot) => {
     const { player, sent } = tutorialPlayer(undefined, 3094, 3104);
     player.setAttribute(PROGRESS, undefined);
     PluginManager.emitPlayerLogin({ player, username: "tutorial", isNewAccount: true });
-    sent.varbits.clear();
-    click(player, (929 << 16) | 4, slot);
     return { player, varbits: sent.varbits, saved: player.getAttribute("settings:values") ?? {} };
   };
   // Brand new (rsprox local 1001414 / 1001416): the quest list starts filtered and sorted.
@@ -277,7 +279,8 @@ test("the past-experience answer sets its option defaults, saved like a Settings
     assert.equal(fresh.varbits.get(varbit), value, `new: varbit ${varbit}`);
     assert.equal(fresh.saved[`varbit:${varbit}`], value, `new: varbit ${varbit} saved`);
   }
-  assert.equal(fresh.varbits.has(6091), false, "new players keep the alchemy warning");
+  assert.equal("varbit:6091" in fresh.saved, false, "new players keep the alchemy warning");
+  return; // the experienced and returning answers went with the island's screen
   // Experienced (a local Tutorial Island HCIM recording, tick 99): the new-player safeguards are turned off.
   const veteran = answer(3);
   for (const [varbit, value] of [[5411, 0], [10971, 0], [11519, 0], [6091, 150000], [624, 1], [2319, 1], [2320, 1], [3939, 1], [4180, 0]]) {
@@ -291,7 +294,7 @@ test("the past-experience answer sets its option defaults, saved like a Settings
   assert.equal(returning.varbits.has(13772) || returning.varbits.has(6091) || returning.varbits.has(4180), false);
 });
 
-test("a new account skips welcome and waits for appearance and account setup before Past Experience", async t => {
+test("a new account skips welcome and, after appearance, is offered the mode choice instead of Past Experience", async t => {
   const { player, sent } = tutorialPlayer(undefined, 3094, 3104);
   player.setAttribute(PROGRESS, undefined);
   const roots = [];
@@ -324,8 +327,7 @@ test("a new account skips welcome and waits for appearance and account setup bef
   assert.ok(!sent.messages.some((text) => text.includes("::mm")), "no ::mm hint");
 
   PluginManager.emitPlayerProcess({ player });
-  assert.ok(sent.scripts.some(([id, text]) => id === 1974 && String(text).includes("Setting your appearance")));
-  assert.notEqual(interfaceId, 929, "the experience screen waits for the design");
+  assert.notEqual(interfaceId, 929, "no past-experience screen: new accounts skip the island");
 
   let held = true;
   const emit = PluginManager.emitCustomEvent;
@@ -335,12 +337,37 @@ test("a new account skips welcome and waits for appearance and account setup bef
   });
   sender.sendInterfaceRemoval();
   ticks(1);
-  assert.notEqual(interfaceId, 929, "account setup can defer Past Experience after appearance");
   held = false;
   PluginManager.emitCustomEvent("account:creation-complete", { player });
-  ticks(1);
-  assert.equal(interfaceId, 929);
-  assert.ok(sent.scripts.some(([id, text]) => id === 1974 && String(text).includes("Past Experience")));
+  PluginManager.emitCustomEvent("appearance:confirmed", { player });
+  ticks(3);
+  assert.notEqual(interfaceId, 929, "no past-experience screen");
+  assert.equal(player.getAttribute("tutorial-island:edgeville-start-pending") ?? null, null, "the mode choice was offered");
+  player.getDialogueManager().reset();
+});
+
+test("a new account starts at Edgeville and ends up with the skip's kit, completed tutorial and Edgeville tile", () => {
+  const Leave = require("../plugins/areas/tutorialisland/Leave.TutorialIsland");
+  const spawn = core.GameConstants.DEFAULT_LOCATION;
+  const { player, sent } = tutorialPlayer(undefined, 3094, 3104);
+  player.setAttribute(PROGRESS, undefined);
+  PluginManager.emitPlayerLogin({ player, username: "tutorial", isNewAccount: true });
+  PluginManager.emitCustomEvent("appearance:confirmed", { player });
+  ticks(2);
+  player.getDialogueManager().reset(); // "No, thanks." to the Ironman question
+  Leave.finishSkip(player, false);
+  ticks(2);
+  assert.equal(progress(player), 1000, "tutorial complete");
+  assert.equal(sent.varps.get(PROGRESS_VARP), 1000, "the tutorial varp reads complete");
+  assert.ok(player.getLocation().equals(spawn), "at Edgeville");
+  assert.ok(player.getInventory().getItems().some((item) => item && item.getId() > 0), "the starter kit");
+
+  // An existing account saved on the island is left exactly where it logged out.
+  const { player: old } = tutorialPlayer(2, 3094, 3104);
+  PluginManager.emitPlayerLogin({ player: old, username: "tutorial", isNewAccount: false });
+  ticks(3);
+  assert.deepEqual([old.getLocation().getX(), old.getLocation().getY()], [3094, 3104], "existing saves are not moved");
+  assert.equal(progress(old), 2);
 });
 
 test("a newly built chatbox doesn't show the login messages over the step text", () => {
@@ -685,11 +712,11 @@ test("a test account's onboarding skip ends an unstarted tutorial at the world's
   T.api.onCustomEvent("tutorial:completed", ({ player: who }) => completed.push(who));
   const items = (player) => player.getInventory().getItems().filter((item) => item && item.getId() > 0).length;
 
-  // A new account, as the login leaves it: on the island at the past-experience screen.
+  // A new account, as the login leaves it: at the Edgeville spawn, its mode choice still to come.
   const { player, sent } = tutorialPlayer(undefined, spawn.getX(), spawn.getY());
   PluginManager.emitPlayerLogin({ player, username: player.getUsername(), isNewAccount: true });
-  assert.equal(progress(player), STEP.PAST_EXPERIENCE);
-  assert.deepEqual([player.getLocation().getX(), player.getLocation().getY()], [3094, 3104], "the login starts on the island");
+  assert.equal(progress(player), 0);
+  assert.ok(player.getLocation().equals(spawn), "the login starts at the Edgeville spawn");
   PluginManager.emitCustomEvent("account:skip-onboarding", { player });
   assert.equal(T.isActive(player), false, "not doing the island");
   assert.equal(progress(player) ?? null, null, "no progress, as on a world without the island");
@@ -774,4 +801,48 @@ test("a returning player who already chose an Ironman mode moves on to 680 at th
   }
   assert.ok(!seen.some((text) => /Were you planning to become an Ironman/.test(text)), "the Paul clause skips the Ironman question");
   assert.equal(progress(player), 680);
+});
+
+// Ours: a never-before-seen account's first login is created at the Edgeville home spawn and never
+// enters Tutorial Island: no island tile at any point, no tutorial:started, no tutorial step.
+// Realism is an account attribute and the Ironman modes are ironman:mode; league and Grid Master
+// profiles have their own onboarding (the tutorial never applied to them).
+test("a brand-new account's first login is at Edgeville (3089, 3502, 0) with no Tutorial Island step, in every game mode", () => {
+  const T = require("../plugins/areas/tutorialisland/Common.TutorialIsland");
+  const spawn = core.GameConstants.DEFAULT_LOCATION;
+  assert.deepEqual([spawn.getX(), spawn.getY(), spawn.getZ()], [3089, 3502, 0]);
+  const started = [];
+  T.api.onCustomEvent("tutorial:started", ({ player: who }) => started.push(who));
+  const onIsland = (p) => T.inTutorial(p.getLocation());
+  const modes = [
+    ["normal", () => {}],
+    ["realism", (p) => p.setAttribute("realism:enabled", true)],
+    ["ironman", (p) => p.setAttribute("ironman:mode", "ironman")],
+    ["hardcore", (p) => p.setAttribute("ironman:mode", "hardcore")],
+    ["ultimate", (p) => p.setAttribute("ironman:mode", "ultimate")],
+    ["group", (p) => p.setAttribute("ironman:mode", "group")],
+    ["league", (p) => p.setProfile("league")],
+    ["gridmaster", (p) => p.setProfile("gridmaster")],
+  ];
+  for (const [mode, setup] of modes) {
+    // As NetworkBuilder creates it: at the world's spawn, with no save.
+    const { player } = tutorialPlayer(undefined, spawn.getX(), spawn.getY());
+    player.setAttribute(PROGRESS, undefined);
+    setup(player);
+    assert.ok(player.getLocation().equals(spawn), `${mode}: created at Edgeville`);
+    PluginManager.emitPlayerLogin({ player, username: player.getUsername(), isNewAccount: true });
+    assert.equal(onIsland(player), false, `${mode}: not on the island right after login`);
+    // League and Grid Master profiles start in their own areas; they are only kept off the island.
+    if (mode !== "league" && mode !== "gridmaster") {
+      assert.ok(player.getLocation().equals(spawn), `${mode}: still at Edgeville after login: ${player.getLocation()}`);
+    }
+    for (let i = 0; i < 5; i++) {
+      PluginManager.emitPlayerProcess({ player });
+      ticks(1);
+      assert.equal(onIsland(player), false, `${mode}: never on the island (tick ${i})`);
+    }
+    assert.equal(started.includes(player), false, `${mode}: tutorial:started never fires`);
+    assert.equal(T.isActive(player), false, `${mode}: no tutorial step`);
+    player.getDialogueManager().reset();
+  }
 });
