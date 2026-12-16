@@ -12,9 +12,13 @@ module.exports = {
       type: "boolean", label: "Stalls pay coins", default: true,
       help: "Stalls give coins instead of their usual item loot (Val's world). Thieving XP, guards, stuns and stall respawns are unchanged. Off restores the OSRS item loot.",
     },
+    "ThievingStalls:respawnTicks": {
+      type: "number", label: "Stall respawn (ticks)", default: 0,
+      help: "Ticks before a stolen-from stall restocks, for every stall that depletes. 7 ticks is about 4.2 seconds. 0 keeps each stall's own OSRS time. Port Roberts' stalls never deplete.",
+    },
     "ThievingStalls:coinAmounts": {
       type: "json", label: "Coins per stall steal (averages)",
-      default: { veg: 1200, bakery: 1500, crafting: 1500, food: 1500, general: 1500, tea: 3000, silk: 3000, wine: 3200, fruit: 3500, seed: 3800, fur: 5000, fish: 6400, crossbow: 7800, silver: 8000, spice: 12000, magic: 12000, scimitar: 12000, gem: 18000, ore: 22200, cannonball: 25200 },
+      default: { veg: 1200, bakery: 5000, crafting: 1500, food: 1500, general: 1500, tea: 3000, silk: 3000, wine: 3200, fruit: 12500, seed: 3800, fur: 20000, fish: 6400, crossbow: 7800, silver: 27500, spice: 12000, magic: 12000, scimitar: 12000, gem: 35000, ore: 22200, cannonball: 25200 },
       help: "Average coins per steal for each stall, as an object keyed by veg, bakery, crafting, food, general, tea, silk, wine, fruit, seed, fur, fish, crossbow, silver, spice, magic, scimitar, gem, ore and cannonball. Each steal varies by up to 15% either way. A missing key uses the default above; Port Roberts' and Mor Ul Rek's stalls use their mainland kind's amount.",
     },
   },

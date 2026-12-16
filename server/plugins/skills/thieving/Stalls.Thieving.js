@@ -406,7 +406,9 @@ function stealFromClothesStall({ player }) {
 /**
  * Val's world: stalls pay coins instead of their item loot. "ThievingStalls:coins" switches it
  * (on by default) and "ThievingStalls:coinAmounts" holds the average coins per steal for each
- * stall, keyed below; each steal varies by up to COIN_SPREAD either way. The item the stall would
+ * stall, keyed below; each steal varies by up to COIN_SPREAD either way, except Val's five tiers
+ * (bakery, fruit, fur, silver, gem), which pay their exact amount. A key's value may name another
+ * key ("tea": "bakery") to pay that stall's amount. The item the stall would
  * have given is still rolled, so the Ardougne cake diary keeps its cake-only rule.
  */
 const COINS_ENABLED_CONFIG = "ThievingStalls:coins";
@@ -414,23 +416,23 @@ const COIN_AMOUNTS_CONFIG = "ThievingStalls:coinAmounts";
 const COIN_SPREAD = 0.15;
 const DEFAULT_COIN_AMOUNTS = Object.freeze({
   veg: 1200,
-  bakery: 1500,
+  bakery: 5000,
   crafting: 1500,
   food: 1500,
   general: 1500,
   tea: 3000,
   silk: 3000,
   wine: 3200,
-  fruit: 3500,
+  fruit: 12500,
   seed: 3800,
-  fur: 5000,
+  fur: 20000,
   fish: 6400,
   crossbow: 7800,
-  silver: 8000,
+  silver: 27500,
   spice: 12000,
   magic: 12000,
   scimitar: 12000,
-  gem: 18000,
+  gem: 35000,
   ore: 22200,
   cannonball: 25200,
 });
@@ -443,6 +445,9 @@ const STALL_COIN_KEYS = new Map([
   ["Food Stall", "food"], ["General Stall", "general"], ["Magic Stall", "magic"], ["Scimitar Stall", "scimitar"],
   ["Ore stall", "ore"], ["Cannonball stall", "cannonball"],
 ]);
+/** Val's five tiers pay exactly; the other stalls keep the spread until he decides on them. */
+const EXACT_COIN_KEYS = new Set(["bakery", "fruit", "fur", "silver", "gem"]);
+const RESPAWN_TICKS_CONFIG = "ThievingStalls:respawnTicks";
 const LOC_COIN_KEYS = new Map([
   ["tzhaar_shopcounter_gem", "gem"], ["tzhaar_shopcounter_ore", "ore"],
 ]);
@@ -461,12 +466,26 @@ function coinLoot(stall, object, name) {
   if (pluginApi?.getPluginConfig?.(COINS_ENABLED_CONFIG, true) === false) return null;
   const key = coinKey(object, name);
   if (!key) return null;
-  const configured = pluginApi?.getPluginConfig?.(COIN_AMOUNTS_CONFIG, {"veg": 1200, "bakery": 1500, "crafting": 1500, "food": 1500, "general": 1500, "tea": 3000, "silk": 3000, "wine": 3200, "fruit": 3500, "seed": 3800, "fur": 5000, "fish": 6400, "crossbow": 7800, "silver": 8000, "spice": 12000, "magic": 12000, "scimitar": 12000, "gem": 18000, "ore": 22200, "cannonball": 25200});
+  const configured = pluginApi?.getPluginConfig?.(COIN_AMOUNTS_CONFIG, {"veg": 1200, "bakery": 5000, "crafting": 1500, "food": 1500, "general": 1500, "tea": 3000, "silk": 3000, "wine": 3200, "fruit": 12500, "seed": 3800, "fur": 20000, "fish": 6400, "crossbow": 7800, "silver": 27500, "spice": 12000, "magic": 12000, "scimitar": 12000, "gem": 35000, "ore": 22200, "cannonball": 25200});
   const table = configured && typeof configured === "object" && !Array.isArray(configured) ? configured : {};
-  const average = Number(key in table ? table[key] : DEFAULT_COIN_AMOUNTS[key]);
+  let tier = key;
+  let value = tier in table ? table[tier] : DEFAULT_COIN_AMOUNTS[tier];
+  for (let hops = 0; typeof value === "string" && hops < 8; hops++) {
+    tier = value;
+    value = tier in table ? table[tier] : DEFAULT_COIN_AMOUNTS[tier];
+  }
+  const average = Number(value);
   if (!Number.isFinite(average) || average <= 0) return null;
+  if (EXACT_COIN_KEYS.has(tier)) return Math.max(1, Math.round(average));
   const factor = 1 - COIN_SPREAD + Math.random() * 2 * COIN_SPREAD;
   return Math.max(1, Math.round(average * factor));
+}
+
+/** "ThievingStalls:respawnTicks" restocks every stall that depletes after that many ticks (7 = 4.2s). */
+function respawnTicks(stall, object) {
+  const own = object.getId() === core.ObjectIdentifiers.BAKERY_STALL_2 ? 16 : stall.respawnTicks;
+  const override = Number(pluginApi?.getPluginConfig?.(RESPAWN_TICKS_CONFIG, 0));
+  return Number.isFinite(override) && override > 0 ? Math.round(override) : own;
 }
 
 function finishTheft(event, stall) {
@@ -506,7 +525,7 @@ function finishTheft(event, stall) {
   if (stall.marksMerchant !== false) rememberTheft(player, stall, theftVarbitKey(object, stall));
   pluginApi.emitCustomEvent("thieving:success", { player, skill: core.Skill.THIEVING, petBase: stall.petBase, method: "stall",
     stall: event.definition.getName(), itemId: coins === null ? reward.getId() : rolled.item.getId(), amount, location: object.getLocation(), objectId: object.getId() });
-  const ticks = object.getId() === core.ObjectIdentifiers.BAKERY_STALL_2 ? 16 : stall.respawnTicks;
+  const ticks = respawnTicks(stall, object);
   // Content may keep the stall stocked ("thieving:deplete-stall", a league relic) and ask for another go ("thieving:done").
   const depletion = { player, object, handled: false };
   pluginApi.emitCustomEvent("thieving:deplete-stall", depletion);
@@ -604,4 +623,4 @@ function attach(api) {
 }
 
 module.exports = attach;
-module.exports._test = { handleStealFromStall, stealFromClothesStall, stealLine, successChance, STALLS, PORT_ROBERTS_STALLS, MOR_UL_REK_STALLS, depleted, emptyStallId, merchantInteraction, login, logout, THEFT_ATTRIBUTE, coinLoot, coinKey, DEFAULT_COIN_AMOUNTS };
+module.exports._test = { handleStealFromStall, stealFromClothesStall, stealLine, successChance, STALLS, PORT_ROBERTS_STALLS, MOR_UL_REK_STALLS, depleted, emptyStallId, merchantInteraction, login, logout, THEFT_ATTRIBUTE, coinLoot, coinKey, DEFAULT_COIN_AMOUNTS, respawnTicks };

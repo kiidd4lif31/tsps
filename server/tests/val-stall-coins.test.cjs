@@ -64,6 +64,7 @@ function withRandom(value, run) {
     try { return run(); } finally { Math.random = random; }
 }
 
+const EXACT = new Set(['bakery', 'fruit', 'fur', 'silver', 'gem']);
 const STALL_CASES = [
     ["Baker's stall", O.BAKERS_STALL, 'bakery', 16], ['Bakery stall', O.BAKERY_STALL_2, 'bakery', 16],
     ['Tea stall', O.TEA_STALL, 'tea', 16], ['Silk stall', O.SILK_STALL, 'silk', 24],
@@ -79,15 +80,15 @@ const STALL_CASES = [
     ['Cannonball stall', O.CANNONBALL_STALL, 'cannonball', 223],
 ];
 
-test('the default averages follow the stall levels Val agreed', () => {
-    assert.equal(DEFAULT_COIN_AMOUNTS.bakery, 1500);
+test('the default averages follow the stall levels Val agreed (bakery, fruit, fur, silver, gem at his five tiers)', () => {
+    assert.equal(DEFAULT_COIN_AMOUNTS.bakery, 5000);
     assert.equal(DEFAULT_COIN_AMOUNTS.tea, 3000);
     assert.equal(DEFAULT_COIN_AMOUNTS.silk, 3000);
-    assert.equal(DEFAULT_COIN_AMOUNTS.fruit, 3500);
-    assert.equal(DEFAULT_COIN_AMOUNTS.fur, 5000);
-    assert.equal(DEFAULT_COIN_AMOUNTS.silver, 8000);
+    assert.equal(DEFAULT_COIN_AMOUNTS.fruit, 12500);
+    assert.equal(DEFAULT_COIN_AMOUNTS.fur, 20000);
+    assert.equal(DEFAULT_COIN_AMOUNTS.silver, 27500);
     assert.equal(DEFAULT_COIN_AMOUNTS.spice, 12000);
-    assert.equal(DEFAULT_COIN_AMOUNTS.gem, 18000);
+    assert.equal(DEFAULT_COIN_AMOUNTS.gem, 35000);
     const world = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'definitions', 'world.json'), 'utf8'));
     assert.equal(world.pluginConfig['ThievingStalls:coins'], true);
     assert.deepEqual(world.pluginConfig['ThievingStalls:coinAmounts'], { ...DEFAULT_COIN_AMOUNTS });
@@ -97,6 +98,14 @@ test('every stall pays only coins, within 15% of its average, and keeps its XP',
     for (const [name, id, key, xp] of STALL_CASES) {
         assert.equal(coinKey(new core.GameObject(id, new core.Location(3200, 3201), 10, 2, null), name), key, name);
         const average = DEFAULT_COIN_AMOUNTS[key];
+        if (EXACT.has(key)) {
+            for (const roll of [0, 0.5, 0.999]) {
+                const who = withRandom(roll, () => theft(name, id));
+                assert.deepEqual(who.items.map((item) => [item.getId(), item.getAmount()]), [[I.COINS, average]], name + ': exact ' + average + ' at roll ' + roll);
+                assert.deepEqual(who.xp, [xp], name + ': XP unchanged');
+            }
+            continue;
+        }
         for (const [roll, factor] of [[0, 0.85], [0.5, 1]]) {
             const who = withRandom(roll, () => theft(name, id));
             assert.equal(who.items.length, 1, name + ' roll ' + roll + ' ' + JSON.stringify(who.messages));

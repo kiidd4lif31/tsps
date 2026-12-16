@@ -100,7 +100,9 @@ test("the home pool, altars and extra bank booth stand in their new places", () 
   assert.deepEqual(placed(10355), [[3098, 3494, 0, 3]]);
   const removed = objects.filter((object) => object.remove).map((object) => [object.id, object.position.x, object.position.y]);
   assert.deepEqual(removed, [[298, 3091, 3510], [362, 3091, 3513], [362, 3092, 3513], [1015, 3096, 3513],
-    [1016, 3097, 3513], [356, 3098, 3513], [357, 3099, 3513]]);
+    [1016, 3097, 3513], [356, 3098, 3513], [357, 3099, 3513],
+    // Plants and a bush cleared for the thieving stall column east of the bank.
+    [1391, 3099, 3493], [1123, 3099, 3491], [1393, 3099, 3490]]);
   const spawns = read("npc-spawns-custom.json");
   const akutha = spawns.find((spawn) => spawn.name === "Wizard Akutha");
   assert.deepEqual([akutha.x, akutha.y], [3094, 3503], "magic shopkeeper in the shop row");
