@@ -155,6 +155,8 @@ void (async () => {
     const manager = new PluginManager(bus, configManager);
     manager.loadCorePlugins([MenuSwapperPlugin]);
     await manager.setPluginEnabled(MenuSwapperPlugin, true);
+    // On by default, so the call above is a no-op: wait for the startup that registers its config listener.
+    await new Promise((resolve) => setTimeout(resolve, 0));
     const plugin = manager.getPlugin(MenuSwapperPlugin)!;
     const viaPlugin = () => leftClick(plugin.transformMenuEntries(banker(), { surface: "world", menu: true }));
     assert.equal(viaPlugin(), "Bank");

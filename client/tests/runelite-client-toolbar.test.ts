@@ -103,7 +103,7 @@ async function main(): Promise<void> {
     assert.deepEqual(
         tooltips(),
         ["Configuration", "Notes"],
-        "Notes is on by default and Menu Entry Swapper off, as RuneLite",
+        "Notes and Menu Entry Swapper are on by default",
     );
     // Menu Entry Swapper has no button, as in RuneLite: its settings are behind its cog.
     await pluginManager.setPluginEnabled(MenuSwapperPlugin, true);

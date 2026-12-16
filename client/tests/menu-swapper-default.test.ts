@@ -7,8 +7,8 @@ import { EventBus } from "../runelite/client/eventbus/EventBus";
 import { PluginManager } from "../runelite/client/plugins/PluginManager";
 
 /**
- * Menu Entry Swapper is off by default, as in RuneLite. It used to be on, and only an explicit
- * on/off choice is stored: a player who saved swaps while it was on by default keeps it on.
+ * Menu Entry Swapper is on by default on TSPS (Val, Dec 2026), built-in swaps included. Only an
+ * explicit on/off choice is stored, so a player who turned it off keeps it off.
  */
 function profile(blob?: object, enabled?: string) {
     const values = new Map<string, string>();
@@ -31,8 +31,9 @@ function profile(blob?: object, enabled?: string) {
 
 const none = { bank: false, trade: false, pickpocket: false, shiftDrop: false };
 
-assert.equal(profile().on, false, "off on a fresh profile");
-assert.equal(profile({ enabled: true, presets: none, swaps: {}, shiftSwaps: {} }).on, false, "nothing set up: off");
+assert.equal(profile().on, true, "on on a fresh profile");
+assert.equal(profile({ enabled: true, presets: none, swaps: {}, shiftSwaps: {} }).on, true, "nothing set up: on by default");
+assert.equal(profile(undefined, "false").on, false, "a player who turned it off keeps it off");
 
 assert.equal(profile({ presets: none, swaps: { "npc:3010": { option: "Bank", name: "Banker" } }, shiftSwaps: {} }).on, true, "a saved swap keeps it on");
 assert.equal(profile({ presets: none, swaps: {}, shiftSwaps: { "item:526": { option: "Drop", name: "Bones" } } }).on, true);
