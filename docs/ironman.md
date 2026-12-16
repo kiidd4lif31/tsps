@@ -79,6 +79,10 @@ they don't give one), so there is nothing else to refuse.
 
 ## How it hooks in
 
+The setup's None button on an account with no Ironman mode first asks `ironman:standard-chosen`
+`{ player, upgrades, initial, handled, close }`; this server's Realism mode (docs/realism.md) answers it
+with its Normal / Realism question.
+
 Existing hooks:
 - `onTradeRequest` (the trade request) and `onCanTrade` (the trade window itself, so a mode
   set mid-trade or a trade started directly still closes)

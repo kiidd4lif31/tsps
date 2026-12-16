@@ -12,6 +12,11 @@
  * one answered `allowed: false` is refused with its reason. Opening the setup at all first asks
  * `ironman:can-open-setup` ({ player, allowed, reason }): refused, it stays shut and the reason
  * is said.
+ *
+ * The None (standard) button on an account that already has no Ironman mode first asks
+ * `ironman:standard-chosen` ({ player, upgrades, initial, handled, close }): a plugin with a mode of
+ * its own for regular accounts (Realism) may take the choice over, calling `close()` to shut the
+ * setup, and answering `handled: true`.
  */
 const Ironman = require("./Common.Ironman");
 
@@ -84,6 +89,17 @@ function choose(player, mode) {
   if (!upgrades && groupModes.includes(current) && mode !== "none" && !groupModes.includes(mode)) {
     player.sendMessage(Ironman.message("groupNotSolo"));
     return;
+  }
+  if (mode === "none" && current === "none") {
+    const standard = {
+      player, upgrades, initial: open.initial, handled: false,
+      close: () => {
+        player.getPacketSender().sendInterfaceRemoval();
+        endSetup(player);
+      },
+    };
+    Ironman.api.emitCustomEvent("ironman:standard-chosen", standard);
+    if (standard.handled) return;
   }
   if (mode === current) {
     if (open.initial && mode === "none") {
