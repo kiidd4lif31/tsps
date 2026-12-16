@@ -276,7 +276,7 @@ test("grave and Office fees use loaded GE quotes while preserving grave contents
   assert.equal(boots.hasGrandExchangeValue(), true);
   assert.equal(boots.getGrandExchangeValue(), 36201000, "loader uses the greater inverted snapshot quote");
   assert.equal(whip.getValue(), 120001);
-  assert.equal(whip.getGrandExchangeValue(), 751282);
+  assert.equal(whip.getGrandExchangeValue(), 2500000, 'Val: the whip is worth 2.5m');
   assert.equal(scimitar.getGrandExchangeValue(), 15179);
   assert.equal(coins.hasGrandExchangeValue(), false);
   assert.equal(coins.getGrandExchangeValue(), coins.getValue(), "the existing getter falls back to cache value");
@@ -302,17 +302,17 @@ test("grave and Office fees use loaded GE quotes while preserving grave contents
   death(player, [[RANGER_BOOTS, 1, bootMeta], [ABYSSAL_WHIP, 1], [RUNE_SCIMITAR, 1]]);
   const saved = graveOf(player);
   assert.deepEqual(saved.items.map(item => item.id).sort((a, b) => a - b), [RUNE_SCIMITAR, RANGER_BOOTS, ABYSSAL_WHIP], "the grave retains all three items");
-  assert.equal(Grave.fee(player), 101000, "grave charges the loaded quote bands");
+  assert.equal(Grave.fee(player), 110000, "grave charges the loaded quote bands");
   assert.equal(Fees.feeValue(core.ItemIdentifiers.DRAGON_DEFENDER), 68007, "unquoted items retain cache value");
   assert.equal(Fees.feeValue(core.ItemIdentifiers.PHARAOHS_SCEPTRE_3_), 100, "quoted untradeable items retain cache value");
   assert.equal(Fees.graveFee([{ id: core.ItemIdentifiers.PHARAOHS_SCEPTRE_3_, amount: 1 }], false), 0);
-  assert.equal(Fees.officeFee(ABYSSAL_WHIP, false), 37564);
-  assert.equal(Fees.officeFee(ABYSSAL_WHIP, true), 18782);
+  assert.equal(Fees.officeFee(ABYSSAL_WHIP, false), 125000);
+  assert.equal(Fees.officeFee(ABYSSAL_WHIP, true), 62500);
   assert.equal(Fees.officeFee(RUNE_SCIMITAR, false), 0);
-  assert.equal(Fees.graveFee(saved.items, true), 50500);
+  assert.equal(Fees.graveFee(saved.items, true), 55000);
   const state = { player };
   custom["gravestones:state"](state);
-  assert.equal(state.grave.officeFee, 1847614, "Office quote for the actual grave contents");
+  assert.equal(state.grave.officeFee, 1935050, "Office quote for the actual grave contents");
 
   // A persisted grave can still be ordered by cache value when opened after this change.
   const legacyOrder = [ABYSSAL_WHIP, RUNE_SCIMITAR, RANGER_BOOTS].map(id => saved.items.find(item => item.id === id));
@@ -321,14 +321,14 @@ test("grave and Office fees use loaded GE quotes while preserving grave contents
   assert.deepEqual(graveOf(player).items.map(item => item.id), [RANGER_BOOTS, ABYSSAL_WHIP, RUNE_SCIMITAR]);
   assert.deepEqual(sent.at(-1).items.map(item => item.id), [RANGER_BOOTS, ABYSSAL_WHIP, RUNE_SCIMITAR]);
   assert.equal(player.varbits.get(Common.VARBIT.under100k), 3);
-  assert.equal(player.varbits.get(Common.VARBIT.under1m), 2);
+  assert.equal(player.varbits.get(Common.VARBIT.under1m), 3, "the 2.5m whip sits in the 1m+ band with the ranger boots");
   assert.equal(player.varbits.get(Common.VARBIT.under10m), 2);
   Grave.takeSlot(player, 0);
   assert.equal(player.getInventory().getAmount(RANGER_BOOTS), 0, "the paid displayed slot cannot be taken for free");
   Grave.takeSlot(player, 2);
   assert.equal(player.getInventory().getAmount(RUNE_SCIMITAR), 1, "the displayed free slot selects the same record");
   assert.deepEqual(graveOf(player).items.map(item => item.id), [RANGER_BOOTS, ABYSSAL_WHIP]);
-  player.setAttribute("gravestones:coffer", 101000);
+  player.setAttribute("gravestones:coffer", 110000);
   Grave.payOrTake(player);
   assert.equal(player.getAttribute("gravestones:coffer"), null, "the actual grave fee was paid");
   Grave.takeSlot(player, 0);
