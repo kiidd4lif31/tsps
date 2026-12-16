@@ -11,7 +11,10 @@ const { SkillManager } = require("../../../src/main/typescript/elvarg/game/conte
 /** Adds `amount` XP in `skill` as a fixed reward; returns the manager for chaining. */
 function addFixedXp(manager, skill, amount) {
   if (!manager) return manager;
-  return SkillManager.asFixedReward(() => manager.addExperience(skill, amount, true));
+  // addExperiences is addExperience(skill, amount, true); content (and its tests) mostly use it.
+  return SkillManager.asFixedReward(() => (typeof manager.addExperiences === "function"
+    ? manager.addExperiences(skill, amount)
+    : manager.addExperience(skill, amount, true)));
 }
 
 /** Whether a fixed reward of `amount` XP in `skill` would land (canGainExperience for a fixed reward). */
