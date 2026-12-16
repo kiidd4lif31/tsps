@@ -4,7 +4,7 @@
  * What one search of the reward cart gives.
  *
  * Wiki ("Reward Cart", and Module:Wintertodt supply crate behind its calculator): each search
- * tries the uniques in order - phoenix 1/5000, dragon axe 1/10000, tome of fire 1/1000, warm
+ * tries the uniques in order - phoenix 1/2500 (Val: twice the Wiki 1/5000), dragon axe 1/10000, tome of fire 1/1000, warm
  * gloves, bruma torch and a pyromancer piece 1/150 each, burnt pages 1/45 - stopping at the
  * first that hits. Otherwise it's the main table: 3/25 each for gems, herbs, seeds, logs, ores
  * and fish (Crafting, Herblore, Farming, Woodcutting, Mining and Fishing decide the tier),
@@ -68,7 +68,7 @@ const OTHER = [["COINS", 2000, 4999, 5], ["SALTPETRE", 3, 5, 1], ["DYNAMITE", 3,
 const MAIN_TABLE_TOTAL = 25;
 
 const UNIQUE_CHANCE = {
-  PHOENIX: 5000, DRAGON_AXE: 10000, TOME: 1000, WARM_GLOVES: 150, BRUMA_TORCH: 150, PYROMANCER: 150, BURNT_PAGE: 45,
+  PHOENIX: 2500, DRAGON_AXE: 10000, TOME: 1000, WARM_GLOVES: 150, BRUMA_TORCH: 150, PYROMANCER: 150, BURNT_PAGE: 45,
 };
 const PYROMANCER_PIECES = ["PYROMANCER_GARB", "PYROMANCER_HOOD", "PYROMANCER_ROBE", "PYROMANCER_BOOTS"];
 const EXTRA_COPIES = 3;
