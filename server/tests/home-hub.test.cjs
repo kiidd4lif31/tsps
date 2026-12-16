@@ -83,6 +83,26 @@ test("the home's NPCs and objects stand where the plan puts them", () => {
   for (const id of [29241, 409, 31858, 10355]) assert.ok(objects.includes(id), "object " + id);
 });
 
+test("the home pool, altars and extra bank booth stand in their new places", () => {
+  const objects = read("object-spawns.json");
+  const placed = (id) => objects.filter((object) => object.id === id && !object.remove)
+    .map((object) => [object.position.x, object.position.y, object.position.z, object.face]);
+  // Pool and altars inside the barn north of the bank, against its walls.
+  assert.deepEqual(placed(29241), [[3091, 3510, 0, 2]], "ornate pool against the barn's west wall");
+  assert.deepEqual(placed(409), [[3091, 3513, 0, 0]], "altar against the barn's north wall");
+  assert.deepEqual(placed(31858), [[3097, 3512, 0, 3]], "Altar of the Occult against the barn's north wall");
+  // The extra booth is inside the bank's east wall, facing west, not on the wall tile outside it.
+  assert.deepEqual(placed(10355), [[3098, 3494, 0, 3]]);
+  const removed = objects.filter((object) => object.remove).map((object) => [object.id, object.position.x, object.position.y]);
+  assert.deepEqual(removed, [[298, 3091, 3510], [362, 3091, 3513], [362, 3092, 3513], [1015, 3096, 3513],
+    [1016, 3097, 3513], [356, 3098, 3513], [357, 3099, 3513]]);
+  const spawns = read("npc-spawns-custom.json");
+  const akutha = spawns.find((spawn) => spawn.name === "Wizard Akutha");
+  assert.deepEqual([akutha.x, akutha.y], [3094, 3503], "magic shopkeeper in the shop row");
+  const lowe = spawns.find((spawn) => spawn.name === "Lowe");
+  assert.deepEqual([lowe.x, lowe.y], [3097, 3503], "ranged shopkeeper in the shop row");
+});
+
 test("training cash drops: 45% for a coin stack sized by tier, 10k to 75k in 5k steps", () => {
   const Cash = require("../plugins/npcs/TrainingCashDrops.plugin");
   const data = require("../plugins/npcs/data/training-cash-drops.json");

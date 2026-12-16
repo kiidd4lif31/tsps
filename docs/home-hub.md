@@ -12,16 +12,23 @@ goes there and it is the default respawn.
 | --- | --- | --- |
 | Wizard (4399) | 3086, 3501 | Talk-to opens `::teleports` (HomeHub) |
 | Vannaka (403) | 3088, 3504 | Trade: melee shop (40). Assignment/Rewards: the level-scaled Slayer master |
-| Wizard Akutha (3247) | 3094, 3504 | Trade: magic shop (41) |
+| Wizard Akutha (3247) | 3094, 3503 | Trade: magic shop (41) |
 | Lowe (2883) | 3097, 3503 | Trade: ranged shop (42) |
 | Fishmonger (775) | 3100, 3503 | Trade: food, potions and supplies, slayer tools (43) |
 | Farmer Bea (3218) | 3104, 3503 | Trade: skilling supplies shop (44), only on this home copy |
 | Mac (1053) | 3092, 3498 | Max cape and hood for `max.price` (2,270,000), every skill at 99 |
 | Wise Old Man (2108) | 3086, 3498 | Talk-to: any skillcape the player has 99 in, 99,000 coins (HomeHub) |
-| Ornate pool of Rejuvenation | 3101, 3495 | Restores everything, free |
-| Altar | 3086, 3496 | Prayer |
-| Altar of the Occult | 3101, 3497 | Spellbook switch (its unlocks still apply) |
-| Bank booth | 3099, 3494 | Bank |
+| Ornate pool of Rejuvenation | 3091, 3510 (barn, west wall) | Restores everything, free |
+| Altar | 3091, 3513 (barn, north wall) | Prayer |
+| Altar of the Occult | 3097, 3512 (barn, north wall) | Spellbook switch (its unlocks still apply) |
+| Bank booth | 3098, 3494 (inside the bank's east wall) | Bank |
+
+The pool and both altars were moved from the open plaza into the barn north of the bank (the
+building with the Men and hay bales, inside walls x 3091-3100, y 3507-3513). To fit them against the
+walls, these cache objects were removed with `remove` entries: hay bales 298 at (3091, 3510), barrels
+362 at (3091, 3513) and (3092, 3513), shelves 1015 at (3096, 3513) and 1016 at (3097, 3513), and crates
+356 at (3098, 3513) and 357 at (3099, 3513). The extra bank booth used to stand at (3099, 3494), on the
+wall tile just outside the bank's east wall and on the plant there.
 
 ### Skilling supplies shop (44)
 Farmer Bea (3218) at (3104, 3503), four tiles east of the Fishmonger. Her id is not bound in
