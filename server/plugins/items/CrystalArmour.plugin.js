@@ -23,6 +23,7 @@
  * melee only (the old version): no powered staves and no magic bonuses.
  */
 const { promptShards, chargesWith } = require("./CrystalShards");
+const PermanentCrystalGear = require("./PermanentCrystalGear");
 const { isPoweredStaffSpell } = require("./PoweredStaff");
 const { inDemonicPacts, inRagingEchoes } = require("./EchoItems");
 
@@ -79,13 +80,19 @@ function useCharge(player, item) {
   player.sendMessage("Your crystal armour has run out of charges.");
 }
 
+/** Val's world: permanent crystal armour gives its bonus even in an inactive form. */
+function countsAsActive(item) {
+  const id = item.getId();
+  return activeIds.has(id) || (PermanentCrystalGear.isPermanent(id) && activeIds.has(PermanentCrystalGear.activeFormOf(id)));
+}
+
 function wornPieces(player) {
   const items = player.getEquipment().getItems();
   const worn = [];
   for (const piece of PIECES) {
     const slot = core.Equipment[`${piece.slotName}_SLOT`];
     const item = items[slot];
-    if (item && activeIds.has(item.getId())) {
+    if (item && countsAsActive(item)) {
       worn.push({ piece, item });
     }
   }
@@ -176,6 +183,8 @@ function onIncomingDamage(entity, hitDamage, random = Math.random) {
   const player = entity.getAsPlayer();
   const signet = wearingSignet(player);
   for (const { item } of wornPieces(player)) {
+    // Val's world: permanent crystal armour never loses charges or goes inactive.
+    if (PermanentCrystalGear.isPermanent(item.getId())) continue;
     if (signet && random() < SIGNET_SAVE_CHANCE) continue;
     useCharge(player, item);
   }
@@ -229,6 +238,11 @@ function dismantle(event) {
   if (!piece) {
     return;
   }
+  // Val's world: permanent crystal armour never reverts to seeds.
+  if (PermanentCrystalGear.isPermanent(item.getId())) {
+    player.sendMessage(`Your ${piece.label} is permanent and cannot be reverted.`);
+    return;
+  }
   const inventory = player.getInventory();
   const worn = event.interfaceId === core.Equipment.INVENTORY_INTERFACE_ID;
   if (inventory.getFreeSlots() + (worn ? 0 : 1) < piece.seeds) {
@@ -275,6 +289,7 @@ function attach(api) {
     }
   }
   activeIds = new Set(inactiveByActive.keys());
+  PermanentCrystalGear.build(core);
   crystalWeaponIds = new Set(BOW_OF_FAERDHINEN_IDS);
   for (const id of CRYSTAL_BOW_ALL_WEAPON_IDS) {
     if (isChargedCrystalBow(id)) {

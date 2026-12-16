@@ -74,20 +74,24 @@ function wielder(weaponId, meta) {
 const BOW_KEY = 'bow-of-faerdhinen:charges';
 const BLADE_KEY = 'blade-of-saeldor:charges';
 
-test('a bow of Faerdhinen with no saved count is new: 10,000 charges, one per shot', () => {
+test('a permanent bow of Faerdhinen spends no charge per shot', () => {
     const player = wielder(I.BOW_OF_FAERDHINEN);
     ammoHandlers[0].decrementAmmo(player, null, 1);
-    assert.deepEqual(player.weapon.getMetaValue(BOW_KEY), { charges: 9999, used: 1 });
+    assert.equal(player.weapon.getMetaValue(BOW_KEY), undefined);
     assert.equal(player.weapon.getId(), I.BOW_OF_FAERDHINEN);
 });
 
-test('the last charge turns the bow into the inactive bow', () => {
+test('the permanent bow stays active on its last charge and with none left', () => {
     const player = wielder(I.BOW_OF_FAERDHINEN, { key: BOW_KEY, value: { charges: 1, used: 5 } });
     ammoHandlers[0].decrementAmmo(player, null, 1);
     assert.equal(player.weapon.getId(), I.BOW_OF_FAERDHINEN, 'still charged while the last shot is rolled');
     finishedHandlers.forEach((handler) => handler({ attacker: player }));
-    assert.equal(player.weapon.getId(), I.BOW_OF_FAERDHINEN_INACTIVE_);
-    assert.equal(player.weapon.getMetaValue(BOW_KEY).charges, 0);
+    assert.equal(player.weapon.getId(), I.BOW_OF_FAERDHINEN);
+    assert.equal(player.weapon.getMetaValue(BOW_KEY).charges, 1);
+    player.weapon.setMetaValue(BOW_KEY, { charges: 0, used: 10000 });
+    assert.equal(ammoHandlers[0].decrementAmmo(player, null, 1), true, 'still fires with no charges');
+    finishedHandlers.forEach((handler) => handler({ attacker: player }));
+    assert.equal(player.weapon.getId(), I.BOW_OF_FAERDHINEN);
 });
 
 test('Check gives the captured message with corruption progress (2,000 charges used is 1%)', () => {
@@ -152,14 +156,15 @@ test('a bow moved out of the inventory before the answer takes no shards', () =>
     assert.equal(player.weapon.getMetaValue(BOW_KEY).charges, 100);
 });
 
-test('a shot that leaves a multiple of 500 charges sends the red reminder, without a separator', () => {
+test('shots that would leave a multiple of 500 charges spend nothing and send no reminder', () => {
     const player = wielder(I.BOW_OF_FAERDHINEN, { key: BOW_KEY, value: { charges: 4002, used: 0 } });
     ammoHandlers[0].decrementAmmo(player, null, 1);
     assert.deepEqual(player.messages, []);
     ammoHandlers[0].decrementAmmo(player, null, 1);
-    assert.deepEqual(player.messages, ['<col=ff0000>Your bow of Faerdhinen has 4000 charges remaining.</col>']);
+    assert.deepEqual(player.messages, []);
     ammoHandlers[0].decrementAmmo(player, null, 1);
-    assert.equal(player.messages.length, 1);
+    assert.equal(player.messages.length, 0);
+    assert.deepEqual(player.weapon.getMetaValue(BOW_KEY), { charges: 4002, used: 0 });
 });
 
 test('a blade of Saeldor spends a charge on every melee swing and not on other attacks', () => {
@@ -181,15 +186,15 @@ test('1,000 blade charges used is 1% progress', () => {
     assert.match(player.messages[0], /9,000 charges remaining, and 1% progress/);
 });
 
-test('a kept charge with extra charges given back (combat:consume-charge extra) adds them, up to 20,000', () => {
+test('a kept charge with extra charges given back (combat:consume-charge extra) changes nothing on the permanent bow', () => {
     onEmit = (name, payload) => { if (name === 'combat:consume-charge') { payload.skip = true; payload.extra = 2; } };
     try {
         const player = wielder(I.BOW_OF_FAERDHINEN, { key: BOW_KEY, value: { charges: 100, used: 5 } });
         ammoHandlers[0].decrementAmmo(player, null, 1);
-        assert.deepEqual(player.weapon.getMetaValue(BOW_KEY), { charges: 102, used: 5 });
+        assert.deepEqual(player.weapon.getMetaValue(BOW_KEY), { charges: 100, used: 5 });
         player.weapon.setMetaValue(BOW_KEY, { charges: 19999, used: 5 });
         ammoHandlers[0].decrementAmmo(player, null, 1);
-        assert.equal(player.weapon.getMetaValue(BOW_KEY).charges, 20000);
+        assert.equal(player.weapon.getMetaValue(BOW_KEY).charges, 19999);
     } finally {
         onEmit = null;
     }

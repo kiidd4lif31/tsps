@@ -81,16 +81,16 @@ function strike(player, options) {
   CrystalHalberd._test.onHitResolved({ attacker: player, target: {}, hit: hit(options) });
 }
 
-test("charges start at 2,500 and one is spent per successful hit", () => {
+test("the permanent crystal halberd spends no charge on a successful hit", () => {
   const halberd = item(ItemIds.CRYSTAL_HALBERD);
   const player = createPlayer(halberd);
   assert.equal(CrystalHalberd.charges(halberd), 2500);
   cycle = 1;
   strike(player);
-  assert.equal(CrystalHalberd.charges(halberd), 2499);
+  assert.equal(CrystalHalberd.charges(halberd), 2500);
   cycle = 2;
   strike(player);
-  assert.equal(CrystalHalberd.charges(halberd), 2498);
+  assert.equal(CrystalHalberd.charges(halberd), 2500);
 });
 
 test("a miss or a zero-damage hit does not spend a charge", () => {
@@ -103,31 +103,31 @@ test("a miss or a zero-damage hit does not spend a charge", () => {
   assert.equal(CrystalHalberd.charges(halberd), 2500);
 });
 
-test("a multi-hit special spends a single charge", () => {
+test("a multi-hit special spends no charge", () => {
   const halberd = item(ItemIds.CRYSTAL_HALBERD);
   const player = createPlayer(halberd);
   cycle = 5;
   strike(player);
   strike(player);
-  assert.equal(CrystalHalberd.charges(halberd), 2499);
+  assert.equal(CrystalHalberd.charges(halberd), 2500);
   cycle = 6;
   strike(player);
-  assert.equal(CrystalHalberd.charges(halberd), 2498);
+  assert.equal(CrystalHalberd.charges(halberd), 2500);
 });
 
-test("the halberd goes inactive at zero and an inactive one spends nothing", () => {
+test("the permanent halberd stays active on its last charge", () => {
   const halberd = item(ItemIds.CRYSTAL_HALBERD);
   halberd.setMetaValue("crystal-halberd", { charges: 1 });
   const player = createPlayer(halberd);
   cycle = 7;
   strike(player);
-  assert.equal(halberd.getId(), ItemIds.CRYSTAL_HALBERD_INACTIVE_);
-  assert.match(player.messages.at(-1), /run out of charges/);
+  assert.equal(halberd.getId(), ItemIds.CRYSTAL_HALBERD);
+  assert.ok(!player.messages.some((m) => /run out of charges/.test(m)));
 
   cycle = 8;
   strike(player);
-  assert.equal(halberd.getId(), ItemIds.CRYSTAL_HALBERD_INACTIVE_);
-  assert.equal(CrystalHalberd.charges(halberd), 0);
+  assert.equal(halberd.getId(), ItemIds.CRYSTAL_HALBERD);
+  assert.equal(CrystalHalberd.charges(halberd), 1);
 });
 
 test("charges given back above 100% Regenerate add to the halberd, up to its most", () => {

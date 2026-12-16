@@ -1,6 +1,7 @@
 // https://oldschool.runescape.wiki/w/Bow_of_Faerdhinen
 // Charges: docs/crystal-weapons.md. A shot uses one, hit or miss; 2,000 used is 1% of corruption progress.
 const { defineCrystalWeapon } = require("./CrystalWeapon");
+const PermanentCrystalGear = require("./PermanentCrystalGear");
 
 const CHARGES_META_KEY = "bow-of-faerdhinen:charges";
 const CHARGES_USED_PER_PERCENT = 2000;
@@ -8,8 +9,12 @@ const CHARGES_USED_PER_PERCENT = 2000;
 let bowProfiles;
 let bow;
 
-function attach(api) {
+let api = null;
+
+function attach(pluginApi) {
+  api = pluginApi;
   const ids = api.core.ItemIdentifiers;
+  PermanentCrystalGear.build(api.core);
   bowProfiles = api.core.RangedWeapon.BOW_OF_FAERDHINEN;
   bow = defineCrystalWeapon(api, {
     name: "bow of Faerdhinen",
@@ -31,7 +36,11 @@ function decrementAmmo(player) {
   if (!bowProfiles.includes(player.getCombat().getRangedWeapon())) {
     return false;
   }
-  bow.useCharge(player);
+  // Val's world: the permanent Bow of Faerdhinen fires without charges and never goes inactive.
+  const weapon = player.getEquipment().getItems()[api?.core?.Equipment?.WEAPON_SLOT ?? 3];
+  if (!PermanentCrystalGear.isPermanent(weapon?.getId?.())) {
+    bow.useCharge(player);
+  }
   return true;
 }
 
