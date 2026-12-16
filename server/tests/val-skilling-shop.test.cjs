@@ -97,3 +97,79 @@ test("Trade on the home's Farmer Bea opens shop 44; her farm copy keeps its Trad
   assert.deepEqual(opened, [44]);
   assert.ok(spawn);
 });
+
+// Val: every item in shop 44, bait (313) and feathers (314) included, has unlimited stock.
+const { Player } = require("../dist/game/entity/impl/player/Player");
+const { Item } = require("../dist/game/model/Item");
+const { ShopDefinition } = require("../dist/game/definition/ShopDefinition");
+const { ShopDefinitionLoader } = require("../dist/game/definition/loader/impl/ShopDefinitionLoader");
+const { ShopManager } = require("../dist/game/model/container/shop/ShopManager");
+
+const UNLIMITED = 2_000_000_000;
+const BAIT = 313, FEATHER = 314, RUNE_AXE = 1359;
+
+function buyer(coins = 2_000_000_000) {
+  const p = new Player(null);
+  p.setUsername(`skiller${Math.floor(Math.random() * 1e6)}`);
+  const prompts = [];
+  const sender = new Proxy({}, {
+    get: (_t, key) => key === "sendEnterAmountPrompt" ? (text) => { prompts.push(text); return sender; } : () => sender,
+  });
+  p.getPacketSender = () => sender;
+  p.getSession = () => ({ sendClientPacket: () => true });
+  p.prompts = prompts;
+  p.getInventory().add(new Item(995, coins), false);
+  return p;
+}
+
+function buyX(p, itemId, amount) {
+  const slot = ShopManager.getOpenShop(p).stock.findIndex((entry) => entry.itemId === itemId);
+  assert.ok(slot >= 0, itemId + " is on display in shop 44");
+  ShopManager.handleWidgetAction(p, {
+    groupId: ShopManager.MAIN_INTERFACE_ID, childId: 16, buttonNum: 6, option: "Buy X", slot: slot + 1, itemId,
+  });
+  assert.equal(p.prompts.at(-1), "How many would you like to buy?");
+  p.getEnteredAmountAction().execute(amount);
+}
+
+const stockOf = (itemId) => ShopManager.shopsById.get(44).stock.get(itemId) ?? 0;
+
+test("every item in shop 44 is stocked unlimited (2,000,000,000), bait and feathers included", async () => {
+  await PluginManager.loadFromDirectory(path.resolve(__dirname, "..", "plugins"));
+  assert.equal(new ShopDefinitionLoader().load(), true, "the server's shops");
+  ShopManager.initialize();
+  const shop = read("custom-shops.json").find((entry) => entry.id === 44);
+  assert.equal(shop.originalStock.length, Object.values(STOCK).flat().length);
+  for (const row of shop.originalStock) assert.equal(row.amount, UNLIMITED, "unlimited stock of " + row.id);
+  for (const row of ShopDefinition.forId(44).getOriginalStock()) assert.equal(row.amount, UNLIMITED, "loaded unlimited stock of " + row.id);
+  for (const row of shop.originalStock) assert.equal(stockOf(row.id), UNLIMITED, "runtime stock of " + row.id);
+  assert.equal(stockOf(BAIT), UNLIMITED);
+  assert.equal(stockOf(FEATHER), UNLIMITED);
+});
+
+test("bait and feathers can be bought 100,000+ in total and shop 44 never runs down", () => {
+  // One Buy X is capped at 5,000 per action (ShopManager.MAX_ACTION_AMOUNT), so buy in batches.
+  for (const [itemId, total] of [[BAIT, 100_000], [FEATHER, 250_000]]) {
+    const p = buyer();
+    assert.equal(ShopManager.open(p, 44, true), true, "shop 44 opens");
+    for (let bought = 0; bought < total; bought += 5_000) {
+      buyX(p, itemId, 5_000);
+      assert.equal(stockOf(itemId), UNLIMITED, "stock of " + itemId + " stays unlimited");
+    }
+    assert.equal(p.getInventory().getAmount(itemId), total, "bought " + total + " of " + itemId);
+  }
+});
+
+test("buying every item in shop 44 leaves every stock unlimited", () => {
+  const rows = read("custom-shops.json").find((entry) => entry.id === 44).originalStock;
+  for (const row of rows) {
+    const p = buyer();
+    ShopManager.open(p, 44, true);
+    buyX(p, row.id, 5_000);
+    const got = p.getInventory().getItems().filter((item) => item && (item.getId() === row.id || item.getId() === row.id + 1))
+      .reduce((sum, item) => sum + item.getAmount(), 0);
+    assert.ok(got > 0, "bought " + row.id);
+    assert.equal(stockOf(row.id), UNLIMITED, "stock of " + row.id + " stays unlimited");
+  }
+  assert.equal(stockOf(RUNE_AXE), UNLIMITED);
+});
