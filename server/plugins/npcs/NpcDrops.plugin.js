@@ -771,7 +771,9 @@ function sourceName(npc, npcId) {
  * each entry's name (a league's boosted drops), or against an ordered reward stage's key when the
  * row is a whole stage (an awakened boss's rarer unique table). `source` is the NPC's name, or
  * what a npc-drops:roll-table request named. Unlike the tertiary rules these reach every entry:
- * the pre-roll, the main roll, the separate rolls and the tertiary drops.
+ * the pre-roll, the main roll, the separate rolls and the tertiary drops. A rule may add
+ * `rarerThan` (a chance, such as 1 / 10): it then reaches only rows rarer than that, never a
+ * "Nothing" row (a mode's rare drop bonus).
  */
 function chanceRules(player, npc, source) {
   const rules = [];
@@ -797,6 +799,18 @@ function stageRowsMultiplier(stage, rules) {
 /** How many times likelier `entry` is on this kill: the world's boss rare multiplier times the matching chance rules. */
 function entryMultiplier(table, entry, rules) {
   return rareMultiplier(table, entry) * rulesMultiplier(entry, rules);
+}
+
+/**
+ * Whether a row is rarer than `chance`: its weight out of its `out_of`. A row without a chance of
+ * its own (an ordered reward stage) counts by its rows' rarest; "Nothing" never counts.
+ */
+function rarerThan(entry, chance) {
+  if (entry.nothing || /^nothing$/i.test(String(entry.name ?? ""))) return false;
+  const outOf = Number(entry.out_of);
+  if (!(outOf > 0)) return Array.isArray(entry.entries) && entry.entries.some((row) => rarerThan(row, chance));
+  const weight = Number.isFinite(entry.weight) && entry.weight > 0 ? entry.weight : 1;
+  return weight / outOf < chance;
 }
 
 const WILDERNESS_CLUE = /^clue scroll \((?!beginner\))/i;
@@ -829,6 +843,7 @@ function rulesMultiplier(entry, rules) {
   const label = entry.name || entry.key || "";
   for (const rule of rules) {
     if (!rule.pattern.test(label)) continue;
+    if (rule.rarerThan > 0 && !rarerThan(entry, rule.rarerThan)) continue;
     if (Number.isFinite(rule.multiplier)) multiplier *= rule.multiplier;
     // At least 1 in `outOf`: the multiplier that brings this entry's weight/out_of up to it.
     if (rule.outOf > 0) floor = Math.max(floor, Number(entry.out_of) / ((Number.isInteger(entry.weight) ? entry.weight : 1) * rule.outOf));
@@ -1496,5 +1511,5 @@ module.exports = {
   _test: { loadDrops, tablesByNpc, sharedTables, sharedCategories, rollSharedTable, rollSharedRequest },
 
   // Exposed for the smoke test.
-  __internals: { questRequirement, npcCombatLevel, withoutOtherLocations, locationRequirement, DROP_LOCATIONS, loadDrops, rollTable, rollOnce, rollSharedTable, placeDrops, groundOptions, dropFor, tablesByNpc, sharedTables, applyOverrides, applyCustomDrops, isUniqueEntry, rareMultiplier, tableForNpc },
+  __internals: { questRequirement, npcCombatLevel, withoutOtherLocations, locationRequirement, DROP_LOCATIONS, loadDrops, rollTable, rollOnce, rollSharedTable, placeDrops, groundOptions, dropFor, tablesByNpc, sharedTables, applyOverrides, applyCustomDrops, isUniqueEntry, rareMultiplier, rulesMultiplier, rarerThan, tableForNpc },
 };
