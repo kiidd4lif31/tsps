@@ -289,12 +289,14 @@ test("Bloodthirsty: superiors 1 in 25, a quarter bloodthirsty; points and six (n
   const ownRolls = (npc) => Math.max(1, dropDump.tables[dropDump.npcs[npc.getId()]?.tables?.[0]]?.rolls ?? 1);
   assert.equal(ownRolls(nechryarch), 3, "a Nechryarch kill rolls its own table three times");
   const plain = rewards(who.relic, nechryarch);
-  assert.equal(plain.rolls, 3, "three more rolls");
-  assert.equal(plain.rolls + ownRolls(nechryarch), 6, "six rolls in all");
+  // Val's server adds one extra roll on the normal monster's table to every superior (Gold.Slayer.js).
+  const SERVER_ROLL = 1;
+  assert.equal(plain.rolls, 3 + SERVER_ROLL, "three more rolls, plus the server's extra roll");
+  assert.equal(plain.rolls + ownRolls(nechryarch), 6 + SERVER_ROLL, "six rolls in all, plus the server's extra roll");
   assert.equal(core.NpcDefinition.forId(plain.npcId).getName(), "Nechryael", "on the normal monster's table");
   assert.ok(points(who.relic) > before, "and Slayer points");
   for (const player of others(who)) {
-    assert.equal(rewards(player, npcOf("Nechryarch")).rolls, 0, `${player.getUsername()}: no extra rolls`);
+    assert.equal(rewards(player, npcOf("Nechryarch")).rolls, SERVER_ROLL, `${player.getUsername()}: no extra rolls`);
     assert.equal(points(player), 0, `${player.getUsername()}: no points`);
   }
 
@@ -303,21 +305,21 @@ test("Bloodthirsty: superiors 1 in 25, a quarter bloodthirsty; points and six (n
   emit("slayer:superior-spawned", { player: who.relic, npc: npcOf("Nechryael"), superior: variant });
   assert.ok(require("../plugins/modes/leaguerelics/Bloodthirsty.LeagueRelics").bloodthirsty.has(variant), "a 10 is bloodthirsty (25%)");
   const { drops: variantDrops, rolls: variantRolls } = rewards(who.relic, variant);
-  assert.equal(variantRolls, 6, "six more rolls");
-  assert.equal(variantRolls + ownRolls(variant), 9, "nine rolls in all");
+  assert.equal(variantRolls, 6 + SERVER_ROLL, "six more rolls, plus the server's extra roll");
+  assert.equal(variantRolls + ownRolls(variant), 9 + SERVER_ROLL, "nine rolls in all, plus the server's extra roll");
   // A superior whose table exports no `rolls` (King kurask) is rolled once, so the relic adds five and eight.
   const kuraskOf = () => { try { return npcOf("King kurask"); } catch { return npcOf("King Kurask"); } };
   const kurask = kuraskOf();
   assert.equal(ownRolls(kurask), 1, "a King kurask kill rolls its table once");
   const plainKurask = rewards(who.relic, kurask);
-  assert.equal(plainKurask.rolls, 5, "five more rolls");
-  assert.equal(plainKurask.rolls + ownRolls(kurask), 6, "six rolls in all");
+  assert.equal(plainKurask.rolls, 5 + SERVER_ROLL, "five more rolls, plus the server's extra roll");
+  assert.equal(plainKurask.rolls + ownRolls(kurask), 6 + SERVER_ROLL, "six rolls in all, plus the server's extra roll");
   const variantKurask = kuraskOf();
   Math.random = () => 0.1;
   emit("slayer:superior-spawned", { player: who.relic, npc: npcOf("Kurask"), superior: variantKurask });
   const variantKuraskRolls = rewards(who.relic, variantKurask).rolls;
-  assert.equal(variantKuraskRolls, 8, "eight more rolls");
-  assert.equal(variantKuraskRolls + ownRolls(variantKurask), 9, "nine rolls in all");
+  assert.equal(variantKuraskRolls, 8 + SERVER_ROLL, "eight more rolls, plus the server's extra roll");
+  assert.equal(variantKuraskRolls + ownRolls(variantKurask), 9 + SERVER_ROLL, "nine rolls in all, plus the server's extra roll");
   const table = new Set(require("../plugins/modes/data/league-relics.json").effects.bloodthirsty.uniqueTable.rows.map((row) => row.item));
   assert.ok(variantDrops.some((drop) => [...table].some((name) => [I[name], core.ItemDefinition.forId(I[name]).getNoteId()].includes(drop.itemId))));
   Math.random = () => 0.9;

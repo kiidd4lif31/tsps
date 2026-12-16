@@ -29,8 +29,12 @@ function chance() {
 
 function addCash(event, random = Math.random) {
   if (pluginApi?.getPluginConfig(ENABLED_CONFIG, true) === false || !Array.isArray(event?.drops)) return;
-  const amount = amountFor(event.table?.table_id);
+  let amount = amountFor(event.table?.table_id);
   if (amount <= 0 || random() >= chance()) return;
+  // Plugins may scale the stack (Slayer: 1.5x when the kill counts toward the current task).
+  const coinDrop = { player: event.player, npc: event.npc, npcId: event.npcId ?? event.npc?.getId?.() ?? null, amount, label: "Training cash drop" };
+  pluginApi.emitCustomEvent?.("npc-drops:coin-drop", coinDrop);
+  amount = Number.isFinite(coinDrop.amount) && coinDrop.amount > 0 ? Math.floor(coinDrop.amount) : amount;
   event.drops.push({ itemId: pluginApi.core.ItemIdentifiers.COINS, amount, noted: false });
 }
 
