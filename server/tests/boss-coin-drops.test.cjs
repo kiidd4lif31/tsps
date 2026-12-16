@@ -136,7 +136,7 @@ test("no double payout: a death-path boss's kill count event pays nothing more",
   for (const id of [3127, 7706, 9021, 9035]) assert.equal(BossCoins._test.DEATH.has(id), false);
 });
 
-test("group fight: only players with real damage (10% of max HP) get coins, each the full amount", () => {
+test("group fight: only the top damage dealer gets the coins, not the last-hitter", () => {
   placed.length = 0;
   const killer = player(), helper = player(), alt = player(), bystander = player();
   const npc = boss(319, [
@@ -145,10 +145,43 @@ test("group fight: only players with real damage (10% of max HP) get coins, each
     { player: alt, damage: 20 },
   ], 2000);
   kill(npc, killer, [killer, helper, alt, bystander]);
-  assert.deepEqual(coinsFor(killer), [455000], "killer");
-  assert.deepEqual(coinsFor(helper), [455000], "helper with real damage");
+  assert.deepEqual(coinsFor(killer), [455000], "killer dealt the most");
+  assert.deepEqual(coinsFor(helper), [], "helper dealt less");
   assert.deepEqual(coinsFor(alt), [], "alt below 10%");
   assert.deepEqual(coinsFor(bystander), [], "no damage");
+});
+
+test("an alt landing only the last hit gets nothing: the main who did the damage gets the coins", () => {
+  placed.length = 0;
+  const main = player(), alt = player();
+  const npc = boss(ZULRAH, [{ player: main, damage: 499 }, { player: alt, damage: 1 }], 500);
+  kill(npc, alt, [main, alt]);
+  assert.deepEqual(coinsFor(main), [325000], "top damage dealer");
+  assert.deepEqual(coinsFor(alt), [], "last-hit alt");
+});
+
+test("an alt that only last-hits, with no damage of its own, gets nothing", () => {
+  placed.length = 0;
+  const main = player(), alt = player();
+  kill(boss(ZULRAH, [{ player: main, damage: 500 }], 500), alt, [main]);
+  assert.deepEqual(coinsFor(main), [325000]);
+  assert.deepEqual(coinsFor(alt), []);
+});
+
+test("a damage tie goes to the killer when the killer is tied for the top", () => {
+  placed.length = 0;
+  const a = player(), b = player(), c = player();
+  kill(boss(ZULRAH, [{ player: a, damage: 200 }, { player: b, damage: 200 }, { player: c, damage: 100 }], 500), b, [a, b, c]);
+  assert.deepEqual(coinsFor(b), [325000], "killer tied for top");
+  assert.deepEqual(coinsFor(a), []);
+  assert.deepEqual(coinsFor(c), []);
+});
+
+test("a solo kill with no damage record still pays the killer", () => {
+  placed.length = 0;
+  const killer = player();
+  kill(boss(ZULRAH, [], 500), killer);
+  assert.deepEqual(coinsFor(killer), [325000]);
 });
 
 test("Echo and quest fights pay nothing", () => {

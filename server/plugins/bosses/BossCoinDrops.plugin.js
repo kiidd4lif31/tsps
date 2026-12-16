@@ -13,8 +13,10 @@
  *   Hueycoatl), which report each credited player with "combat-achievements:kill".
  * - Doom of Mokhaiotl reports each won delve with "doom:delve-defeated" (its death is held too).
  *
- * Group fights: a player is paid only for real damage, at least minDamageShare (10%) of the
- * boss's max hitpoints; the killer always counts. Each qualifying player gets the full amount.
+ * Group fights (death path): only the single player who dealt the most damage to the boss on
+ * that kill gets the coins, not the last-hitter. A damage tie goes to the killer if the killer is
+ * tied for the top, otherwise to the first of the tied players in the damage record. If no player
+ * damage is recorded at all, the killer gets them. (minDamageShare is still used by Nex.)
  * The Nightmare's players must have damaged her shield and her totems, as her own loot needs.
  * The completion path for the waves, chests and raids pays each player the content credits.
  * Echo encounters (npc attribute "echo-boss:encounter", an Echo Gauntlet run) and quest fights
@@ -122,20 +124,19 @@ function titansBothDown(npc) {
   return other.getAttribute?.("royal-titans:dying") === true || other.getHitpoints?.() <= 0;
 }
 
-/** Players owed coins for a death: the killer, and every damager with real damage. */
+/** The one player owed coins for a death: the top damage dealer (ties: the killer if tied). */
 function recipientsForDeath(npc, killer, damagers) {
   const entries = damageAtDeath.get(npc) ?? damagerEntries(npc);
   damageAtDeath.delete(npc);
   const damageOf = new Map();
   for (const { player, damage } of entries) if (isPlayer(player)) damageOf.set(player, (damageOf.get(player) ?? 0) + (Number(damage) || 0));
-  const threshold = maxHitpoints(npc) * (Number(DATA.minDamageShare) || 0);
-  const paid = [];
-  if (isPlayer(killer)) paid.push(killer);
-  for (const player of [...damageOf.keys(), ...(damagers ?? [])]) {
-    if (!isPlayer(player) || paid.includes(player)) continue;
-    if ((damageOf.get(player) ?? 0) >= threshold && (damageOf.get(player) ?? 0) > 0) paid.push(player);
-  }
-  return paid;
+  for (const player of damagers ?? []) if (isPlayer(player) && !damageOf.has(player)) damageOf.set(player, 0);
+  let best = 0;
+  for (const damage of damageOf.values()) if (damage > best) best = damage;
+  if (!(best > 0)) return isPlayer(killer) ? [killer] : [];
+  const top = [...damageOf].filter(([, damage]) => damage === best).map(([player]) => player);
+  if (top.length > 1 && isPlayer(killer) && top.includes(killer)) return [killer];
+  return [top[0]];
 }
 
 /** Puts the coins on the ground for the player, as a kill's loot (the loot tracker hears it). */

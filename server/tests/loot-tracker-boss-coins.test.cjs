@@ -86,7 +86,8 @@ test("each Zulrah kill is one loot tracker kill, with its boss coins under the s
 test("a helper who only gets boss coins sees them as one entry of the boss", () => {
   const killer = player();
   const helper = player();
-  kill(zulrah([{ player: killer, damage: 300 }, { player: helper, damage: 200 }]), killer);
+  // Only the top damage dealer gets the boss coins, so the helper dealt the most here.
+  kill(zulrah([{ player: killer, damage: 200 }, { player: helper, damage: 300 }]), killer);
   assert.deepEqual(helper.scripts.map((s) => [s[1], s[3], s[4]]), [[ZULRAH, COINS, 325000]]);
   assert.equal(keysOf(killer).length, 1);
 });
