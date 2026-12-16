@@ -6,6 +6,9 @@
 const ENABLED_CONFIG = "DropAnnouncements:enabled";
 const RARITY_CONFIG = "DropAnnouncements:rarity";
 const DEFAULT_RARITY = 128;
+const MIN_VALUE_CONFIG = "DropAnnouncements:minValue";
+const DEFAULT_MIN_VALUE = 1000000;
+const COINS = 995;
 const COLOUR = "<col=ef1020>";
 const END = "</col>";
 
@@ -35,6 +38,49 @@ function tableRarities(table) {
   return rarities.get(table);
 }
 
+function minValue() {
+  const value = Number(pluginApi?.getPluginConfig(MIN_VALUE_CONFIG, DEFAULT_MIN_VALUE));
+  return Number.isFinite(value) && value > 0 ? value : Infinity; // 0 or less turns the value rule off
+}
+
+let prices = null;
+function priceTables() {
+  if (!prices) {
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const dir = path.resolve(process.cwd(), "data", "definitions");
+    const load = (file) => { try { return JSON.parse(fs.readFileSync(path.join(dir, file), "utf8")).data ?? {}; } catch { return {}; } };
+    prices = { ge: load("item-prices.json"), guide: load("item-guide-prices.json") };
+  }
+  return prices;
+}
+
+/** One item's value: GE price (higher of the latest high/low quotes), else guide price, else store value. */
+function unitValue(itemId) {
+  const def = pluginApi.core.ItemDefinition.forId(itemId);
+  const baseId = def?.isNoted?.() && def.getNoteId?.() >= 0 ? def.getNoteId() : itemId;
+  const { ge, guide } = priceTables();
+  const quote = ge[baseId];
+  const gePrice = quote ? Math.max(Number(quote.high) || 0, Number(quote.low) || 0) : 0;
+  if (gePrice > 0) return gePrice;
+  const guidePrice = Number(guide[baseId]);
+  if (guidePrice > 0) return guidePrice;
+  return Number(pluginApi.core.ItemDefinition.forId(baseId)?.getValue?.()) || 0;
+}
+
+function stackValue(drop) {
+  const amount = Math.max(1, Number(drop?.amount) || 1);
+  return unitValue(drop.itemId) * amount;
+}
+
+function formatValue(value) {
+  const trim = (n) => n.toFixed(1).replace(/\.0$/, "");
+  if (value >= 1e9) return trim(value / 1e9) + "b";
+  if (value >= 1e6) return trim(value / 1e6) + "m";
+  if (value >= 1e3) return trim(value / 1e3) + "k";
+  return String(Math.round(value));
+}
+
 function threshold() {
   const value = Number(pluginApi?.getPluginConfig(RARITY_CONFIG, DEFAULT_RARITY));
   return 1 / (Number.isFinite(value) && value > 1 ? value : DEFAULT_RARITY);
@@ -58,10 +104,23 @@ function dropLines(event) {
   if (!player || !Array.isArray(drops)) return [];
   const known = tableRarities(table);
   const limit = threshold();
-  return drops.filter((drop) => (known.get(drop?.itemId) ?? 1) <= limit).map((drop) => {
+  const min = minValue();
+  const lines = [];
+  for (const drop of drops) {
+    if (!drop || !Number.isInteger(drop.itemId)) continue;
     const amount = Number(drop.amount) > 1 ? Number(drop.amount).toLocaleString("en-US") + " x " : "";
-    return COLOUR + player.getUsername() + " received a rare drop: " + amount + itemName(drop.itemId) + " from " + npcName(npcId) + "!" + END;
-  });
+    const rare = (known.get(drop.itemId) ?? 1) <= limit;
+    const coins = drop.itemId === COINS || /^coins$/i.test(itemName(drop.itemId));
+    const value = coins ? 0 : stackValue(drop);
+    const valuable = value >= min;
+    if (valuable) {
+      // Big drops (Val: anything worth 1m or more), announced once even when also rare.
+      lines.push(COLOUR + "[News] " + player.getUsername() + " received a drop: " + amount + itemName(drop.itemId) + " (" + formatValue(value) + ")!" + END);
+    } else if (rare) {
+      lines.push(COLOUR + player.getUsername() + " received a rare drop: " + amount + itemName(drop.itemId) + " from " + npcName(npcId) + "!" + END);
+    }
+  }
+  return lines;
 }
 
 function announceDrops(event) {
@@ -177,6 +236,10 @@ module.exports = {
       type: "boolean", label: "Rare drop and pet announcements", default: true,
       help: "Tells everyone online when a player gets a rare drop or a pet.",
     },
+    [MIN_VALUE_CONFIG]: {
+      type: "number", label: "Announce drops worth at least", default: DEFAULT_MIN_VALUE, min: 0,
+      help: "A drop stack worth this many coins or more (GE, guide or store value) is announced to everyone. Coin drops never are. 0 turns this off.",
+    },
     [RARITY_CONFIG]: {
       type: "number", label: "Announce drops rarer than 1 in", default: DEFAULT_RARITY, min: 2, max: 100000,
       help: "A drop is announced when its base drop rate is this rare or rarer. 128 announces 1/128 and rarer.",
@@ -187,5 +250,5 @@ module.exports = {
     api.onCustomEvent("npc-drops:roll", announceDrops);
     api.onCustomEvent("pets:obtained", announcePet);
   },
-  _test: { init, dropLines, tableRarities, announcePet, petLine },
+  _test: { init, dropLines, tableRarities, announcePet, petLine, unitValue, stackValue, formatValue },
 };

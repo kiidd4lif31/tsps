@@ -15,6 +15,7 @@
     "TrainingCashDrops:chance": 45,
     "DropAnnouncements:enabled": true,
     "DropAnnouncements:rarity": 128,
+    "DropAnnouncements:minValue": 1000000,
     "Pets:skillingPetMultiplier": 5,
     "DoubleXp:enabled": false,
     "DoubleXp:multiplier": 2,
