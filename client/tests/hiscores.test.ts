@@ -119,7 +119,7 @@ async function startServer(cwd: string, dbPath: string, extraEnv: Record<string,
     return { child, base: "http://127.0.0.1:" + port };
 }
 
-test("hiscores endpoint ranks players, hides staff and leaks no private save fields", async () => {
+test("hiscores endpoint ranks players, including staff, and leaks no private save fields", async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hiscores-test-"));
     const dir = fakeClient(tmp);
     const dbPath = path.join(tmp, "players.sqlite");
@@ -140,23 +140,46 @@ test("hiscores endpoint ranks players, hides staff and leaks no private save fie
         const body = JSON.parse(overall.text);
         assert.deepEqual(
             body.entries.map((e: any) => [e.rank, e.name]),
-            [[1, "carol"], [2, "bob"], [3, "alice"], [4, "mod mike"]],
+            [
+                [1, "admin amy"],
+                [2, "dev dan"],
+                [3, "owner ollie"],
+                [4, "carol"],
+                [5, "bob"],
+                [6, "alice"],
+                [7, "mod mike"],
+            ],
         );
-        assert.equal(body.entries[1].mode, "Ironman");
-        assert.equal(body.entries[0].level, 70 * 24);
-        assert.equal(body.staffHidden, true);
+        assert.equal(body.entries.find((e: any) => e.name === "bob").mode, "Ironman");
+        assert.equal(body.entries[0].level, 99 * 24);
+        assert.equal(body.staffHidden, false);
         assert.equal(body.skills.length, 25);
 
         // One skill: ordered by that skill's XP.
         const attack = JSON.parse((await get("/api/hiscores?skill=attack")).text);
-        assert.deepEqual(attack.entries.map((e: any) => e.name), ["carol", "bob", "alice", "mod mike"]);
+        assert.deepEqual(attack.entries.map((e: any) => e.name), [
+            "carol",
+            "bob",
+            "alice",
+            "admin amy",
+            "dev dan",
+            "owner ollie",
+            "mod mike",
+        ]);
         assert.equal(attack.entries[0].xp, 9_000_000);
         assert.equal(attack.entries[0].level, 70);
         const hunter = JSON.parse((await get("/api/hiscores?skill=hunter")).text);
         assert.equal(hunter.entries[0].level, 70);
 
-        // Staff (Admin/Owner/Developer), accounts on Tutorial Island, unmade and other-profile saves are out.
-        for (const hidden of ["admin amy", "owner ollie", "dev dan", "newbie", "unmade one", "leaguer"]) {
+        // Staff (Admin/Owner/Developer) are ranked and can be looked up by name.
+        for (const staff of ["admin amy", "owner ollie", "dev dan"]) {
+            assert.ok(overall.text.includes('"' + staff + '"'), staff + " must be ranked");
+            const lookup = JSON.parse((await get("/api/hiscores?name=" + encodeURIComponent(staff))).text);
+            assert.equal(lookup.found, true, staff + " must be found by name");
+        }
+
+        // Accounts on Tutorial Island, unmade and other-profile saves are out.
+        for (const hidden of ["newbie", "unmade one", "leaguer"]) {
             assert.ok(!overall.text.includes('"' + hidden + '"'), hidden + " must not be ranked");
             const lookup = JSON.parse((await get("/api/hiscores?name=" + encodeURIComponent(hidden))).text);
             assert.equal(lookup.found, false, hidden + " must not be found by name");
@@ -175,7 +198,7 @@ test("hiscores endpoint ranks players, hides staff and leaks no private save fie
 
         // Limit and bad input.
         const limited = JSON.parse((await get("/api/hiscores?limit=2&offset=1")).text);
-        assert.deepEqual(limited.entries.map((e: any) => e.name), ["bob", "alice"]);
+        assert.deepEqual(limited.entries.map((e: any) => e.name), ["dev dan", "owner ollie"]);
         assert.equal((await get("/api/hiscores?skill=nosuchskill")).status, 400);
 
         // The page itself, with and without the trailing slash, and under /play.
@@ -197,7 +220,7 @@ test("hiscores endpoint ranks players, hides staff and leaks no private save fie
         run.child.kill("SIGTERM");
     }
 
-    // Staff can be shown on purpose.
+    // The old opt-in variable no longer changes anything: staff stay ranked.
     const staffRun = await startServer(dir, dbPath, { HISCORES_SHOW_STAFF: "1" });
     try {
         const body = JSON.parse(await (await fetch(staffRun.base + "/api/hiscores")).text());
@@ -255,7 +278,7 @@ function makeModeDb(file: string) {
     db.close();
 }
 
-test("hiscores mode filter ranks within each game mode and keeps the staff and tutorial exclusions", async () => {
+test("hiscores mode filter ranks within each game mode, staff included, and keeps the tutorial exclusion", async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hiscores-modes-"));
     const dir = fakeClient(tmp);
     const dbPath = path.join(tmp, "players.sqlite");
@@ -270,8 +293,18 @@ test("hiscores mode filter ranks within each game mode and keeps the staff and t
 
         const all = await json("/api/hiscores");
         assert.equal(all.body.mode, "all");
-        assert.deepEqual(names(all.body), ["nora", "ivy", "hank", "uma", "ned", "gus", "ian"]);
-        assert.deepEqual(all.body.entries.map((e: any) => e.modeKey), ["normal", "ironman", "hardcore", "ultimate", "normal", "group", "ironman"]);
+        assert.deepEqual(names(all.body), ["hc owner", "iron admin", "nora", "ivy", "hank", "uma", "ned", "gus", "ian"]);
+        assert.deepEqual(all.body.entries.map((e: any) => e.modeKey), [
+            "hardcore",
+            "ironman",
+            "normal",
+            "ironman",
+            "hardcore",
+            "ultimate",
+            "normal",
+            "group",
+            "ironman",
+        ]);
         assert.deepEqual(
             all.body.modes.map((m: any) => m.key),
             ["all", "normal", "ironman", "hardcore", "ultimate", "group", "group-hardcore", "group-unranked"],
@@ -279,8 +312,8 @@ test("hiscores mode filter ranks within each game mode and keeps the staff and t
 
         const expect: Record<string, [string, string[]]> = {
             normal: ["Normal", ["nora", "ned"]],
-            ironman: ["Ironman", ["ivy", "ian"]],
-            hardcore: ["Hardcore Ironman", ["hank"]],
+            ironman: ["Ironman", ["iron admin", "ivy", "ian"]],
+            hardcore: ["Hardcore Ironman", ["hc owner", "hank"]],
             ultimate: ["Ultimate Ironman", ["uma"]],
             group: ["Group Ironman", ["gus"]],
             "group-hardcore": ["Hardcore Group Ironman", []],
@@ -300,13 +333,19 @@ test("hiscores mode filter ranks within each game mode and keeps the staff and t
         assert.equal((await json("/api/hiscores?mode=UIM")).body.mode, "ultimate");
         assert.equal((await json("/api/hiscores?mode=hcim")).body.mode, "hardcore");
         const ironAttack = await json("/api/hiscores?mode=ironman&skill=attack");
-        assert.deepEqual(names(ironAttack.body), ["ivy", "ian"]);
-        assert.equal(ironAttack.body.entries[0].level, 60);
+        assert.deepEqual(names(ironAttack.body), ["iron admin", "ivy", "ian"]);
+        assert.equal(ironAttack.body.entries[0].level, 99);
+        assert.equal(ironAttack.body.entries[1].level, 60);
 
-        // Staff, Tutorial Island and other-profile saves stay out of every mode.
+        // Staff are ranked in their real game mode.
+        assert.equal((await json("/api/hiscores?mode=ironman&name=iron%20admin")).body.found, true);
+        assert.equal((await json("/api/hiscores?mode=normal&name=iron%20admin")).body.found, false);
+        assert.equal((await json("/api/hiscores?mode=hardcore&name=hc%20owner")).body.found, true);
+
+        // Tutorial Island and other-profile saves stay out of every mode.
         for (const mode of ["all", "ironman", "hardcore", "ultimate"]) {
             const text = JSON.stringify((await json("/api/hiscores?mode=" + mode + "&limit=500")).body);
-            for (const hidden of ["iron admin", "hc owner", "uim newbie", "league iron"]) {
+            for (const hidden of ["uim newbie", "league iron"]) {
                 assert.ok(!text.includes('"' + hidden + '"'), hidden + " must not be ranked in " + mode);
             }
             for (const secret of [SECRET, "discord-secret", "private-token", "passwordHash"]) {
@@ -322,6 +361,32 @@ test("hiscores mode filter ranks within each game mode and keeps the staff and t
         // The page carries the mode tabs.
         const page = await (await fetch(run.base + "/hiscores/")).text();
         assert.match(page, /id="mode-tabs"/);
+    } finally {
+        run.child.kill("SIGTERM");
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});
+
+test("hiscores rank a staff account normally alongside players in every mode tab", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hiscores-staff-"));
+    const dir = fakeClient(tmp);
+    const dbPath = path.join(tmp, "players.sqlite");
+    makeModeDb(dbPath);
+    const run = await startServer(dir, dbPath);
+    try {
+        const json = async (p: string) => (await (await fetch(run.base + p)).json()) as any;
+        // An owner-ranked Ironman is first on the overall board and on the Ironman tab, by total level.
+        const all = await json("/api/hiscores?skill=overall");
+        assert.equal(all.staffHidden, false);
+        assert.deepEqual(all.entries[0] && [all.entries[0].rank, all.entries[0].name, all.entries[0].modeKey], [1, "hc owner", "hardcore"]);
+        const iron = await json("/api/hiscores?mode=ironman&name=iron%20admin");
+        assert.equal(iron.found, true);
+        assert.equal(iron.entries[0].rank, 1);
+        const owner = await json("/api/hiscores?mode=all&name=hc%20owner");
+        assert.equal(owner.found, true);
+        assert.equal(owner.entries[0].rank, 1);
+        // Staff entries expose the same public fields as everyone else, and no rank id.
+        assert.deepEqual(Object.keys(owner.entries[0]).sort(), ["level", "mode", "modeKey", "name", "rank", "xp"]);
     } finally {
         run.child.kill("SIGTERM");
         fs.rmSync(tmp, { recursive: true, force: true });

@@ -252,8 +252,7 @@ const SKILLS = [
 ];
 
 const SKILL_COUNT = 24;
-/** Admin (2), Owner (3), Developer (4). Moderator (1) stays ranked, as OSRS ranks its player mods. */
-const STAFF_RANK_FROM = 2;
+// Staff accounts (Moderator, Admin, Owner, Developer) are ranked like everyone else, in their own game mode.
 /** tutorial-island:progress is the OSRS tutorial varp: 1..680 on the island, 1000 when done (0 = not started). */
 const TUTORIAL_COMPLETED = 1000;
 const TUTORIAL_ATTRIBUTE = "tutorial-island:progress";
@@ -327,14 +326,12 @@ function displayName(username, save) {
 
 /**
  * Turns one save row into a public hiscores entry, or null when the account isn't ranked:
- * another profile's character (league:, hardcore:, ...), an unmade character, staff, or an
+ * another profile's character (league:, hardcore:, ...), an unmade character, or an
  * account still on Tutorial Island.
  */
-function entryFromSave(username, save, { showStaff = false } = {}) {
+function entryFromSave(username, save) {
     if (typeof username !== "string" || !username || username.includes(":")) return null;
     if (!save || typeof save !== "object" || save.unmade === true) return null;
-    const rankId = numberOr(save.rankId, 0);
-    if (!showStaff && rankId >= STAFF_RANK_FROM) return null;
     const attributes = save.attributes && typeof save.attributes === "object" ? save.attributes : {};
     const tutorial = attributes[TUTORIAL_ATTRIBUTE];
     if (tutorial !== undefined && tutorial !== null) {
@@ -366,7 +363,7 @@ function entryFromSave(username, save, { showStaff = false } = {}) {
 }
 
 /** Reads every ranked account from the saves database (read-only). */
-function readEntries(dbPath, options = {}) {
+function readEntries(dbPath) {
     const db = new DatabaseSync(dbPath, { readOnly: true });
     try {
         db.exec("PRAGMA busy_timeout = 3000;");
@@ -381,7 +378,7 @@ function readEntries(dbPath, options = {}) {
             } catch {
                 continue;
             }
-            const entry = entryFromSave(row.username, save, options);
+            const entry = entryFromSave(row.username, save);
             if (entry) entries.push(entry);
         }
         return { entries, latestSave: latest };
@@ -421,7 +418,7 @@ function normaliseSearch(value) {
     return String(value ?? "").replace(/_/g, " ").trim().toLowerCase().slice(0, 32);
 }
 
-function createHiscores({ dbPath, cacheMs = 30_000, showStaff = false, now = () => Date.now() }) {
+function createHiscores({ dbPath, cacheMs = 30_000, now = () => Date.now() }) {
     let cache = null;
     let cachedAt = 0;
 
@@ -431,7 +428,7 @@ function createHiscores({ dbPath, cacheMs = 30_000, showStaff = false, now = () 
         if (!fs.existsSync(dbPath)) {
             cache = { entries: [], latestSave: null, missing: true };
         } else {
-            cache = { ...readEntries(dbPath, { showStaff }), missing: false };
+            cache = { ...readEntries(dbPath), missing: false };
         }
         cachedAt = t;
         return cache;
@@ -489,7 +486,7 @@ function createHiscores({ dbPath, cacheMs = 30_000, showStaff = false, now = () 
                 entries: search ? selected : rows.slice(offset, offset + limit),
                 ...(search ? { search, found: found !== null } : {}),
                 skills: [{ key: "overall", name: "Overall" }, ...SKILLS.map(({ key, name }) => ({ key, name }))],
-                staffHidden: !showStaff,
+                staffHidden: false,
                 latestSave: data.latestSave,
                 generatedAt: new Date(cachedAt).toISOString(),
             },
@@ -511,8 +508,8 @@ const PAGE_FILES = {
  * Handles /hiscores* and /api/hiscores for serve-build. Returns true when it answered.
  * pageDir is where the page's files live (client/build/hiscores, or client/public/hiscores).
  */
-function createHiscoresHandler({ pageDir, dbPath, cacheMs, showStaff }) {
-    const hiscores = createHiscores({ dbPath, cacheMs, showStaff });
+function createHiscoresHandler({ pageDir, dbPath, cacheMs }) {
+    const hiscores = createHiscores({ dbPath, cacheMs });
     return function handle(req, res, url) {
         let pathname;
         try {
@@ -584,7 +581,6 @@ const handleHiscores = createHiscoresHandler({
         ? path.resolve(process.env.HISCORES_DB)
         : path.resolve(root, "..", "..", "server", "data", "saves", "players.sqlite"),
     cacheMs: Number(process.env.HISCORES_CACHE_MS) > 0 ? Number(process.env.HISCORES_CACHE_MS) : 30_000,
-    showStaff: process.env.HISCORES_SHOW_STAFF === "1",
 });
 
 const server = http.createServer((req, res) => {
