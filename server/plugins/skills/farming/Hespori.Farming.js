@@ -58,6 +58,12 @@ class HesporiArea extends core.PrivateArea {
         if (mobile.isPlayer?.()) hesporiLogout({ player: mobile.getAsPlayer(), logout });
         super.postLeave(mobile, logout);
     }
+    // The Echo Hespori takes its challenger from anywhere in the arena. Its south-west tile is the hunt's
+    // sight-line origin (bbfc8d4d50), and the patch under it stops that line toward the east and north,
+    // so without this a player standing there was never attacked.
+    npcAggression(player, npc) {
+        return ECHO_FIGHTS.get(player)?.boss === npc ? true : null;
+    }
     canAttack(attacker, target) {
         const event = { attacker, target, allow: null };
         hesporiCanAttack(event);
