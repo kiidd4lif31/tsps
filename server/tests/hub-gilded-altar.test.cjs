@@ -88,15 +88,15 @@ test("the hub spawns the POH gilded altar where the prayer altar stood", () => {
   assert.deepEqual(here.map((s) => s.id), [GILDED]);
 });
 
-test("a dragon bone used on the hub gilded altar gives 252 Prayer XP (350% of 72), and repeats", () => {
+test("a dragon bone used on the hub gilded altar gives 1,332 Prayer XP (1850% of 72; about 20k at the 15x rate), and repeats", () => {
   Math.random = () => 0.99;
   const player = hubPlayer(["dragon_bones", "dragon_bones", "dragon_bones"]);
   assert.equal(useBone(player, "dragon_bones"), true);
-  assert.deepEqual(player.sent.xp, [252]);
+  assert.deepEqual(player.sent.xp, [1332]);
   assert.equal(player.inventory.length, 2, "the bone is used up");
   runTicks(4);
   runTicks(4);
-  assert.deepEqual(player.sent.xp, [252, 252, 252]);
+  assert.deepEqual(player.sent.xp, [1332, 1332, 1332]);
   assert.equal(player.inventory.length, 0);
   runTicks(4);
   assert.equal(player.sent.xp.length, 3, "stops when the bones run out");

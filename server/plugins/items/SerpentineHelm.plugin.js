@@ -12,6 +12,27 @@ const COMBAT_CHARGE = 10;
 const COMBAT_CHARGE_TICKS = 90;
 const VENOM_SEVERITY = 6;
 const CHARGES_META_KEY = "serpentine-helm";
+
+/**
+ * Val's server: every Serpentine helm (charged 12931 or uncharged 12929) is permanently charged.
+ * It keeps its poison/venom immunity and venom-on-hit and never spends scales. Tanzanite and
+ * magma helms are unchanged.
+ */
+const UNLIMITED_SERPENTINE_HELM = true;
+let unlimitedIds = new Set();
+let unlimitedUnchargedId = -1;
+let unlimitedChargedId = -1;
+
+function isUnlimitedHelm(itemId) {
+  return UNLIMITED_SERPENTINE_HELM && unlimitedIds.has(Number(itemId));
+}
+
+/** Turns an uncharged unlimited helm into the charged item. */
+function makeUnlimitedCharged(item) {
+  if (!item || !isUnlimitedHelm(item.getId()) || item.getId() !== unlimitedUnchargedId) return false;
+  item.setId(unlimitedChargedId);
+  return true;
+}
 const COMBAT_CHARGE_TICK_ATTRIBUTE = "serpentine:combat-charge-tick";
 
 let core = null;
@@ -24,6 +45,9 @@ const GUARANTEED_WEAPON_NAMES = new Set([
 ]);
 
 function charges(item) {
+  if (item && isUnlimitedHelm(item.getId())) {
+    return MAX_CHARGES;
+  }
   const saved = Number(item.getMetaValue?.(CHARGES_META_KEY));
   return Number.isFinite(saved) ? Math.max(0, Math.min(MAX_CHARGES, Math.floor(saved))) : 0;
 }
@@ -33,6 +57,7 @@ function wornHelm(player) {
     return null;
   }
   const item = player.getEquipment().get(core.Equipment.HEAD_SLOT);
+  if (item) makeUnlimitedCharged(item);
   return item && chargedIds.has(item.getId()) ? item : null;
 }
 
@@ -72,6 +97,9 @@ function processUpkeep(player) {
   const cycle = core.World?.getProcessCycle?.() ?? 0;
   const chargedAt = Number(player.getAttribute(COMBAT_CHARGE_TICK_ATTRIBUTE));
   if (Number.isFinite(chargedAt) && chargedAt > 0 && cycle - chargedAt < COMBAT_CHARGE_TICKS) {
+    return;
+  }
+  if (isUnlimitedHelm(helm.getId())) {
     return;
   }
   const left = charges(helm) - COMBAT_CHARGE;
@@ -128,6 +156,11 @@ function onHitResolved({ attacker, target, hit }) {
 }
 
 function checkCharges({ player, item }) {
+  if (item && isUnlimitedHelm(item.getId())) {
+    makeUnlimitedCharged(item);
+    player.sendMessage("Your serpentine helm has unlimited scales.");
+    return true;
+  }
   player.sendMessage(`Your serpentine helm has ${charges(item).toLocaleString("en-US")} scales left.`);
 }
 
@@ -136,6 +169,13 @@ function chargeHelm(event) {
   const helm = chargedIds.has(usedItemId) || chargedFromUncharged.has(usedItemId) ? usedItem : chargedIds.has(usedWithItemId) || chargedFromUncharged.has(usedWithItemId) ? usedWithItem : null;
   const otherId = helm === usedItem ? usedWithItemId : usedItemId;
   if (!helm || Number(otherId) !== core.ItemIdentifiers.ZULRAHS_SCALES) {
+    return;
+  }
+  if (isUnlimitedHelm(helm.getId())) {
+    makeUnlimitedCharged(helm);
+    refresh(player);
+    player.sendMessage("Your serpentine helm already has unlimited scales built in.");
+    event.handled = true;
     return;
   }
   const inventory = player.getInventory();
@@ -159,6 +199,11 @@ function chargeHelm(event) {
 }
 
 function uncharge({ player, item }) {
+  if (item && isUnlimitedHelm(item.getId())) {
+    makeUnlimitedCharged(item);
+    player.sendMessage("Your serpentine helm has unlimited scales built in.");
+    return true;
+  }
   const left = charges(item);
   if (left <= 0) {
     player.sendMessage("Your serpentine helm has no scales to remove.");
@@ -192,6 +237,22 @@ function attach(api) {
   chargedByUncharged = new Map(families.flatMap(([charged, alternate, empty]) => [[charged, empty], [alternate, empty]]));
   chargedIds = new Set(chargedByUncharged.keys());
   chargedFromUncharged = new Map(families.map(([charged, , empty]) => [empty, charged]));
+  unlimitedChargedId = I.SERPENTINE_HELM;
+  unlimitedUnchargedId = I.SERPENTINE_HELM_UNCHARGED_;
+  unlimitedIds = new Set([I.SERPENTINE_HELM, I.SERPENTINE_HELM_2, I.SERPENTINE_HELM_UNCHARGED_]);
+  if (UNLIMITED_SERPENTINE_HELM) {
+    // Keep carried Serpentine helms as the charged item (uncharged ones included).
+    api.onPlayerProcess(({ player }) => {
+      if (!player?.getInventory) return;
+      for (const container of [player.getInventory(), player.getEquipment()]) {
+        let changed = false;
+        for (const held of container?.getItems?.() ?? []) {
+          if (held && makeUnlimitedCharged(held)) changed = true;
+        }
+        if (changed) container.refreshItems();
+      }
+    });
+  }
   api.persistAttribute(COMBAT_CHARGE_TICK_ATTRIBUTE, null);
   for (const name of ["Serpentine helm", "Tanzanite helm", "Magma helm"]) {
     api.onItemAction(name, { Check: checkCharges, Uncharge: uncharge });

@@ -9,6 +9,14 @@ const TOXIC_BLOWPIPE_MAX_SCALES = 16383;
 const TOXIC_BLOWPIPE_MAX_DARTS = 16383;
 const TOXIC_BLOWPIPE_META_KEY = "toxic-blowpipe";
 
+/**
+ * Val's server: every Toxic blowpipe (charged 12926 or empty 12924, and the blazing ornament) is
+ * permanently charged with unlimited scales and unlimited built-in dragon darts. It never needs
+ * loading and never spends darts or scales. The Drygore blowpipe is unchanged.
+ */
+const UNLIMITED_TOXIC_BLOWPIPE = true;
+const UNLIMITED_STATE = Object.freeze({ scales: TOXIC_BLOWPIPE_MAX_SCALES, dartId: 11230, dartAmount: TOXIC_BLOWPIPE_MAX_DARTS });
+
 // The native confirmdestroy chatbox: setup script 814 installs the mouse and 1/Y, 2/N listeners.
 const CONFIRM_GROUP_ID = 584;
 const CONFIRM_SETUP_SCRIPT = 814;
@@ -102,7 +110,22 @@ function isToxicBlowpipeItemId(itemId) {
   return pipeOf(itemId) !== null;
 }
 
+/** An unlimited Toxic blowpipe, whatever its id or loaded state. */
+function isUnlimitedPipe(itemId) {
+  return UNLIMITED_TOXIC_BLOWPIPE && pipeOf(itemId)?.kind.scales === true;
+}
+
+/** Turns an empty unlimited pipe into the charged item so it fires as a blowpipe. */
+function makeUnlimitedCharged(item) {
+  if (!item || !isUnlimitedPipe(item.getId())) return false;
+  const pipe = pipeOf(item.getId());
+  if (item.getId() === pipe.charged) return false;
+  item.setId(pipe.charged);
+  return true;
+}
+
 function isChargedBlowpipeItemId(itemId) {
+  if (isUnlimitedPipe(itemId)) return true;
   const id=Number(itemId);
   return pipeOf(id)?.charged === (pipeByItem.has(id)?id:core.ItemAliases?.baseOf?.(id)??id);
 }
@@ -151,9 +174,17 @@ const BlowpipeState = {
     if (!item || !isToxicBlowpipeItemId(item.getId())) {
       return EMPTY_STATE;
     }
+    if (isUnlimitedPipe(item.getId())) {
+      return UNLIMITED_STATE;
+    }
     return sanitizeMeta(item.getMetaValue?.(TOXIC_BLOWPIPE_META_KEY));
   },
   write(item, next) {
+    if (item && isUnlimitedPipe(item.getId())) {
+      // Never emptied or unloaded: stays the charged item with unlimited dragon darts.
+      makeUnlimitedCharged(item);
+      return item;
+    }
     const state = sanitizeMeta(next);
     if (state.scales <= 0 && state.dartAmount <= 0) {
       item.setMetaValue(TOXIC_BLOWPIPE_META_KEY, undefined);
@@ -369,6 +400,11 @@ function getAmmoDisplayName(dartId) {
  * print the darts alone, as a drygore's line does.
  */
 function checkBlowpipe({ player, item }) {
+  if (item && isUnlimitedPipe(item.getId())) {
+    makeUnlimitedCharged(item);
+    player.sendMessage("Darts: <col=007f00>Dragon dart x Unlimited</col>. Scales: <col=007f00>Unlimited</col>.");
+    return true;
+  }
   const { scales, dartId, dartAmount } = BlowpipeState.read(item);
   const parts = [];
   if (dartAmount > 0 && isToxicBlowpipeDartId(dartId)) {
@@ -501,6 +537,11 @@ function forgetPrompt({ player }) {
 }
 
 function unloadBlowpipe({ player, item, slot }) {
+  if (item && isUnlimitedPipe(item.getId())) {
+    makeUnlimitedCharged(item);
+    player.sendMessage("Your Toxic blowpipe has unlimited dragon darts and scales built in.");
+    return true;
+  }
   const stacks = dartsToReturn(item);
   if (stacks.length === 0) {
     return true;
@@ -514,6 +555,11 @@ function unloadBlowpipe({ player, item, slot }) {
 }
 
 function unchargeBlowpipe({ player, item, slot }) {
+  if (item && isUnlimitedPipe(item.getId())) {
+    makeUnlimitedCharged(item);
+    player.sendMessage("Your Toxic blowpipe has unlimited dragon darts and scales built in.");
+    return true;
+  }
   const { scales, dartAmount } = BlowpipeState.read(item);
   if (scales <= 0 && dartAmount <= 0) {
     return true;
@@ -532,6 +578,11 @@ function unchargeBlowpipe({ player, item, slot }) {
  * instead (OrnamentKits). Ours: no prompt or message.
  */
 function dismantleBlowpipe({ player, item, slot }) {
+  if (item && isUnlimitedPipe(item.getId())) {
+    makeUnlimitedCharged(item);
+    player.sendMessage("Your Toxic blowpipe has unlimited dragon darts and scales built in.");
+    return true;
+  }
   if (item?.getId?.() !== core.ItemIdentifiers.TOXIC_BLOWPIPE_EMPTY_) return false;
   const inventory = player.getInventory();
   if (inventory.getItems()[slot] !== item) return true;
@@ -640,6 +691,7 @@ function dartSaved(player, blowpipeItem) {
 }
 
 function maybeConsumeLoadedDart(player, blowpipeItem) {
+  if (blowpipeItem && isUnlimitedPipe(blowpipeItem.getId())) return false;
   if (dartSaved(player, blowpipeItem)) {
     return false;
   }
@@ -656,6 +708,7 @@ function maybeConsumeLoadedDart(player, blowpipeItem) {
 }
 
 function maybeConsumeScale(player, blowpipeItem) {
+  if (blowpipeItem && isUnlimitedPipe(blowpipeItem.getId())) return false;
   if (kindOf(blowpipeItem)?.scales === false) {
     return false;
   }
@@ -825,6 +878,9 @@ function rangedAmmoHandlerDecrementAmmo(player, pos, amount) {
   // `extra`: scales given back on top (Demonic Pacts' Regenerate), up to the blowpipe's 16,383.
   const saving = { player, itemId: blowpipeItem.getId(), amount, saved: 0, extra: 0 };
   pluginApi.emitCustomEvent("ranged:ammo-saving", saving);
+  if (isUnlimitedPipe(blowpipeItem.getId())) {
+    return true;
+  }
   const scales = amount - Math.min(amount, Math.max(0, saving.saved | 0));
   const extra = Math.max(0, saving.extra | 0);
   if (extra > 0) BlowpipeState.addScales(blowpipeItem, extra);
@@ -900,6 +956,13 @@ function itemOnItem(event) {
     player.sendMessage(PRESET_TEXT);
     return;
   }
+  if (isUnlimitedPipe(blowpipeItem?.getId?.()) && (otherItemId === core.ItemIdentifiers.ZULRAHS_SCALES || isToxicBlowpipeDartId(otherItemId))) {
+    // Unlimited built-in dragon darts and scales: nothing to load, nothing taken.
+    event.handled = true;
+    makeUnlimitedCharged(blowpipeItem);
+    player.sendMessage("Your Toxic blowpipe already has unlimited dragon darts and scales built in.");
+    return;
+  }
   if (otherItemId === core.ItemIdentifiers.ZULRAHS_SCALES && kind.scales) {
     event.handled = true;
     chargeScales(player, blowpipeItem, blowpipeSlot, otherItem);
@@ -945,6 +1008,19 @@ module.exports = {
     // should see the corresponding charged or empty Toxic Blowpipe definition.
     core.ItemAliases.register(core.ItemIdentifiers.BLAZING_BLOWPIPE, core.ItemIdentifiers.TOXIC_BLOWPIPE);
     core.ItemAliases.register(core.ItemIdentifiers.BLAZING_BLOWPIPE_EMPTY_, core.ItemIdentifiers.TOXIC_BLOWPIPE_EMPTY_);
+    // Keep every carried Toxic blowpipe as the charged item (empty ones included), so wielding fires it.
+    if (UNLIMITED_TOXIC_BLOWPIPE) {
+      api.onPlayerProcess(({ player }) => {
+        if (!player?.getInventory) return;
+        for (const container of [player.getInventory(), player.getEquipment()]) {
+          let changed = false;
+          for (const held of container?.getItems?.() ?? []) {
+            if (held && makeUnlimitedCharged(held)) changed = true;
+          }
+          if (changed) container.refreshItems();
+        }
+      });
+    }
     api.onCombatHitDamage(rememberDamage);
     api.registerRangedAmmoResolver({ resolve: rangedAmmoResolverResolve });
     api.registerRangedAmmoHandler({ checkAmmo: rangedAmmoHandlerCheckAmmo, decrementAmmo: rangedAmmoHandlerDecrementAmmo });
