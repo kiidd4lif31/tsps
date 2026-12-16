@@ -10,6 +10,7 @@ const path = require("node:path");
 const { before, after, test } = require("node:test");
 process.env.DISABLE_PLAYER_BOTS = "1";
 require("../dist/Server").Server.installProductionPathResolver();
+require("./helpers/base-xp-rates.cjs"); // content base XP: Val's XpRates pinned to 1 (rates: val-xp-rates.test.cjs)
 const { CachePipeline } = require("../dist/game/cache/CachePipeline");
 const { PluginManager: PM } = require("../dist/plugins/PluginManager");
 const { Player } = require("../dist/game/entity/impl/player/Player");
@@ -333,8 +334,9 @@ test("Sigmund: prays against every style until the mace's special lands, is beat
   f.player.getPacketSender().sendInterfaceRemoval();
   until(f, () => !copy(f), 5, "and goes with it");
   assert.deepEqual(at(f), [2483, 5538, 0]);
-  assert.equal(f.player.getSkillManager().getExperience(Skill.MINING) - mining, 3000);
-  assert.equal(f.player.getSkillManager().getExperience(Skill.PRAYER) - prayer, 3000);
+  // Val's world: quests give no completion XP.
+  assert.equal(f.player.getSkillManager().getExperience(Skill.MINING) - mining, 0);
+  assert.equal(f.player.getSkillManager().getExperience(Skill.PRAYER) - prayer, 0);
   ticks(f, 4);
   assert.equal(f.player.getMovementQueue().isMovementBlocked(), false);
 });

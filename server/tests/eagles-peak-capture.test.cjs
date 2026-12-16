@@ -3,6 +3,7 @@
 // Eagles' Peak against the RSProx capture EaglesPeak+AllUnlocks (rev 243; ticks in docs/quests/eagles-peak/README.md).
 // Real Player, PlayerSession and ClientConnection, the real plugins, cache and map: talks and clicks are packets,
 // each tick runs as World.process does (tests/between-a-rock-harness.cjs). No client ran.
+require("./helpers/base-xp-rates.cjs"); // content base XP: Val's XpRates pinned to 1 (rates: val-xp-rates.test.cjs)
 const assert = require("node:assert/strict");
 const { before, after, test } = require("node:test");
 const H = require("./between-a-rock-harness.cjs");
@@ -571,15 +572,18 @@ test("Charlie: the ferret used on him completes the quest once: 40, 2 QP, 2,500 
   assert.equal(QUEST().getStage(f.player), 40);
   assert.equal(varbit(f, VARBIT.QUEST), 40);
   assert.equal(amount(f, ITEM.FERRET), 0);
-  assert.deepEqual(f.xp.filter((entry) => entry.amount === 2500).length, 1);
+  // Val's world: quests give no completion XP.
+  assert.deepEqual(f.xp.filter((entry) => entry.amount === 2500).length, 0);
   const lines = H.callsNamed(f, "sendString").filter((call) => (call.args[1] >>> 16) === 153).map((call) => call.args[0]);
-  for (const line of ["2 Quest Points", "2,500 Hunter XP", "Eagle Transport Access", "Ability to use Box Traps"]) assert.ok(lines.includes(line), line);
+  assert.ok(!lines.includes("2,500 Hunter XP"), "Val's world: no quest XP on the scroll");
+  for (const line of ["2 Quest Points", "Eagle Transport Access", "Ability to use Box Traps"]) assert.ok(lines.includes(line), line);
   void points;
   f.player.getInventory().add(new H.core.Item(ITEM.FERRET, 1), false);
   await H.useOnNpc(f, ITEM.FERRET, charlie);
   await H.until(f, "Hey, I've got another ferret if you're interested?");
   await H.finishChat(f);
-  assert.equal(f.xp.filter((entry) => entry.amount === 2500).length, 1, "rewarded once");
+  assert.equal(f.xp.filter((entry) => entry.amount === 2500).length, 0, "no quest XP the second time either");
+  assert.equal(QUEST().getStage(f.player), 40, "completed once");
 });
 
 test("an old save (stages 1-8 and one bit attribute) comes back as the native stage and varbits", (t) => {

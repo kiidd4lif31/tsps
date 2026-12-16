@@ -10,6 +10,7 @@ const { before, test } = require('node:test');
 
 const { Server } = require('../dist/Server');
 Server.installProductionPathResolver();
+require("./helpers/base-xp-rates.cjs"); // content base XP: Val's XpRates pinned to 1 (rates: val-xp-rates.test.cjs)
 
 const { CachePipeline } = require('../dist/game/cache/CachePipeline');
 const { CacheDefinitions } = require('../dist/game/cache/CacheDefinitions');
@@ -346,9 +347,12 @@ test("Ashuelot's first conversation: the Wiki's lines, then she leaves, the ques
   const result = play(player);
   assert.equal(result.lines[0], 'Hello? Who are you? What is this place?');
   assert.equal(result.lines[1], "I'm... Ashuelot... Ashuelot Reis. But I don't understand... How are you here?");
-  assert.equal(result.lines.at(-1), 'Good luck.');
-  assert.equal(result.lines.length, 21);
-  assert.ok(messages.includes('Ashuelot Reis departs for the inner section of the prison.'));
+  // The departure is the dialogue's own closing message step (fd:departs), after her last line.
+  assert.equal(result.lines.at(-2), 'Good luck.');
+  assert.equal(result.lines.at(-1), 'Ashuelot Reis departs for the inner section of the prison.');
+  assert.equal(result.lines.length, 22);
+  // The departure line is shown in the chatbox as that message step (asserted above), not a game message.
+  assert.equal(messages.includes('Ashuelot Reis departs for the inner section of the prison.'), false);
   runAll(tasks);
   assert.equal(quest.getStage(player), COMPLETE);
   assert.equal(varbit(player, QUEST_VARBIT), COMPLETE);

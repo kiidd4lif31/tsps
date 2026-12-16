@@ -6,6 +6,7 @@ const path = require('node:path');
 const { before, after, test } = require('node:test');
 process.env.DISABLE_PLAYER_BOTS = '1';
 require('../dist/Server').Server.installProductionPathResolver();
+require("./helpers/base-xp-rates.cjs"); // content base XP: Val's XpRates pinned to 1 (rates: val-xp-rates.test.cjs)
 const { CachePipeline } = require('../dist/game/cache/CachePipeline');
 const { PluginManager: PM } = require('../dist/plugins/PluginManager');
 const { Player } = require('../dist/game/entity/impl/player/Player');
@@ -467,7 +468,8 @@ test('the extractor charges the primed bar and drains 20 Magic; the mind helmet 
   assert.equal(ew('elemental_workshop_ii').isComplete(p), true);
   assert.equal(varbit(p, V.MAIN), 11);
   assert.equal(amount(p, I.SCROLL_3), 0, 'the note goes at the completion (tick 1454)');
-  assert.equal(p.getSkillManager().getExperience(core.Skill.SMITHING) - smith, 7530);
+  // Val's world: quests give no completion XP (live: 7,500 Smithing); the 30 is the action's own.
+  assert.equal(p.getSkillManager().getExperience(core.Skill.SMITHING) - smith, 30);
 });
 
 test('the workbench menu: shield or claw with the crane schematic, mind shield or helmet after the quest', (t) => {

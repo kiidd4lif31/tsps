@@ -2,6 +2,7 @@
 // His Faithful Servants against the user's rsprox capture of the whole miniquest
 // (BarrowsMiniQuest.bin, revision 242.1): real Player, packets, plugins, cache and map
 // (tests/quest-capture-harness.cjs). Ticks below are the capture's.
+require("./helpers/base-xp-rates.cjs"); // content base XP: Val's XpRates pinned to 1 (rates: val-xp-rates.test.cjs)
 const assert = require("node:assert/strict");
 const { test, before, after } = require("node:test");
 const h = require("./quest-capture-harness.cjs");
@@ -117,7 +118,8 @@ test("HFS: the book (tick 93), the icon in the chest's loot (885), the hand-in, 
   assert.deepEqual(varbitsSent(f, 14973), [6, 8, 10]);
   assert.deepEqual(soundsSent(f).filter(([id]) => id === 3002 || id === 4759), [[3002, 0], [4759, 30]], "the spell's sounds (tick 997)");
   assert.equal(f.player.getInventory().getAmount(I.STRANGE_ICON), 0);
-  assert.equal(f.player.getInventory().getAmount(I.DUSTY_LAMP), 1);
+  // Val's world: quests give no XP lamps.
+  assert.equal(f.player.getInventory().getAmount(I.DUSTY_LAMP), 0);
   assert.equal(f.player.getInventory().getAmount(I.CRYPT_MAP), 1);
   assert.equal(hfs().isComplete(f.player), true);
   assert.deepEqual(startMessages(f), [], "no completion chat line");
@@ -134,20 +136,13 @@ test("HFS: the book (tick 93), the icon in the chest's loot (885), the hand-in, 
   assert.equal(h.shown(f)?.text, "It's a map of the Barrows Crypt. You carefully study it and memorise all the details. You then discard it.");
   await h.continueLine(f);
   h.ticks(f, 2);
-  const before = f.player.getSkillManager().getExperience(h.core.Skill.PRAYER);
-  await itemAction(f, I.DUSTY_LAMP, "Rub");
-  assert.equal(h.shown(f)?.title, "Use the lamp to receive 20,000 Prayer experience?");
-  await h.choose(f, "Yes.");
-  assert.deepEqual(varbitsSent(f, 14974), [1]);
-  assert.ok(soundsSent(f).some(([id]) => id === 2655), "found_gem");
-  assert.deepEqual(h.shown(f), { who: "StatementDialogue", text: "<col=0000ff>Your wish has been granted!</col> You have been awarded 20,000 Prayer experience!", npcId: undefined });
-  assert.ok(f.player.getSkillManager().getExperience(h.core.Skill.PRAYER) > before);
+  // Val's world: quests give no XP lamps, so there is no dusty lamp to rub (live: 20,000 Prayer XP).
   assert.equal(f.player.getInventory().getAmount(I.DUSTY_LAMP), 0);
 
-  // Both bits come back at login.
+  // The map bit comes back at login.
   f.calls.length = 0;
   h.PM.emitPlayerLogin({ player: f.player, username: f.player.getUsername() });
-  assert.deepEqual([varbitsSent(f, 14974).at(-1), varbitsSent(f, 14975).at(-1)], [1, 1]);
+  assert.equal(varbitsSent(f, 14975).at(-1), 1);
 });
 
 test("HFS: the icon needs a free slot: a full inventory gets none and the stage stays (Wiki)", async (t) => {

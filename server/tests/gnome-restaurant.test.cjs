@@ -652,6 +652,8 @@ test("registered tutor training gates all Gianne order entry paths", async (t) =
   assert.equal(WorldDefinition.readWorldConfig, readWorldConfig, "the temporary PvP configuration reader is restored");
   assert.deepEqual(readFixtureWorld(), offWorld, "the private PvP-off configuration remains unchanged");
   assert.deepEqual(WorldDefinition.readWorldConfig(), originalWorld, "the original cwd configuration remains unchanged");
+  // Content base XP from here on: Val's XpRates pinned to 1 (rates: val-xp-rates.test.cjs).
+  require("./helpers/base-xp-rates.cjs").pinLoadedPluginConfig(PluginManager);
   assert.equal(process.cwd(), originalCwd);
   assert.ok(PluginManager.loadedPlugins.includes("GnomeRestaurant"));
   assert.ok(PluginManager.loadedPlugins.includes("Cooking"));

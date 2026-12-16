@@ -4,6 +4,7 @@
 // docs/quests/fairytale-ii-cure-a-queen/README.md). Real Player, PlayerSession and ClientConnection,
 // the real plugins, cache and map: talks and clicks are packets, each tick runs as World.process does.
 // Tick numbers are FairyTale2's.
+require("./helpers/base-xp-rates.cjs"); // content base XP: Val's XpRates pinned to 1 (rates: val-xp-rates.test.cjs)
 const assert = require("node:assert/strict");
 const { before, after, test } = require("node:test");
 const h = require("./quest-capture-harness.cjs");
@@ -489,19 +490,20 @@ test("the potion on the Queen: 75 with the pour and her waking, 80 four ticks la
   await until(f, "us in trying times, but please accept this magic lamp as a sign of our thanks.");
   await h.continueLine(f);
   assert.equal(h.shown(f)?.text, "The Fairy Queen gives you an XP lamp.");
-  assert.equal(f.player.getInventory().getAmount(I.ANTIQUE_LAMP_2), 1);
+  // Val's world: quests give no XP lamps.
+  assert.equal(f.player.getInventory().getAmount(I.ANTIQUE_LAMP_2), 0);
   // 90, 2335 and the XP with the box (2532); the chat line and scroll as it closes (2535).
   assert.equal(h.stage(f), 90);
-  assert.equal(f.player.getSkillManager().getExperience(h.core.Skill.HERBLORE) - herblore, 3500);
+  // Val's world: quests give no completion XP.
+  assert.equal(f.player.getSkillManager().getExperience(h.core.Skill.HERBLORE) - herblore, 0);
   assert.equal(messages(f).some((m) => /completed a quest/.test(m)), false);
   await h.continueLine(f);
   h.ticks(f, 2);
   assert.equal(h.stage(f), 90);
   assert.equal(varbit(f, 2335), 1);
-  assert.equal(f.player.getSkillManager().getExperience(h.core.Skill.HERBLORE) - herblore, 3500);
+  assert.equal(f.player.getSkillManager().getExperience(h.core.Skill.HERBLORE) - herblore, 0);
   assert.ok(messages(f).some((m) => /^Congratulations, you've completed a quest: .*Fairytale II - Cure a Queen/.test(m)));
-  assert.deepEqual(h.QuestRuntime.rewardLines(h.quest()), ["You are awarded:", "2 Quest Points", "3,500 Herblore XP",
-    "2,500 Thieving XP", "Fairy Ring Access", "An Antique Lamp"]);
+  assert.deepEqual(h.QuestRuntime.rewardLines(h.quest()), ["You are awarded:", "2 Quest Points", "Fairy Ring Access"]); // Val's world: no quest XP or lamps
 });
 
 test("walking off the lamp box still shows the jingle, 'Congratulations' and the scroll once; a logout on it shows them at the next login (Ours)", async (t) => {
@@ -527,7 +529,8 @@ test("walking off the lamp box still shows the jingle, 'Congratulations' and the
   h.ticks(f, 3);
   assert.equal(congratulations(f), 1, "shown once the box is gone");
   assert.equal(jingles.filter((id) => id === 238).length, 1, "with the quest jingle");
-  assert.ok(f.calls.some((c) => c.name === "sendString" && c.args[0] === "An Antique Lamp"), "and the scroll");
+  // Val's world: the scroll no longer lists the lamp; it still opens with its quest points line.
+  assert.ok(f.calls.some((c) => c.name === "sendString" && /^\d+ Quest Points?$/.test(String(c.args[0]))), "and the scroll");
   f.player.getPacketSender().sendInterfaceRemoval();
   h.ticks(f, 3);
   assert.equal(congratulations(f), 1, "and only once");

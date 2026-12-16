@@ -5,6 +5,7 @@ const { before, test } = require("node:test");
 
 const { Server } = require("../dist/Server");
 Server.installProductionPathResolver();
+require("./helpers/base-xp-rates.cjs"); // content base XP: Val's XpRates pinned to 1 (rates: val-xp-rates.test.cjs)
 
 const { PluginManager } = require("../dist/plugins/PluginManager");
 const core = PluginManager.getCoreApi();

@@ -10,6 +10,7 @@ const { test, before, afterEach } = require("node:test");
 
 const { Server } = require("../dist/Server");
 Server.installProductionPathResolver();
+require("./helpers/base-xp-rates.cjs"); // content base XP: Val's XpRates pinned to 1 (rates: val-xp-rates.test.cjs)
 
 const { CachePipeline } = require("../dist/game/cache/CachePipeline");
 const { PluginManager } = require("../dist/plugins/PluginManager");
@@ -1114,6 +1115,8 @@ function skillApi(answers = {}) {
     core: { ...core, TaskManager: { submit } },
     tasks,
     getTaskManager: () => ({ submit }),
+    // Val's world pays coins at stalls (ThievingStalls:coins); the relic tests here cover the stalls' item loot.
+    getPluginConfig: (key, fallback) => (key === "ThievingStalls:coins" ? false : fallback),
     onCustomEvent: (name, handler) => (own[name] ??= []).push(handler),
     emitCustomEvent: (name, payload) => {
       answers[name]?.(payload);

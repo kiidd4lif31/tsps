@@ -10,6 +10,7 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const { before, after, test } = require("node:test");
 require("../dist/Server").Server.installProductionPathResolver();
+require("./helpers/base-xp-rates.cjs"); // content base XP: Val's XpRates pinned to 1 (rates: val-xp-rates.test.cjs)
 const { CachePipeline } = require("../dist/game/cache/CachePipeline");
 const { PluginManager: PM } = require("../dist/plugins/PluginManager");
 const { Player } = require("../dist/game/entity/impl/player/Player");
@@ -312,7 +313,8 @@ test("the hand-in: the rod and 430 at its box, the rewards on the continue after
   p.getDialogueManager().advance(); // the continue (t4953)
   assert.equal(stageOf(p), STAGE.COMPLETE);
   assert.equal(Number(p.getAttribute("quest.points")), points + 2);
-  assert.equal(p.getSkillManager().getExperience(core.Skill.ATTACK) - attack, 2000);
+  // Val's world: quests give no completion XP.
+  assert.equal(p.getSkillManager().getExperience(core.Skill.ATTACK) - attack, 0);
   assert.ok(seen.messages.some((text) => text.startsWith("Congratulations, you've completed a quest")));
   ticks(2);
   assert.ok(seen.interfaces.includes(153), "the scroll");

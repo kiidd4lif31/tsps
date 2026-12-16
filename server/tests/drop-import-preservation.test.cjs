@@ -20,8 +20,9 @@ test('the conditional-quantity import preserves upstream table identities and NP
     // RSPSApp/osrsreboxed-db#189 gives Alomone its four ids.
     // A row's own dropversion splits six pages' tables by version (six more tables) and leaves
     // Damis' first form and four of the Scar's lesser demons, with no row of their own, no table.
-    assert.equal(Object.keys(dump.tables).length, 1148);
-    assert.equal(Object.keys(dump.npcs).length, 3236);
+    // Upstream 1be854a5cd (Gorak provenance, first-kill tables) nets two more tables and one more NPC.
+    assert.equal(Object.keys(dump.tables).length, 1150);
+    assert.equal(Object.keys(dump.npcs).length, 3237);
     for (const id of [8058, 8060, 13686]) assert.ok(dump.npcs[id], `upstream variant ${id}`);
     for (const id of [8058, 8060, 13686]) assert.deepEqual(dump.npcs[id].tables, [], `quest variant ${id} has no normal boss loot`);
     for (const id of [8059, 8061, 13685]) assert.ok(dump.npcs[id].tables.length > 0, `post-quest variant ${id} retains its table`);
@@ -111,6 +112,7 @@ test('God Wars generals preserve exact source fractions in one exclusive pool', 
 test('the revenant import rolls the unique, secondary and main pools on the same kill', async t => {
     const { Server } = require('../dist/Server');
     Server.installProductionPathResolver();
+require("./helpers/base-xp-rates.cjs"); // content base XP: Val's XpRates pinned to 1 (rates: val-xp-rates.test.cjs)
     const { CachePipeline } = require('../dist/game/cache/CachePipeline');
     await CachePipeline.initialize(path.resolve(__dirname, '..'));
     const { PluginManager } = require('../dist/plugins/PluginManager');
@@ -140,6 +142,11 @@ test('God Wars unique outcomes do not also roll the main table independently', t
     Server.installProductionPathResolver();
     const drops = require('../plugins/npcs/NpcDrops.plugin').__internals;
     drops.loadDrops();
+    // The import's own exclusive pool: world.json's NpcDrops:bossRareMultiplier (1.5, 0f993091bd) splits rares
+    // into their own rolls once an earlier test registers NpcDrops, so pin it to the import's 1 here.
+    const { PluginManager } = require('../dist/plugins/PluginManager');
+    const config = PluginManager.getPluginConfig.bind(PluginManager);
+    t.mock.method(PluginManager, 'getPluginConfig', (key, fallback) => key === 'NpcDrops:bossRareMultiplier' ? 1 : config(key, fallback));
     t.mock.method(Math, 'random', () => 0);
     for (const id of Object.keys(GWD_REMAINDERS)) {
         const npc = Object.values(dump.npcs).find(npc => npc.tables.includes(id));

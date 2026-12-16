@@ -4,6 +4,7 @@ const path = require('node:path');
 const { before, after, test } = require('node:test');
 process.env.DISABLE_PLAYER_BOTS = '1';
 require('../dist/Server').Server.installProductionPathResolver();
+require("./helpers/base-xp-rates.cjs"); // content base XP: Val's XpRates pinned to 1 (rates: val-xp-rates.test.cjs)
 const { CachePipeline } = require('../dist/game/cache/CachePipeline');
 const { PluginManager: PM } = require('../dist/plugins/PluginManager');
 const { Player } = require('../dist/game/entity/impl/player/Player');
@@ -156,7 +157,8 @@ test('actual Mage hand-in completes Abyss and permits the real Monk start', asyn
   assert.equal(completed(f.player, 'enter_the_abyss'), true);
   assert.equal(f.player.getInventory().getAmount(core.ItemIdentifiers.ABYSSAL_BOOK), 1);
   assert.equal(f.player.getInventory().getAmount(core.ItemIdentifiers.SMALL_POUCH), 1);
-  assert.equal(f.player.getSkillManager().getExperience(core.Skill.RUNECRAFTING) - xp, 1000);
+  // Val's world: quests give no completion XP.
+  assert.equal(f.player.getSkillManager().getExperience(core.Skill.RUNECRAFTING) - xp, 0);
   assert.equal(await monk(f), true); assert.equal(quest('devious_minds').getStage(f.player), 1);
 });
 test('unfinished Wanted remains a refusal', async t => {

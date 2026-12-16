@@ -8,6 +8,7 @@ const { WebSocket, WebSocketServer } = require('ws');
 process.env.TSPS_ACCOUNTS_FILE = require('node:path').join(require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'accounts-')), 'accounts.json');
 const { Server } = require('../dist/Server');
 Server.installProductionPathResolver();
+require("./helpers/base-xp-rates.cjs"); // content base XP: Val's XpRates pinned to 1 (rates: val-xp-rates.test.cjs)
 
 const { MobileList } = require('../dist/game/entity/impl/MobileList');
 const { PlayerSession } = require('../dist/net/PlayerSession');
@@ -1097,6 +1098,7 @@ test('a client flooding one turn with input is disconnected', async () => {
     getAttribute: () => undefined,
     getCombat: idleCombat,
     setDisconnectSource() {},
+    getDisconnectSource: () => null,
     getTrading: () => ({ closeTrade() {} }),
   };
   const originalSave = GameConstants.PLAYER_PERSISTENCE?.requestSave;

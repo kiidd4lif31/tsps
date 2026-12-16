@@ -3,6 +3,7 @@
 // The Grand Tree against the whole-quest rsprox capture local 1002189 (revision 242.1; ticks 10173-12894,
 // docs/quests/grand-tree/README.md). Real Player, PlayerSession and ClientConnection, the real plugins, cache and
 // map: talks and clicks are packets, each tick runs as World.process does. Tick numbers are the capture's.
+require("./helpers/base-xp-rates.cjs"); // content base XP: Val's XpRates pinned to 1 (rates: val-xp-rates.test.cjs)
 const assert = require("node:assert/strict");
 const { before, after, test } = require("node:test");
 const h = require("./quest-capture-harness.cjs");
@@ -551,7 +552,9 @@ test("the end: the rock's box, completion on the last line and the scroll's capt
   assert.equal(stage(f), 160);
   assert.equal(has(f, I.DACONIA_ROCK), 0);
   const strings = f.calls.filter((c) => c.name === "sendString").map((c) => c.args[0]);
-  for (const line of ["5 Quest Points", "18,400 Attack XP", "7,900 Agility XP", "2,150 Magic XP", "Gnome Glider Access"]) {
+  // Val's world: the scroll lists no quest XP.
+  for (const line of ["18,400 Attack XP", "7,900 Agility XP", "2,150 Magic XP"]) assert.ok(!strings.includes(line), line);
+  for (const line of ["5 Quest Points", "Gnome Glider Access"]) {
     assert.ok(strings.includes(line), `the scroll writes "${line}"`);
   }
   assert.ok(!strings.includes("Access to the Grand Tree mine"));

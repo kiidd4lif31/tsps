@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { test, before } = require('node:test');
 const { Server } = require('../dist/Server');
 Server.installProductionPathResolver();
+require("./helpers/base-xp-rates.cjs"); // content base XP: Val's XpRates pinned to 1 (rates: val-xp-rates.test.cjs)
 const { PluginManager } = require('../dist/plugins/PluginManager');
 const { getRegisteredQuests } = require('../plugins/quests/QuestRuntime');
 const { MAX_STACK_AMOUNT } = require('../dist/game/model/container/StackType');
@@ -103,7 +104,7 @@ function player() {
     getSkillManager: () => ({ getCombatLevel: () => 20, getCurrentLevel: () => 1, addExperiences: (skill, amount) => xp.push([skill.getIndex(), amount]) }),
     sendMessage: (message) => messages.push(message), isPlayer: () => true, isNpc: () => false,
     getAsPlayer: () => p, getIndex: () => index, getArea: () => area, setArea: (value) => { area = value; },
-    moveTo: (value) => { location = value; }, getMovementQueue: () => ({ reset() { return this; }, setBlockMovement() {}, addSteps: (value) => { location = value; } }),
+    moveTo: (value) => { location = value; }, isDyingReturn: () => false, getMovementQueue() { return this.movementQueue ??= { generation: 0, reset() { return this; }, setBlockMovement(block) { if (block) this.generation++; return this; }, getBlockMovementGeneration() { return this.generation; }, addSteps: (value) => { location = value; } }; },
     isRunningReturn: () => running, setRunning: (value) => { running = value; },
     setUntargetable() {}, setNpcTransformationId: (value) => { transform = value; },
     getNpcTransformationId: () => transform, performAnimation() {}, performGraphic() {},
@@ -131,7 +132,7 @@ test("Witch's Potion starts on the ingredient line, consumes at ready, and compl
   const drink = { player: p, npcId: core.NpcIdentifiers.HETTY, stepId: 'oLsPKg' };
   q.emit('npc-dialogue:action', drink); assert.equal(drink.box.statement, true); assert.equal(q.quest.getStage(p), 2);
   q.emit('npc-dialogue:action', { player: p, npcId: core.NpcIdentifiers.HETTY, stepId: 'OpbvIv' });
-  assert.equal(q.quest.getStage(p), 3); assert.deepEqual(p.xp, [[core.Skill.MAGIC.getIndex(), 325]]);
+  assert.equal(q.quest.getStage(p), 3); /* Val's world: quests give no completion XP or lamps */ assert.deepEqual(p.xp, []);
 });
 
 test("Pirate's Treasure awards a casket after the four-tick dig and only opens its contents once", () => {
@@ -618,7 +619,7 @@ test('X Marks preserves old saved stages, native clue/map interfaces, and captur
   }
   assert.equal(q.quest.varpValue(5,p),6);assert.ok(p.packets.some(([m,id,v])=>m==='sendVarbit'&&id===12151&&v===0));
   const handin={player:p,npcId:8484,stepId:'HSuTNF'};q.emit('npc-dialogue:action',handin);assert.equal(p.items.get(23071),0);assert.equal(q.quest.varpValue(5,p),7);assert.deepEqual(handin.box.items,[23071]);
-  q.emit('npc-dialogue:action',{player:p,npcId:8484,stepId:'03vD77'});assert.equal(q.quest.varpValue(6,p),8);assert.equal(p.items.get(995),200);assert.equal(p.items.get(23072),1);assert.equal(p.items.get(24361),1);
+  q.emit('npc-dialogue:action',{player:p,npcId:8484,stepId:'03vD77'});assert.equal(q.quest.varpValue(6,p),8);assert.equal(p.items.get(995),200);/* no quest lamp in Val's world */ assert.equal(p.items.get(23072)??0,0);assert.equal(p.items.get(24361),1);
   q.emit('npc-dialogue:action',{player:p,npcId:8484,stepId:'03vD77'});assert.equal(p.items.get(995),200);
 });
 

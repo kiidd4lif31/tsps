@@ -12,9 +12,13 @@ const KEYS = [
 
 const pinned = Object.fromEntries(KEYS.map((key) => [key, 1]));
 const readWorldConfig = WorldDefinition.readWorldConfig;
+// Only the server's own world file is pinned: a test reading a fixture world from another directory
+// gets that file exactly as written.
+const serverRoot = process.cwd();
 if (!readWorldConfig.__baseXpRates) {
   WorldDefinition.readWorldConfig = function readWorldConfigWithBaseXpRates(...args) {
     const config = readWorldConfig(...args);
+    if (process.cwd() !== serverRoot) return config;
     const plugins = config.plugins ?? {};
     const scoped = plugins.XpRates;
     return {
@@ -27,3 +31,10 @@ if (!readWorldConfig.__baseXpRates) {
   };
   WorldDefinition.readWorldConfig.__baseXpRates = true;
 }
+
+// For a test that must first see the world file as written (it compares readWorldConfig to the file),
+// pin the rates afterwards in PluginManager's loaded plugin config instead.
+module.exports.pinLoadedPluginConfig = function pinLoadedPluginConfig(PluginManager) {
+  PluginManager.getPluginConfig("XpRates:normalCombat");
+  Object.assign(PluginManager.pluginConfigCache, pinned);
+};

@@ -4,6 +4,7 @@
 // 106163; revisions 241-242), which agree on every step checked here. Real Player, PlayerSession and
 // ClientConnection, the real plugins, cache and map: talks and clicks are packets. Tick numbers in
 // comments are capture 105974's.
+require("./helpers/base-xp-rates.cjs"); // content base XP: Val's XpRates pinned to 1 (rates: val-xp-rates.test.cjs)
 const assert = require("node:assert/strict");
 const { before, after, test } = require("node:test");
 const h = require("./quest-capture-harness.cjs");
@@ -157,13 +158,14 @@ test("Kaqemeex completes the quest: 4 QP, 250 Herblore XP, live's scroll (tick 2
   const xp = f.player.getSkillManager().getExperience(h.core.Skill.HERBLORE);
   await h.converse(f, () => h.talk(f, h.spawn(f, N.KAQEMEEX, KAQEMEEX_TILE)));
   assert.equal(stage(f), 4);
-  assert.equal(f.player.getSkillManager().getExperience(h.core.Skill.HERBLORE) - xp, 250);
+  // Val's world: quests give no completion XP.
+  assert.equal(f.player.getSkillManager().getExperience(h.core.Skill.HERBLORE) - xp, 0);
   assert.ok(messages(f).some((m) => m.includes("completed a quest")), JSON.stringify(messages(f)));
   // Live's scroll (interface 153): a marrentill, then these lines in this order.
   const texts = f.calls.filter((c) => c.name === "sendString").map((c) => String(c.args[0]));
-  for (const line of ["You have completed Druidic Ritual!", "4 Quest Points", "Access to the Herblore Skill", "250 Herblore XP"]) {
+  for (const line of ["You have completed Druidic Ritual!", "4 Quest Points", "Access to the Herblore Skill"]) {
     assert.ok(texts.includes(line), `${line} in ${JSON.stringify(texts.slice(-12))}`);
   }
-  assert.ok(texts.indexOf("Access to the Herblore Skill") < texts.indexOf("250 Herblore XP"));
+  assert.ok(!texts.includes("250 Herblore XP"), "Val's world: no quest XP on the scroll");
   assert.ok(f.calls.some((c) => c.name === "sendItemOnInterfaces" && c.args[1] === 251), "marrentill on the scroll");
 });

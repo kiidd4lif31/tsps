@@ -12,6 +12,7 @@ const path = require("node:path");
 
 const { Server } = require("../dist/Server");
 Server.installProductionPathResolver();
+require("./helpers/base-xp-rates.cjs"); // content base XP: Val's XpRates pinned to 1 (rates: val-xp-rates.test.cjs)
 
 const { PluginManager } = require("../dist/plugins/PluginManager");
 const { CachePipeline } = require("../dist/game/cache/CachePipeline");
@@ -503,7 +504,8 @@ test("Enter the Abyss follows the helper route and its recovery paths", () => {
     assert.equal(player.__inventory.getAmount(ORB_FULL), 0);
     assert.equal(player.__inventory.getAmount(ABYSSAL_BOOK), 1, "the abyssal book is rewarded");
     assert.equal(player.__inventory.getAmount(SMALL_POUCH), 1, "the small pouch is rewarded");
-    assert.equal(player.__experience.get("Runecrafting"), 1000, "1,000 Runecraft experience");
+    // Val's world: quests and miniquests give no completion XP (live: 1,000 Runecraft).
+    assert.equal(player.__experience.get("Runecrafting") ?? 0, 0, "no Runecraft experience");
     assert.equal(player.__varbits.get(ABYSS_WARNING_VARBIT), 1);
     assert.ok(!player.__messages.some((message) => message.includes("Congratulations")), "a miniquest, no announcement");
     const topics = selected(lastTranscript);

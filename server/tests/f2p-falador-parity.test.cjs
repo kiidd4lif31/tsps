@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const { before, test } = require('node:test');
 const { Server } = require('../dist/Server');
 Server.installProductionPathResolver();
+require("./helpers/base-xp-rates.cjs"); // content base XP: Val's XpRates pinned to 1 (rates: val-xp-rates.test.cjs)
 const { PluginManager } = require('../dist/plugins/PluginManager');
 const { DialogueManager } = require('../dist/game/model/dialogues/DialogueManager');
 const runtime = require('../plugins/quests/QuestRuntime');
@@ -132,7 +133,7 @@ test('Doric starts with the request line and completes only after the native cop
   const box = h.action(N.DORIC, 'n6fQmN'); assert.deepEqual(box.box, { items: [I.COPPER_ORE] }); assert.equal(h.animations.at(-1), 3071);
   assert.equal(h.inventory.get(I.CLAY), 7); assert.equal(h.quest.getStage(h.player), 10);
   h.action(N.DORIC, 'M4gVPX'); assert.equal(h.quest.getStage(h.player), 100); assert.equal(h.inventory.get(I.CLAY), 1);
-  assert.equal(h.inventory.get(I.COINS), 180); assert.deepEqual(h.xp, [[h.core.Skill.MINING, 1300]]); assert.equal(h.quest.completionJingleId, 154);
+  assert.equal(h.inventory.get(I.COINS), 180); /* Val's world: quests give no completion XP or lamps */ assert.deepEqual(h.xp, []); assert.equal(h.quest.completionJingleId, 154);
   h.action(N.DORIC, 'M4gVPX'); assert.equal(h.inventory.get(I.CLAY), 1); assert.equal(h.inventory.get(I.COINS), 180);
 });
 
@@ -172,7 +173,7 @@ test('Doric scroll is the live one (rsprox 105413 tick 959)', () => {
   const h = setup('DoricsQuest');
   assert.equal(h.quest.scrollItemId, I.STEEL_PICKAXE);
   assert.deepEqual(h.quest.scrollItemPosition, [78, 128]);
-  assert.deepEqual(runtime.rewardLines(h.quest), ['You are awarded:', '1 Quest Point', '1,300 Mining XP', '180 Coins', "Use of Doric's Anvils"]);
+  assert.deepEqual(runtime.rewardLines(h.quest), ['You are awarded:', '1 Quest Point', '180 Coins', "Use of Doric's Anvils"] /* no quest XP in Val's world */);
 });
 
 test("Smith on Doric's anvil opens the refusal before the quest and his in-progress chat after the start", () => {
@@ -229,8 +230,8 @@ test('Knight portrait is collected on Continue; smithing and hand-in revalidate 
   h.inventory.set(I.BLURITE_ORE, 1); h.inventory.set(I.IRON_BAR, 2); assert.deepEqual(h.action(N.THURGO, '7zBX9C').box, { items: [I.BLURITE_SWORD] });
   assert.equal(h.inventory.get(I.BLURITE_SWORD), 1); assert.equal(h.inventory.get(I.IRON_BAR), 0);
   assert.deepEqual(h.action(N.SQUIRE_14, '40MG6g').box, { statement: true }); h.action(N.SQUIRE_14, '7-huYO');
-  assert.equal(h.quest.getStage(h.player), 7); assert.equal(h.inventory.get(I.BLURITE_SWORD), 0); assert.deepEqual(h.xp, [[h.core.Skill.SMITHING, 12725]]);
-  h.action(N.SQUIRE_14, '7-huYO'); assert.equal(h.xp.length, 1); assert.equal(h.quest.completionJingleId, 153);
+  assert.equal(h.quest.getStage(h.player), 7); assert.equal(h.inventory.get(I.BLURITE_SWORD), 0); /* Val's world: quests give no completion XP or lamps */ assert.deepEqual(h.xp, []);
+  h.action(N.SQUIRE_14, '7-huYO'); assert.equal(h.xp.length, 0); /* no quest XP in Val's world */ assert.equal(h.quest.completionJingleId, 153);
   assert.equal(h.objects.some(o => o.name === 'Blurite rocks'), false, 'canonical Mining owns blurite depletion and rolls');
 });
 
@@ -444,7 +445,7 @@ test('Black Knights: the reward has no coins box, and the scroll is the rev 242 
   assert.ok(!lines.some(text => /hands you/.test(text)));
   // Rev 242 tick 1113: the broken cauldron, "3 Quest Points", "2 Antique Lamps", "2,500 Coins".
   assert.equal(h.quest.scrollItemId, I.BROKEN_CAULDRON);
-  assert.deepEqual(runtime.rewardLines(h.quest), ['You are awarded:', '3 Quest Points', '2 Antique Lamps', '2,500 Coins']);
+  assert.deepEqual(runtime.rewardLines(h.quest), ['You are awarded:', '3 Quest Points', '2,500 Coins'] /* no quest lamps in Val's world */);
 });
 
 test('Black Knights: captured chat-head animations, with the cat on the data rather than a forced head', () => {

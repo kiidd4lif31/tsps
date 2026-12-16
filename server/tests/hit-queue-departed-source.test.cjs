@@ -5,6 +5,7 @@ const { test } = require("node:test");
 
 const { Server } = require("../dist/Server");
 Server.installProductionPathResolver();
+require("./helpers/base-xp-rates.cjs"); // content base XP: Val's XpRates pinned to 1 (rates: val-xp-rates.test.cjs)
 
 const { Combat } = require("../dist/game/content/combat/Combat");
 const { HitDamage } = require("../dist/game/content/combat/hit/HitDamage");
@@ -20,6 +21,8 @@ function fake(kind, name, hitpoints = 99) {
     getHitpoints: () => mobile.hitpoints,
     isUntargetable: () => false,
     getAsPlayer: () => ({ getHitpoints: () => 0 }), // CombatFactory.handleRedemption stops at once
+    getAsNpc: () => mobile,
+    getAttribute: () => undefined,
     decrementHealth: (hit) => { mobile.hitpoints = Math.max(0, mobile.hitpoints - hit.getDamage()); return hit; },
     addTickHit: () => {},
     getCombat: () => mobile.combat,

@@ -9,6 +9,7 @@ const path = require("node:path");
 const { before, after, test } = require("node:test");
 process.env.DISABLE_PLAYER_BOTS = "1";
 require("../dist/Server").Server.installProductionPathResolver();
+require("./helpers/base-xp-rates.cjs"); // content base XP: Val's XpRates pinned to 1 (rates: val-xp-rates.test.cjs)
 const { CachePipeline } = require("../dist/game/cache/CachePipeline");
 const { PluginManager: PM } = require("../dist/plugins/PluginManager");
 const { Player } = require("../dist/game/entity/impl/player/Player");
@@ -307,7 +308,8 @@ test("the brown fitting completes the quest a tick after the fade in, with the g
   assert.equal(quest().isComplete(f.player), true);
   assert.equal(f.player.getInventory().getAmount(core.ItemIdentifiers.GOLD_BAR), 1);
   assert.equal(f.player.getInventory().getAmount(core.ItemIdentifiers.GOBLIN_MAIL), 0);
-  assert.equal(f.player.getSkillManager().getExperience(core.Skill.CRAFTING), 200);
+  // Val's world: quests give no completion XP.
+  assert.equal(f.player.getSkillManager().getExperience(core.Skill.CRAFTING), 0);
   assert.equal(varbit(f, "gobdip_main"), 6);
   assert.equal(quest().scrollItemId, core.ItemIdentifiers.GOBLIN_MAIL);
   assert.equal(quest().rewardItemLabel, "A Gold Bar");

@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const { before, after, test } = require("node:test");
 require("../dist/Server").Server.installProductionPathResolver();
+require("./helpers/base-xp-rates.cjs"); // content base XP: Val's XpRates pinned to 1 (rates: val-xp-rates.test.cjs)
 const { CachePipeline } = require("../dist/game/cache/CachePipeline");
 const { PluginManager: PM } = require("../dist/plugins/PluginManager");
 const { Player } = require("../dist/game/entity/impl/player/Player");
@@ -155,7 +156,8 @@ function snapshot(f) {
     coins: inv.getAmount(core.ItemIdentifiers.COINS), kittens: kittens(f), bones: inv.getAmount(core.ItemIdentifiers.BONES) };
 }
 function assertReward(before, after) {
-  assert.deepEqual(after, { ...before, xp: before.xp + 1525, qp: before.qp + 1,
+  // Val's world: quests give no completion XP (live: 1,525 Cooking).
+  assert.deepEqual(after, { ...before, xp: before.xp, qp: before.qp + 1,
     cake: before.cake + 1, stew: before.stew + 1, kittens: before.kittens + 1 });
 }
 const SCROLL_KITTEN = () => core.CacheDefinitions.getObjId("kittenobject_dummy");

@@ -8,6 +8,7 @@ const { test, before } = require("node:test");
 
 const { Server } = require("../dist/Server");
 Server.installProductionPathResolver();
+require("./helpers/base-xp-rates.cjs"); // content base XP: Val's XpRates pinned to 1 (rates: val-xp-rates.test.cjs)
 
 const { CachePipeline } = require("../dist/game/cache/CachePipeline");
 const { PluginManager } = require("../dist/plugins/PluginManager");
@@ -25,7 +26,7 @@ before(async () => {
     core,
     onObjectInteraction: (name, actions) => Object.entries(actions).forEach(([option, handler]) => (hooks[`${plugin}:${name}:${option}`] = handler)),
     onCustomEvent: (name, handler) => (hooks[`${plugin}:${name}`] = handler),
-    onNpcDialogueCondition() {}, onItemOnNpc() {}, persistAttribute() {},
+    onNpcDialogueCondition() {}, onItemOnNpc() {}, persistAttribute() {}, onPlayerLogin() {},
     emitCustomEvent: (name, payload) => events.push([name, payload]),
   });
   Karamja.register(api("Karamja"));

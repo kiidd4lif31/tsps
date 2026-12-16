@@ -7,6 +7,7 @@ const { before, after, test } = require('node:test');
 process.env.BROWSER_HOST = '1';
 process.env.DISABLE_PLAYER_BOTS = '1';
 require('../dist/Server').Server.installProductionPathResolver();
+require("./helpers/base-xp-rates.cjs"); // content base XP: Val's XpRates pinned to 1 (rates: val-xp-rates.test.cjs)
 const { CachePipeline } = require('../dist/game/cache/CachePipeline');
 const { PluginManager: PM } = require('../dist/plugins/PluginManager');
 const { Player } = require('../dist/game/entity/impl/player/Player');
@@ -159,6 +160,8 @@ function beginOddWallPass(t, previous = false) {
 
 for (const previous of [false, true]) {
   test(`odd-wall ordinary logout durably restores only prior clipping (${previous})`, async (t) => {
+    // Upstream 049ff80d6a: movement:ignore-clipping is a transient flag (PlayerSave.TRANSIENT_FLAGS), never
+    // saved and cleaned on load, so even a prior owner logs back in without it.
     const persistence = doorPersistence(t);
     const p = beginOddWallPass(t, previous);
     p.setAttribute('bot-skip-persistence', false);
@@ -168,13 +171,13 @@ for (const previous of [false, true]) {
     await persistence.flush();
     assert.ok(require('node:fs').existsSync(persistence.resolveFilePath(p.getUsername(), p.getProfile())));
     const saved = persistence.load(p.getUsername(), p.getProfile());
-    assert.equal(saved.getFlags().includes(IGNORE_CLIPPING), previous);
+    assert.equal(saved.getFlags().includes(IGNORE_CLIPPING), false);
     assert.equal(saved.attributes[DOOR_PASS_ATTRIBUTE] ?? null, null);
     ticks(5);
     const q = actor(t);
     saved.applyToPlayer(q);
     PM.emitPlayerLogin({ player: q, username: q.getUsername() });
-    assert.equal(q.hasFlag(IGNORE_CLIPPING), previous);
+    assert.equal(q.hasFlag(IGNORE_CLIPPING), false);
     const control = actor(t);
     for (const a of [q, control]) {
       place(a, 2709, 3495); a.setResetMovementQueue(false);
@@ -182,12 +185,14 @@ for (const previous of [false, true]) {
     }
     ticks(1);
     assert.equal(control.getLocation().getY(), 3495, 'closed edge blocks an unflagged control');
-    assert.equal(q.getLocation().getY(), previous ? 3496 : 3495, 'only the prior owner may ignore the closed edge');
+    assert.equal(q.getLocation().getY(), 3495, 'nobody keeps ignoring the closed edge after login');
   });
 }
 
 for (const previous of [false, true]) {
   test(`odd-wall in-flight autosave recovers its marked prior flag (${previous})`, async (t) => {
+    // Upstream 049ff80d6a: movement:ignore-clipping is a transient flag (PlayerSave.TRANSIENT_FLAGS), never
+    // saved and cleaned on load, so even a prior owner logs back in without it.
     const persistence = doorPersistence(t);
     const p = beginOddWallPass(t, previous);
     p.setAttribute('bot-skip-persistence', false);
@@ -198,10 +203,10 @@ for (const previous of [false, true]) {
     const q = actor(t);
     saved.applyToPlayer(q);
     PM.emitPlayerLogin({ player: q, username: q.getUsername() });
-    assert.equal(q.hasFlag(IGNORE_CLIPPING), previous);
+    assert.equal(q.hasFlag(IGNORE_CLIPPING), false);
     assert.equal(q.getAttribute(DOOR_PASS_ATTRIBUTE) ?? null, null);
     ticks(5);
-    assert.equal(q.hasFlag(IGNORE_CLIPPING), previous, 'late old-actor cleanup cannot touch the restored actor');
+    assert.equal(q.hasFlag(IGNORE_CLIPPING), false, 'late old-actor cleanup cannot touch the restored actor');
     q.setFlag(IGNORE_CLIPPING, true);
     PM.emitPlayerLogin({ player: q, username: q.getUsername() });
     assert.equal(q.hasFlag(IGNORE_CLIPPING), true, 'recovery is one-shot; unmarked flags survive');
@@ -516,8 +521,9 @@ test('the workbench makes the shield in the bar\'s slot four ticks on and comple
   assert.equal(quest().isComplete(p), true);
   assert.equal(p.getPacketSender().getVarbit(13718), 2);
   assert.equal((wireVarp(p) >>> 20) & 1, 1, 'elemental_workshop_finished');
-  assert.equal(p.getSkillManager().getExperience(core.Skill.SMITHING) - smith, 5020, '5,000 reward + 20 for the shield');
-  assert.equal(p.getSkillManager().getExperience(core.Skill.CRAFTING) - craft, 5000);
+  // Val's world: quests give no completion XP (live: 5,000 Smithing), so only the shield's 20.
+  assert.equal(p.getSkillManager().getExperience(core.Skill.SMITHING) - smith, 20, '20 for the shield');
+  assert.equal(p.getSkillManager().getExperience(core.Skill.CRAFTING) - craft, 0); // no quest XP (live: 5,000 Crafting)
 
   ticks(1); // the completion scroll opens a tick after the completion
   p.getPacketSender().sendInterfaceRemoval();
@@ -525,7 +531,7 @@ test('the workbench makes the shield in the bar\'s slot four ticks on and comple
   use(p, I.ELEMENTAL_METAL, O.WORKBENCH_5, 2717, 9887);
   ticks(4);
   assert.equal(amount(p, I.ELEMENTAL_SHIELD), 2);
-  assert.equal(p.getSkillManager().getExperience(core.Skill.SMITHING) - smith, 5040, 'only the shield XP again');
+  assert.equal(p.getSkillManager().getExperience(core.Skill.SMITHING) - smith, 40, 'only the shield XP again (no quest XP in Val\'s world)');
 });
 
 test('a mined elemental rock rises, says its line and becomes the earth elemental, then drops ore and rock', (t) => {

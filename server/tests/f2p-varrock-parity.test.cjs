@@ -4,6 +4,7 @@ const { test, before } = require('node:test');
 const path = require('node:path');
 const { Server } = require('../dist/Server');
 Server.installProductionPathResolver();
+require("./helpers/base-xp-rates.cjs"); // content base XP: Val's XpRates pinned to 1 (rates: val-xp-rates.test.cjs)
 const { PluginManager } = require('../dist/plugins/PluginManager');
 const nativeDialogueCondition = PluginManager.emitNpcDialogueCondition;
 const { DialogueManager } = require('../dist/game/model/dialogues/DialogueManager');
@@ -140,10 +141,10 @@ test('Restless river scene has three captured projectiles, delayed reward and sa
   assert.deepEqual(p.log.find(row=>row[0]==='sendCameraMoveTo'),['sendCameraMoveTo',first.getX(),first.getY(),350,{rate:100,rate2:100,heightRelative:false}]);
   h.tick(14);assert.equal(p.log.filter(row=>row[0]==='sendProjectile').length,3);assert.equal(p.xp.length,0);
   assert.deepEqual(p.log.filter(row=>row[0]==='sendCameraLookAt').at(-1).slice(3),[25,{rate:5,rate2:5,heightRelative:false}]);
-  h.tick(6);assert.equal(h.quest.getStage(p),5);assert.deepEqual(p.xp,[[core.Skill.PRAYER.getIndex(),1125]]);assert.equal(p.getArea(),null);
+  h.tick(6);assert.equal(h.quest.getStage(p),5);/* Val's world: quests give no completion XP or lamps */ assert.deepEqual(p.xp,[]);assert.equal(p.getArea(),null);
   assert.deepEqual(p.log.filter(row=>row[0]==='sendHideNpcOps').at(-1),['sendHideNpcOps',false]);assert.equal(p.varbits.get(6719),0);
   assert.deepEqual([p.getLocation().getX(),p.getLocation().getY()],[3247,3193]);
-  const q=player();h.quest.setStage(q,4);q.attrs.set('restless-ghost:release-pending',1);h.hooks.onPlayerLogin.at(-1)({player:q});h.hooks.onPlayerLogin.at(-1)({player:q});assert.equal(q.xp.length,1);
+  const q=player();h.quest.setStage(q,4);q.attrs.set('restless-ghost:release-pending',1);h.hooks.onPlayerLogin.at(-1)({player:q});h.hooks.onPlayerLogin.at(-1)({player:q});assert.equal(q.xp.length,0); /* no quest XP in Val's world */
 });
 
 // Romeo & Juliet's hand-overs, scenes and drink: tests/romeo-and-juliet-capture.test.cjs (against the capture).

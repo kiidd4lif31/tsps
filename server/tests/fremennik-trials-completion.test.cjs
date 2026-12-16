@@ -9,6 +9,7 @@ const path = require("node:path");
 const { before, after, test } = require("node:test");
 process.env.DISABLE_PLAYER_BOTS = "1";
 require("../dist/Server").Server.installProductionPathResolver();
+require("./helpers/base-xp-rates.cjs"); // content base XP: Val's XpRates pinned to 1 (rates: val-xp-rates.test.cjs)
 const { CachePipeline } = require("../dist/game/cache/CachePipeline");
 const { PluginManager: PM } = require("../dist/plugins/PluginManager");
 const { Player } = require("../dist/game/entity/impl/player/Player");
@@ -189,10 +190,8 @@ test("Seven votes: Brundt accepts the player, the scroll shows live's helm and l
   const model = f.calls.find((call) => call.name === "sendItemOnInterfaces" && call.args[0] >>> 16 === SCROLL);
   assert.equal(model?.args[1], core.ItemIdentifiers.FREMENNIK_HELM);
   const text = (child) => f.calls.filter((call) => call.name === "sendString" && call.args[1] === ((SCROLL << 16) | child)).at(-1)?.args[0];
-  assert.deepEqual([9, 10, 11, 12, 13, 14].map(text), [
-    "3 Quest Points", "2,800 XP each in Strength,", "Defence, Attack, Hitpoints,",
-    "Fishing, Thieving, Agility,", "Crafting, Fletching &", "Woodcutting",
-  ]);
+  // Val's world: the scroll lists no quest XP, so only the quest points line is left.
+  assert.deepEqual([9, 10, 11, 12, 13, 14].map(text), ["3 Quest Points", "", "", "", "", ""]);
   assert.equal(f.player.getInventory().getAmount(core.ItemIdentifiers.FREMENNIK_BLADE), 0, "live gives no item");
 });
 
@@ -361,7 +360,9 @@ test("the reward's level-ups wait until Brundt's naming line is continued (rspro
   assert.deepEqual(advanced(), [], "nothing while Brundt names the player");
   await continueLine(f);
   ticks(f, 2);
-  assert.equal(advanced().length, 1, "announced once the naming line is continued");
+  // Val's world: the quest pays no XP, so there is no level-up to announce at all.
+  assert.equal(advanced().length, 0, "no reward level-up");
+  assert.equal(skills.getExperience(core.Skill.FISHING), 224466 - 1, "no quest XP");
 });
 
 test("Jarvald's 'Fremennik name is also Jarvald' branch follows the saved name", async (t) => {

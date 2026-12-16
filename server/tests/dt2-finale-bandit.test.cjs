@@ -7,6 +7,7 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const { before, test } = require("node:test");
 require("../dist/Server").Server.installProductionPathResolver();
+require("./helpers/base-xp-rates.cjs"); // content base XP: Val's XpRates pinned to 1 (rates: val-xp-rates.test.cjs)
 const { CachePipeline } = require("../dist/game/cache/CachePipeline");
 const { PluginManager } = require("../dist/plugins/PluginManager");
 const { Player } = require("../dist/game/entity/impl/player/Player");
@@ -90,13 +91,14 @@ test("he is shown from the first vault visit after the quest, not before it", ()
 });
 
 test("lamps not used and not held are owed, and he hands them over", () => {
+  // Val's world: quest reward lamps are removed, so the Mysterious Bandit owes and hands out none.
   const f = finale();
   const p = player();
   p.setAttribute("desert-treasure-ii:reward-lamps-used", 1);
   p.setAttribute(f.attrs.REWARD_LAMP_USED, true);
-  assert.equal(f.condition(p, "czT0FW"), true);
+  assert.equal(f.condition(p, "czT0FW"), false);
   f.emit("npc-dialogue:action", { player: p, npcId: BANDIT, stepId: "9A4bvb" });
-  assert.equal(p.getInventory().getAmount(core.ItemIdentifiers.ANCIENT_LAMP), 2);
+  assert.equal(p.getInventory().getAmount(core.ItemIdentifiers.ANCIENT_LAMP), 0);
   assert.equal(f.condition(p, "czT0FW"), false);
   // A save from before the count (a lamp used, none counted) is owed nothing.
   const legacy = player();
@@ -123,6 +125,7 @@ test("banked lamps are held, not owed, and the lamp can't be banked (Wiki: Banka
 });
 
 test("owed lamps are counted, not inferred: a lamp lost on death isn't owed, a destroyed one is", () => {
+  // Val's world: quest reward lamps are removed, so the Mysterious Bandit owes and hands out none.
   const f = finale();
   const p = player();
   // Completion with room for all three: none owed.
@@ -134,10 +137,10 @@ test("owed lamps are counted, not inferred: a lamp lost on death isn't owed, a d
   assert.equal(p.getInventory().getAmount(core.ItemIdentifiers.ANCIENT_LAMP), 0);
   // Wiki (Ancient lamp): "You can get another from the Ancient Vault." after Destroy.
   f.emit("destroy-item:destroyed", { player: p, itemId: core.ItemIdentifiers.ANCIENT_LAMP, amount: 1 });
-  assert.equal(f.condition(p, "czT0FW"), true);
+  assert.equal(f.condition(p, "czT0FW"), false);
   f.emit("npc-dialogue:action", { player: p, npcId: BANDIT, stepId: "9A4bvb" });
-  assert.equal(p.getInventory().getAmount(core.ItemIdentifiers.ANCIENT_LAMP), 1);
-  assert.equal(f.condition(p, "czT0FW"), false, "handed out once");
+  assert.equal(p.getInventory().getAmount(core.ItemIdentifiers.ANCIENT_LAMP), 0);
+  assert.equal(f.condition(p, "czT0FW"), false, "nothing handed out");
   f.emit("destroy-item:destroyed", { player: p, itemId: core.ItemIdentifiers.LOGS, amount: 1 });
   assert.equal(f.condition(p, "czT0FW"), false, "other items don't count");
   // Used lamps cap what destroying can owe.
@@ -147,6 +150,7 @@ test("owed lamps are counted, not inferred: a lamp lost on death isn't owed, a d
 });
 
 test("an older completion destroying a lamp before the count exists owes it once", () => {
+  // Val's world: quest reward lamps are removed, so the Mysterious Bandit owes and hands out none.
   const f = finale();
   const p = player();
   const LAMP = core.ItemIdentifiers.ANCIENT_LAMP;
@@ -154,9 +158,9 @@ test("an older completion destroying a lamp before the count exists owes it once
   // DestroyItem deletes the lamp, then emits the event.
   p.getInventory().deleteNumber(LAMP, 1);
   f.emit("destroy-item:destroyed", { player: p, itemId: LAMP, amount: 1 });
-  assert.equal(p.getAttribute("desert-treasure-ii:reward-lamps-owed"), 1);
+  assert.equal(p.getAttribute("desert-treasure-ii:reward-lamps-owed") ?? 0, 0);
   f.emit("npc-dialogue:action", { player: p, npcId: BANDIT, stepId: "9A4bvb" });
-  assert.equal(p.getInventory().getAmount(LAMP), 3, "the destroyed lamp comes back once");
+  assert.equal(p.getInventory().getAmount(LAMP), 2, "the destroyed lamp does not come back");
 });
 
 test("a quiet bank check refuses the lamp without a message", () => {

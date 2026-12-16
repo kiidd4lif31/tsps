@@ -11,6 +11,7 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const { before, after, test } = require("node:test");
 require("../dist/Server").Server.installProductionPathResolver();
+require("./helpers/base-xp-rates.cjs"); // content base XP: Val's XpRates pinned to 1 (rates: val-xp-rates.test.cjs)
 const { CachePipeline } = require("../dist/game/cache/CachePipeline");
 const { PluginManager: PM } = require("../dist/plugins/PluginManager");
 const { Player } = require("../dist/game/entity/impl/player/Player");
@@ -309,7 +310,8 @@ test("nobody is stopped before the arrival, in vyre noble clothing, while 2580 i
   bot.p.isPlayerBot = () => true;
   vyrewatch(t, 3719, [3630, 3211, 0]);
   notice(bot.p, 3);
-  assert.deepEqual(bot.seen.messages, []);
+  // Upstream fbcb94e623 (bots are players): a bot is stopped like anyone else.
+  assert.deepEqual(bot.seen.messages, ["A vyrewatch takes an interest in you."]);
 
   // Back from a mine trip (2580 = 2): left alone (ours) until live's flag drops to 1.
   const punished = player(t, "hasslepunished", STAGE.SARIUS_TALKED, [3594, 3300, 1]);

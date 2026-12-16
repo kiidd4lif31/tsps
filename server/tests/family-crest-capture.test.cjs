@@ -5,6 +5,7 @@
 // docs/quests/family-crest/README.md. Real Player, PlayerSession and ClientConnection, the real plugins,
 // cache and map: talks, clicks and item uses are packets and each tick runs as World.process does.
 // Ticks in the test names are 1002252's unless marked B.
+require("./helpers/base-xp-rates.cjs"); // content base XP: Val's XpRates pinned to 1 (rates: val-xp-rates.test.cjs)
 const assert = require("node:assert/strict");
 const { before, after, test } = require("node:test");
 const h = require("./quest-capture-harness.cjs");
@@ -444,10 +445,11 @@ test("t3019-3036: the crest in an objectbox, gone as it is continued; completion
   await h.continueLine(f);
   assert.equal(stage(f), S.COMPLETE);
   assert.equal(count(f, I.STEEL_GAUNTLETS), 1);
-  assert.deepEqual(xp().map((v, i) => v - before[i]), [2000, 2000, 2000]);
+  // Val's world: quests give no completion XP.
+  assert.deepEqual(xp().map((v, i) => v - before[i]), [0, 0, 0]);
   assert.ok(texts(f).some((m) => m.startsWith("Congratulations, you've completed a quest:") && m.includes("Family Crest")));
   assert.deepEqual(h.QuestRuntime.rewardLines(quest(), f.player).slice(1),
-    ["1 Quest Point", "2,000 Mining XP", "2,000 Smithing XP", "2,000 Crafting XP", "Some Steel Gauntlets", "Gauntlet Skill Imbues"]);
+    ["1 Quest Point", "Some Steel Gauntlets", "Gauntlet Skill Imbues"]);
   const g = reload(t, f);
   assert.equal(quest().getStage(g.player), S.COMPLETE);
   assert.equal(g.player.getInventory().getAmount(I.STEEL_GAUNTLETS), 1);

@@ -4,6 +4,7 @@ const { test, before } = require('node:test');
 const path = require('node:path');
 const { Server } = require('../dist/Server');
 Server.installProductionPathResolver();
+require("./helpers/base-xp-rates.cjs"); // content base XP: Val's XpRates pinned to 1 (rates: val-xp-rates.test.cjs)
 const { PluginManager } = require('../dist/plugins/PluginManager');
 const { DialogueManager } = require('../dist/game/model/dialogues/DialogueManager');
 const { CachePipeline } = require('../dist/game/cache/CachePipeline');
@@ -168,7 +169,7 @@ test('Dragon Slayer sails through the private fire and crash sequence, then coll
   assert.ok(p.log.some(row=>row[0]==='sendSoundEffect'&&row[1]===3745));assert.ok(p.log.some(row=>row[0]==='sendSong'&&row[1]===147));assert.ok(p.animations.includes(6654));assert.ok(p.animations.includes(6655));h.tick(3);
   // seq 6655 is 10.0 ticks in the cache (sum of its frame delays, 300 client ticks), so the player stays held to its end: free at tick 21, not 14 (cache length, ours)
   assert.equal(p.blocked,true,'still in the head-cut animation 3 ticks after it started');h.tick(6);assert.equal(p.blocked,true);h.tick(1);assert.equal(p.blocked,false);
-  h.talk(p,N.OZIACH);h.continueUntil(p,()=>h.quest.isComplete(p));assert.equal(p.items.get(I.ELVARGS_HEAD),0);assert.equal(p.attrs.get('quest.points'),2);assert.deepEqual(p.xp,[[core.Skill.STRENGTH.getIndex(),18650],[core.Skill.DEFENCE.getIndex(),18650]]);
+  h.talk(p,N.OZIACH);h.continueUntil(p,()=>h.quest.isComplete(p));assert.equal(p.items.get(I.ELVARGS_HEAD),0);assert.equal(p.attrs.get('quest.points'),2);/* Val's world: quests give no completion XP or lamps */ assert.deepEqual(p.xp,[]);
 });
 
 
@@ -290,10 +291,10 @@ test('Dragon Slayer completion removes carried and every bank-tab head, but pres
     assert.equal(p.items.get(I.COINS),123);
     assert.ok(tabs.every(items=>items.get(I.COINS)===456));
     assert.equal(p.attrs.get('quest.points'),2);
-    assert.deepEqual(p.xp,[[core.Skill.STRENGTH.getIndex(),18650],[core.Skill.DEFENCE.getIndex(),18650]]);
+    /* Val's world: quests give no completion XP or lamps */ assert.deepEqual(p.xp,[]);
     h.action(p,N.OZIACH,'0KEI_n');
     assert.equal(h.quest.complete(p),false);
-    assert.equal(p.attrs.get('quest.points'),2);assert.equal(p.xp.length,2);
+    assert.equal(p.attrs.get('quest.points'),2);assert.equal(p.xp.length,0); /* no quest XP in Val's world */
   }
 });
 
@@ -503,7 +504,7 @@ for (const scenario of ['carried-head-lazy-tabs', 'no-head-lazy-tabs', 'banked-h
       repeatCompletion: h.quest.complete(p),
     };
     assert.equal(failure, undefined, 'normal completion must not throw on production lazy banks');
-    assert.deepEqual(p.xp, [[core.Skill.STRENGTH.getIndex(),18650],[core.Skill.DEFENCE.getIndex(),18650]]);
+    /* Val's world: quests give no completion XP or lamps */ assert.deepEqual(p.xp, []);
     assert.equal(receipt.stage, 10);
     assert.equal(receipt.questPoints, 2);
     assert.equal(receipt.inventoryHead, 0);

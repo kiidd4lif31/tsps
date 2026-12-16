@@ -11,6 +11,7 @@ const path = require("node:path");
 const { before, after, test } = require("node:test");
 process.env.DISABLE_PLAYER_BOTS = "1";
 require("../dist/Server").Server.installProductionPathResolver();
+require("./helpers/base-xp-rates.cjs"); // content base XP: Val's XpRates pinned to 1 (rates: val-xp-rates.test.cjs)
 const { CachePipeline } = require("../dist/game/cache/CachePipeline");
 const { PluginManager: PM } = require("../dist/plugins/PluginManager");
 const { Player } = require("../dist/game/entity/impl/player/Player");
@@ -550,11 +551,13 @@ test("everything built: Yarlo's status 10; Marlo's 11, his reminder, the reward 
   until(f, () => quest().getStage(f.player) === 13, 3);
   ticks(f, 2); // the scroll opens once the chatbox has closed
   assert.equal(f.player.getInventory().getAmount(I.COINS) - coins, 1000);
-  assert.equal(xp(f) - before, 400);
+  // Val's world: quests give no completion XP.
+  assert.equal(xp(f) - before, 0);
   const crate = objId("daddyshome_reward");
   assert.equal(f.player.getInventory().getAmount(crate), 1);
   const strings = since(f, from, "sendString").map((s) => s.args[0]);
-  for (const line of ["1 Quest Point", "400 Construction XP", "1,000 Coins", "A crate of supplies"]) {
+  assert.ok(!strings.includes("400 Construction XP"), "Val's world: no quest XP on the scroll");
+  for (const line of ["1 Quest Point", "1,000 Coins", "A crate of supplies"]) {
     assert.ok(strings.includes(line), `the scroll says ${line} (capture tick 2158)`);
   }
 

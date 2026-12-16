@@ -3,6 +3,7 @@
 // The built-in fill-areas trigger (sdk.plan): the minigame plans' triggers are its arguments in their own JSON.
 const test = require("node:test");
 require("../dist/Server").Server.installProductionPathResolver();
+require("./helpers/base-xp-rates.cjs"); // content base XP: Val's XpRates pinned to 1 (rates: val-xp-rates.test.cjs)
 const assert = require("node:assert/strict");
 const FillAreas = require("../plugins/player-sdk/plan/FillAreas.PlayerSdk");
 const Plans = require("../plugins/player-sdk/plan/Plans.PlayerSdk");
@@ -112,6 +113,6 @@ test("a plan is JSON only: plugins/bots/plans holds no code", () => {
   const path = require("node:path");
   const all = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => entry.isDirectory() ? all(path.join(dir, entry.name)) : [path.join(dir, entry.name)]);
   const files = all(path.join(__dirname, "../plugins/bots/plans"));
-  assert.ok(files.length > 50);
+  assert.ok(files.length > 40); // upstream 7960638379 removed the Living World's plans, leaving 47
   assert.deepEqual(files.filter((file) => !file.endsWith(".json")), [], "plans are JSON; their machinery is sdk.plan's, their players are scripts");
 });

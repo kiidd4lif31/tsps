@@ -11,6 +11,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { before, after, test } = require('node:test');
 require('../dist/Server').Server.installProductionPathResolver();
+require("./helpers/base-xp-rates.cjs"); // content base XP: Val's XpRates pinned to 1 (rates: val-xp-rates.test.cjs)
 const { CachePipeline } = require('../dist/game/cache/CachePipeline');
 const { PluginManager: PM } = require('../dist/plugins/PluginManager');
 const { Player } = require('../dist/game/entity/impl/player/Player');
@@ -722,7 +723,8 @@ test('the thanks (24 on "We have a few things to finish here..."), Icthlarin\'s 
   lines = await f.talk([2]);
   assert.equal(stage(f), 26);
   assert.equal(f.has(I().CATSPEAK_AMULET), 1);
-  assert.equal(f.p.getSkillManager().getExperience(core.Skill.THIEVING) - thieving, 4500);
+  // Val's world: quests give no completion XP.
+  assert.equal(f.p.getSkillManager().getExperience(core.Skill.THIEVING) - thieving, 0);
   assert.equal(f.has(4679), 0, 'no quest items left');
   await f.clickNpc(priest);
   await f.talk([2]);

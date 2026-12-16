@@ -8,6 +8,7 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const { before, after, test } = require("node:test");
 require("../dist/Server").Server.installProductionPathResolver();
+require("./helpers/base-xp-rates.cjs"); // content base XP: Val's XpRates pinned to 1 (rates: val-xp-rates.test.cjs)
 const { CachePipeline } = require("../dist/game/cache/CachePipeline");
 const { PluginManager: PM } = require("../dist/plugins/PluginManager");
 const { Player } = require("../dist/game/entity/impl/player/Player");
@@ -315,7 +316,8 @@ test("Terry takes only what he is shown, and the finale runs from invitation to 
   assert.equal(count(f, I.STONE_TABLET), 0);
   assert.equal(count(f, I.GOLD_BAR), 2);
   assert.equal(count(f, I.ANCIENT_TALISMAN), 0, "no talisman is handed back");
-  assert.ok(player.getSkillManager().getExperience(core.Skill.MINING) > mining);
+  // Val's world: quests give no completion XP.
+  assert.equal(player.getSkillManager().getExperience(core.Skill.MINING), mining);
 
   await talk(f, TERRY, ["No thanks."]);
   assert.equal(count(f, I.GOLD_BAR), 2, "a repeat visit pays nothing");
