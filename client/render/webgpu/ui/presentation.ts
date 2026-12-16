@@ -11,6 +11,7 @@ import type { OverlayUpdateArgs } from "../../../ui/devoverlay/Overlay";
 import type { WebGPURenderer } from "../WebGPURenderer";
 import { createMobileLoginInput, type MobileLoginInput } from "./mobileLoginInput";
 import type { UiRenderMetrics } from "./WebGPUUi";
+import { setSceneLoadingProbe } from "../../../game/input/SceneLoadInputGate";
 
 /** Widget root the server opens while the post-login welcome screen is up. */
 const WELCOME_SCREEN_GROUP_ID = 378;
@@ -47,6 +48,11 @@ export class WebgpuUiPresentation {
         this.loadingMessageOverlay = new LoadingMessageOverlay(osrsClient.stateMachine);
         this.loadingMessageOverlay.setSceneLoadingSource(
             () => !renderer.mapManager.isViewSquareReady(renderer.stats.frameCount),
+        );
+        // World, minimap and walk input waits for the same load the box shows.
+        setSceneLoadingProbe(
+            () => osrsClient.stateMachine.getState() === GameState.LOGGED_IN
+                && !renderer.mapManager.isViewSquareReady(renderer.stats.frameCount),
         );
         this.mobileLoginInput = createMobileLoginInput(renderer, computeMetrics);
     }

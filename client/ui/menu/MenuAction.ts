@@ -11,6 +11,7 @@ import { MenuTargetType } from "../../rs/MenuEntry";
 import { MODIFIER_FLAG_CTRL, MODIFIER_FLAG_CTRL_SHIFT } from "../../common/input/modifierFlags";
 import { MenuOpcode } from "./MenuState";
 import { dispatchMenuAction } from "./menuEvents";
+import { isSceneInputBlocked, isSceneMenuOpcode } from "../../game/input/SceneLoadInputGate";
 
 export function menuAction(param0: number, param1: number, opcode: number, identifier: number,
     itemId: number, option: string, target: string, screenX: number, screenY: number): void {
@@ -247,6 +248,11 @@ function nativeMenuAction(
     // Handle deprioritized opcodes (>= 2000)
     if (opcode >= 2000) {
         opcode -= 2000;
+    }
+
+    // "Loading - please wait.": the world, the minimap's click-to-walk and walking wait for the map.
+    if (isSceneMenuOpcode(opcode) && isSceneInputBlocked()) {
+        return;
     }
 
     // Check ctrl state for running

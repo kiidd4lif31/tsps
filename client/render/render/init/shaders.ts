@@ -180,6 +180,7 @@ import { KNOWN_WATER_TEXTURE_IDS } from "../../water/WaterTextureIds";
 import { createWidgetsOverlay } from "../../../widgets/gl/widgetsOverlayFactory";
 import type { WebGLOsrsRendererHost } from "../hostInterface";
 import { RENDER_CONSTANTS } from "../constants";
+import { setSceneLoadingProbe } from "../../../game/input/SceneLoadInputGate";
 
 /** The world and actor programs, as the plugins currently want them (order matches initShaders). */
 function sceneProgramSources(host: WebGLOsrsRendererHost) {
@@ -444,6 +445,10 @@ export async function initShaders(host: WebGLOsrsRendererHost, ): Promise<Progra
                 host.overlayManager.add(host.loadingMessageOverlay, false);
                 host.loadingMessageOverlay.setSceneLoadingSource(
                     () => !host.mapManager.isViewSquareReady(host.stats.frameCount),
+                );
+                // World, minimap and walk input waits for the same load the box shows.
+                setSceneLoadingProbe(
+                    () => host.osrsClient.stateMachine.getState() === GameState.LOGGED_IN && !host.mapManager.isViewSquareReady(host.stats.frameCount),
                 );
                 host.loadingMessageOverlay.init({
                     app: host.app,
