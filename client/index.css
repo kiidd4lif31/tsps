@@ -115,3 +115,28 @@ canvas {
 .rs-background {
     background-image: url(./media/interface-bg.png);
 }
+
+/* "Hiscores" link on the login screen (game/HiscoresLink.tsx); opens /hiscores/ in a new tab. */
+.hiscores-link {
+    position: absolute;
+    /* Top-left: the right edge holds the RuneLite sidebar's plugin icons. */
+    top: calc(8px + env(safe-area-inset-top, 0px));
+    left: calc(8px + env(safe-area-inset-left, 0px));
+    z-index: 20;
+    padding: 5px 12px;
+    font-family: "Trebuchet MS", Verdana, Arial, sans-serif;
+    font-size: 14px;
+    color: #ff981f;
+    text-decoration: none;
+    text-shadow: 1px 1px 0 #000;
+    background: linear-gradient(#4a4032, #332c22);
+    border: 1px solid #0e0c09;
+    outline: 1px solid #6f6249;
+    border-radius: 2px;
+    opacity: 0.9;
+}
+.hiscores-link:hover,
+.hiscores-link:focus-visible {
+    color: #ffff00;
+    opacity: 1;
+}
