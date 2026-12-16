@@ -58,7 +58,7 @@ after(() => PluginManager.emitServerShutdown({}));
 
 const PERSISTED = [
   AcceptAid.ACCEPT_AID_ATTRIBUTE, Cannon.LOAD_X_ATTRIBUTE, LootingBag._test.STORE_ALL_ATTRIBUTE, LootingBag._test.SKIP_SUPPLIES_ATTRIBUTE,
-  'alfred-grimhands-barcrawl:auto-smash', 'levers:skip-wilderness-warning', Barriers.DONT_ASK_ATTRIBUTE,
+  'alfred-grimhands-barcrawl:auto-smash', 'alfred-grimhands-barcrawl:auto-smash-chosen', 'levers:skip-wilderness-warning', Barriers.DONT_ASK_ATTRIBUTE,
   Charter._test.SKIP_CONFIRMATION_ATTRIBUTE, DrinkCrate.NO_WARNING_ATTRIBUTE, 'settings:values',
 ];
 
@@ -174,16 +174,19 @@ test('Looting bag (352, 353): the rows and the bag menu flip the same choices an
   assert.equal(varbit(back.p, 15310), 1, 'sent at login');
 });
 
-test('Automatically smash empty vials (380): locked until the Barcrawl is done, then the same switch as the barbarian guard', (t) => {
-  const quest = getRegisteredQuests().findLast((entry) => entry.key === 'alfred-grimhands-barcrawl');
-  const f = actor(t);
-  click(f.p, 380);
-  assert.deepEqual(f.messages, ["You must have completed the Alfred Grimhand's Barcrawl miniquest to access this setting."]);
-  assert.equal(varbit(f.p, 5668), 0);
-  quest.setStage(f.p, 2);
-  click(f.p, 380);
+// Val's world: vial smashing is on for everyone by default, with no Barcrawl needed; the row is open to everyone
+// (live locks it until the crawl) and is the same switch as the barbarian guard's.
+test('Automatically smash empty vials (380): on by default and open to everyone, the same switch as the barbarian guard, kept at login', (t) => {
+  const f = relog(t, actor(t));
+  assert.equal(varbit(f.p, 5668), 1, 'a fresh player smashes vials at login');
   assert.equal(f.p.getAttribute('alfred-grimhands-barcrawl:auto-smash'), true);
-  assert.equal(varbit(f.p, 5668), 1);
+  click(f.p, 380);
+  assert.deepEqual(f.messages, [], 'no lock message without the crawl');
+  assert.equal(f.p.getAttribute('alfred-grimhands-barcrawl:auto-smash'), false);
+  assert.equal(varbit(f.p, 5668), 0, 'the row: off');
+  assert.equal(varbit(relog(t, f).p, 5668), 0, 'off is kept at login, not turned back on');
+  click(f.p, 380);
+  assert.equal(varbit(f.p, 5668), 1, 'the row: on');
   PluginManager.emitCustomEvent('npc-dialogue:action', { player: f.p, action: 'barcrawl:auto-smash-off', stepId: 'barcrawl:auto-smash-off', handled: false });
   assert.equal(varbit(f.p, 5668), 0, "the guard's switch: off");
   click(f.p, 380);

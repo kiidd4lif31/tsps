@@ -1068,7 +1068,9 @@ test("after the crawl, a card taken to a bar starts it over", async (t) => {
   assert.ok(!(await firstMenu(cardless, 1312))?.some((option) => /barcrawl/i.test(option)), "no card, no option");
 });
 
-test("after a restart, the vial smashing setting stays open only once Scorpion Catcher is done, as the cache's lock", async (t) => {
+// Val's world: the vial smashing row is open to everyone (live keeps it open after a restart only once Scorpion
+// Catcher is done), so a crawl started over still lets the row turn smashing off.
+test("after a restart, the vial smashing setting stays open, with or without Scorpion Catcher", async (t) => {
   const barcrawl = QuestRuntime.questNamed("Alfred Grimhand's Barcrawl");
   const scorpion = QuestRuntime.questNamed("Scorpion Catcher");
   const AUTO_SMASH = "alfred-grimhands-barcrawl:auto-smash";
@@ -1088,13 +1090,8 @@ test("after a restart, the vial smashing setting stays open only once Scorpion C
     for (let i = 0; i < 13; i++) tick(f);
     f.seen.length = 0;
     assert.equal(click(f), true);
-    if (scorpionDone) {
-      assert.equal(f.p.getAttribute(AUTO_SMASH), false, "with Scorpion Catcher done the row turns smashing off");
-      assert.deepEqual(f.seen, []);
-    } else {
-      assert.equal(f.p.getAttribute(AUTO_SMASH), true, "without it the row stays locked");
-      assert.deepEqual(f.seen, ["13 game You must have completed the Alfred Grimhand's Barcrawl miniquest to access this setting."]);
-    }
+    assert.equal(f.p.getAttribute(AUTO_SMASH), false, "the row turns smashing off");
+    assert.deepEqual(f.seen, []);
   }
 });
 

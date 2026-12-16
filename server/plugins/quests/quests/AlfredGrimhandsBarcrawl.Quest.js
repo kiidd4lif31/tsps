@@ -84,10 +84,16 @@ module.exports = function registerAlfredGrimhandsBarcrawlQuest(api) {
   ];
   const TOO_DRUNK_ATTRIBUTE = "alfred-grimhands-barcrawl:too-drunk";
   const AUTO_SMASH_ATTRIBUTE = "alfred-grimhands-barcrawl:auto-smash";
-  /** All Settings > Gameplay: "Automatically smash empty vials", locked until the crawl is done. */
+  /**
+   * Val's world: vial smashing is on for everyone by default, with no crawl needed. This marks that the player chose
+   * it themselves (the settings row or the guard's Toggle-vials); until then each login turns it on.
+   */
+  const AUTO_SMASH_CHOSEN_ATTRIBUTE = "alfred-grimhands-barcrawl:auto-smash-chosen";
+  /** All Settings > Gameplay: "Automatically smash empty vials". Val's world: open to everyone (live locks it until the crawl). */
   const AUTO_SMASH_SETTING = 380;
-  const AUTO_SMASH_LOCKED = "You must have completed the Alfred Grimhand's Barcrawl miniquest to access this setting.";
   const BARBARIAN_GATE_IDS = new Set([2115, 2116]); // barbariangatel/r, 2545,3569-3570
+  /** Val's world: the Barbarian Outpost gate (and any other crawl-completion gate) no longer needs the crawl. */
+  const VAL_BARCRAWL_REWARDS_UNLOCKED = true;
 
   const ACTION_START = "barcrawl:start";
   const ACTION_RESTART = "barcrawl:restart";
@@ -420,6 +426,8 @@ module.exports = function registerAlfredGrimhandsBarcrawlQuest(api) {
   function syncVars({ player }) {
     if (!player || !quest) return;
     sendVar(player, quest.getStage(player));
+    // Val's world: on by default until the player has set it.
+    if (player.getAttribute(AUTO_SMASH_CHOSEN_ATTRIBUTE) !== true) player.setAttribute(AUTO_SMASH_ATTRIBUTE, true);
     player.getPacketSender().sendVarbit(VARBIT_AUTO_SMASH, player.getAttribute(AUTO_SMASH_ATTRIBUTE) === true ? 1 : 0);
   }
 
@@ -670,22 +678,18 @@ module.exports = function registerAlfredGrimhandsBarcrawlQuest(api) {
 
   function setAutoSmash(player, on) {
     player.setAttribute(AUTO_SMASH_ATTRIBUTE, on === true);
+    player.setAttribute(AUTO_SMASH_CHOSEN_ATTRIBUTE, true);
     player.getPacketSender().sendVarbit(VARBIT_AUTO_SMASH, on === true ? 1 : 0);
   }
 
   /**
-   * The row's lock text is the cache's own (the setting's locked message). The cache unlocks the row while the crawl
-   * is done or Scorpion Catcher is ([proc,settings_custom_dependency], setting 380), so a crawl started over keeps it
-   * open after Scorpion Catcher.
+   * Live locks the row until the crawl or Scorpion Catcher is done ([proc,settings_custom_dependency], setting 380).
+   * Val's world: the row is open to everyone, so anyone can turn smashing off and on.
    */
   function autoSmashSettingClicked(request) {
     if (request.settingId !== AUTO_SMASH_SETTING) return;
     request.handled = true;
     const { player } = request;
-    if (quest.getStage(player) < 2 && !questNamed("Scorpion Catcher")?.isComplete(player)) {
-      player.sendMessage(AUTO_SMASH_LOCKED);
-      return;
-    }
     setAutoSmash(player, player.getAttribute(AUTO_SMASH_ATTRIBUTE) !== true);
   }
 
@@ -1120,7 +1124,8 @@ module.exports = function registerAlfredGrimhandsBarcrawlQuest(api) {
 
   function handleGateToggle(request) {
     if (!request?.player || !BARBARIAN_GATE_IDS.has(Number(request.objectId))) return;
-    if (quest.getStage(request.player) >= 2) return;
+    // Val's world: the crawl's rewards act as if it were done, so the outpost gate opens for everyone.
+    if (VAL_BARCRAWL_REWARDS_UNLOCKED || quest.getStage(request.player) >= 2) return;
     const gate = request.location ?? request.object?.getLocation?.();
     if (!gate) return;
     const gateX = Number(gate.getX?.() ?? gate.x);
@@ -1164,6 +1169,7 @@ module.exports = function registerAlfredGrimhandsBarcrawlQuest(api) {
   api.persistAttribute(BARS_ATTRIBUTE, 0);
   api.persistAttribute(TOO_DRUNK_ATTRIBUTE, false);
   api.persistAttribute(AUTO_SMASH_ATTRIBUTE, false);
+  api.persistAttribute(AUTO_SMASH_CHOSEN_ATTRIBUTE, false);
 
   api.onNpcInteraction(handleNpcInteraction);
   api.onCustomEvent("npc-dialogue:action", handleAction);
