@@ -695,7 +695,69 @@ function createHiscores({ dbPath, cacheMs = 30_000, now = () => Date.now() }) {
         };
     }
 
-    return { query, bossQuery, invalidate: () => (cache = null) };
+    /**
+     * Personal hiscores (?player=): every skill's rank, level and XP, plus boss kill counts with ranks,
+     * within the chosen mode. Same pool as the rankings (staff included, Tutorial Island excluded).
+     */
+    function playerQuery(params) {
+        const search = normaliseSearch(params.get("player"));
+        const mode = findMode(params.get("mode"));
+        if (mode === undefined) {
+            return { status: 400, body: { error: "Unknown mode", modes: MODES.map((m) => m.key) } };
+        }
+        let data;
+        try {
+            data = load();
+        } catch (error) {
+            console.error("[hiscores] could not read player saves:", error?.message ?? error);
+            return { status: 503, body: { error: "Hiscores are unavailable right now" } };
+        }
+        const pool = mode === "all" ? data.entries : data.entries.filter((entry) => entry.modeKey === mode);
+        const hit = search ? pool.find((entry) => entry.name.toLowerCase() === search || entry.key === search.replace(/ /g, "_")) : undefined;
+        let player = null;
+        if (hit) {
+            const overall = sortOverall(pool);
+            const skills = [
+                { key: "overall", name: "Overall", rank: overall.indexOf(hit) + 1, level: hit.totalLevel, xp: hit.totalXp },
+                ...SKILLS.map((skill) => ({
+                    key: skill.key,
+                    name: skill.name,
+                    rank: sortSkill(pool, skill.index).indexOf(hit) + 1,
+                    level: hit.levels[skill.index],
+                    xp: hit.xp[skill.index],
+                })),
+            ];
+            const kcOf = (entry, key) => entry.bossKills[key] ?? 0;
+            const bosses = BOSSES.map((b) => {
+                const kc = kcOf(hit, b.key);
+                if (kc <= 0) return { key: b.key, name: b.name, kc: 0, rank: null };
+                const ranked = pool
+                    .filter((entry) => kcOf(entry, b.key) > 0)
+                    .sort((a, b2) => kcOf(b2, b.key) - kcOf(a, b.key) || byName(a, b2));
+                return { key: b.key, name: b.name, kc, rank: ranked.indexOf(hit) + 1 };
+            });
+            player = { name: hit.name, mode: hit.mode, modeKey: hit.modeKey, skills, bosses };
+        }
+        return {
+            status: 200,
+            body: {
+                personal: true,
+                search,
+                found: player !== null,
+                player,
+                mode,
+                modeName: MODES.find((m) => m.key === mode).name,
+                modes: MODES,
+                skills: [{ key: "overall", name: "Overall" }, ...SKILLS.map(({ key, name }) => ({ key, name }))],
+                bosses: BOSSES.map(({ key, name }) => ({ key, name })),
+                staffHidden: false,
+                latestSave: data.latestSave,
+                generatedAt: new Date(cachedAt).toISOString(),
+            },
+        };
+    }
+
+    return { query, bossQuery, playerQuery, invalidate: () => (cache = null) };
 }
 
 const PAGE_FILES = {
@@ -729,7 +791,10 @@ function createHiscoresHandler({ pageDir, dbPath, cacheMs }) {
                 res.end();
                 return true;
             }
-            const { status, body } = bossesApi ? hiscores.bossQuery(url.searchParams) : hiscores.query(url.searchParams);
+            const personal = !bossesApi && url.searchParams.has("player");
+            const { status, body } = personal
+                ? hiscores.playerQuery(url.searchParams)
+                : bossesApi ? hiscores.bossQuery(url.searchParams) : hiscores.query(url.searchParams);
             const json = JSON.stringify(body);
             res.writeHead(status, {
                 "Content-Type": "application/json; charset=utf-8",

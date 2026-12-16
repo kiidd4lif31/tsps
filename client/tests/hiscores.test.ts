@@ -392,3 +392,51 @@ test("hiscores rank a staff account normally alongside players in every mode tab
         fs.rmSync(tmp, { recursive: true, force: true });
     }
 });
+
+test("personal hiscores (?player=) list every skill's rank, level and XP and boss kills, with the mode and tutorial rules", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hiscores-personal-"));
+    const dir = fakeClient(tmp);
+    const dbPath = path.join(tmp, "players.sqlite");
+    makeDb(dbPath);
+    const run = await startServer(dir, dbPath);
+    try {
+        const json = async (p: string) => (await (await fetch(run.base + p)).json()) as any;
+        const alice = await json("/api/hiscores?player=alice");
+        assert.equal(alice.found, true);
+        assert.equal(alice.player.name, "alice");
+        assert.equal(alice.player.skills.length, 25, "overall plus 24 skills");
+        assert.equal(alice.player.skills[0].key, "overall");
+        assert.equal(alice.player.skills.at(-1).key, "sailing");
+        for (const row of alice.player.skills) {
+            for (const field of ["rank", "level", "xp"]) assert.equal(typeof row[field], "number", `${row.key} ${field}`);
+        }
+        // Alice (level 50) is behind bob and carol (70) and the level 99 staff, ahead of mod mike (30).
+        const overall = await json("/api/hiscores?skill=overall");
+        const aliceRow = overall.entries.find((e: any) => e.name === "alice");
+        assert.equal(alice.player.skills[0].rank, aliceRow.rank);
+        assert.equal(alice.player.skills[0].level, aliceRow.level);
+        // Each skill's rank matches that skill's own ranking board.
+        for (const key of ["attack", "sailing"]) {
+            const board = await json("/api/hiscores?skill=" + key + "&limit=500");
+            const row = board.entries.find((e: any) => e.name === "alice");
+            const mine = alice.player.skills.find((s: any) => s.key === key);
+            assert.deepEqual([mine.rank, mine.level, mine.xp], [row.rank, row.level, row.xp], key);
+        }
+        assert.ok(Array.isArray(alice.player.bosses) && alice.player.bosses.length > 0);
+        // Mode filter ranks within the mode.
+        const bobIron = await json("/api/hiscores?player=bob&mode=ironman");
+        assert.equal(bobIron.found, true);
+        assert.equal(bobIron.player.skills[0].rank, 1);
+        // Tutorial Island and unknown players are not found.
+        assert.equal((await json("/api/hiscores?player=newbie")).found, false);
+        assert.equal((await json("/api/hiscores?player=nobody")).player, null);
+        // The page files carry the personal view.
+        const js = await (await fetch(run.base + "/hiscores/hiscores.js")).text();
+        assert.match(js, /renderPersonal/);
+        const html = await (await fetch(run.base + "/hiscores/")).text();
+        assert.match(html, /personal-bosses/);
+    } finally {
+        run.child.kill("SIGTERM");
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});

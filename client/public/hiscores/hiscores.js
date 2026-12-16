@@ -320,10 +320,148 @@
     }
   }
 
+  var personalBosses = document.getElementById("personal-bosses");
+  var personalBossRows = document.getElementById("personal-boss-rows");
+
+  function skillCell(key, name) {
+    var td = document.createElement("td");
+    var link = document.createElement("a");
+    link.className = "name-link";
+    link.href = "#skill=" + encodeURIComponent(key);
+    link.textContent = name;
+    link.addEventListener("click", function (event) {
+      event.preventDefault();
+      state.view = "skills";
+      state.skill = key;
+      clearSearch();
+      load();
+    });
+    td.appendChild(link);
+    return td;
+  }
+
+  function backRow() {
+    var tr = document.createElement("tr");
+    var td = document.createElement("td");
+    td.colSpan = 4;
+    td.className = "back-cell";
+    var link = document.createElement("a");
+    link.className = "name-link back-link";
+    link.href = "#";
+    link.textContent = "\u00ab Back to rankings";
+    link.addEventListener("click", function (event) {
+      event.preventDefault();
+      clearSearch();
+      load();
+    });
+    td.appendChild(link);
+    tr.appendChild(td);
+    return tr;
+  }
+
+  /** Personal page: every skill's rank, level and XP, then boss kill counts (Val). */
+  function renderPersonal(data) {
+    if (Array.isArray(data.skills) && data.skills.length) skills = data.skills;
+    if (Array.isArray(data.bosses) && data.bosses.length) bosses = data.bosses;
+    common(data);
+    renderList();
+    table.classList.remove("boss-table");
+    headCells[3].hidden = false;
+    headCells[0].textContent = "Skill";
+    headCells[1].textContent = "Rank";
+    levelHeading.textContent = "Level";
+    xpHeading.textContent = "XP";
+    var player = data.player;
+    var modePrefix = data.mode && data.mode !== "all" ? data.modeName + " " : "";
+    var inMode = state.mode !== "all" ? " in " + data.modeName : "";
+    title.textContent = "";
+    rows.textContent = "";
+    rows.appendChild(backRow());
+    if (!player) {
+      title.textContent = modePrefix + "Hiscores - \"" + state.name + "\"";
+      message2("No ranked player named \"" + state.name + "\"" + inMode + ".");
+      personalBosses.hidden = true;
+      pager.hidden = true;
+      return;
+    }
+    title.textContent = modePrefix + "Hiscores for " + player.name;
+    document.title = "Hiscores - " + player.name;
+    if (player.mode && data.mode === "all") {
+      var tag = cell("span", MODE_TAGS[player.modeKey] || player.mode, "mode mode-" + player.modeKey);
+      tag.title = player.mode;
+      title.appendChild(tag);
+    }
+    player.skills.forEach(function (skill) {
+      var tr = document.createElement("tr");
+      if (skill.key === "overall") tr.className = "overall-row";
+      tr.appendChild(skillCell(skill.key, skill.name));
+      tr.appendChild(cell("td", fmt(skill.rank), "col-rank"));
+      tr.appendChild(cell("td", fmt(skill.level), "col-level"));
+      tr.appendChild(cell("td", fmt(skill.xp), "col-xp"));
+      rows.appendChild(tr);
+    });
+    personalBossRows.textContent = "";
+    player.bosses.forEach(function (boss) {
+      var tr = document.createElement("tr");
+      var td = document.createElement("td");
+      var link = document.createElement("a");
+      link.className = "name-link";
+      link.href = "#view=bosses&boss=" + encodeURIComponent(boss.key);
+      link.textContent = boss.name;
+      link.addEventListener("click", function (event) {
+        event.preventDefault();
+        state.view = "bosses";
+        state.boss = boss.key;
+        clearSearch();
+        load();
+      });
+      td.appendChild(link);
+      tr.appendChild(td);
+      tr.appendChild(cell("td", boss.rank ? fmt(boss.rank) : "-", "col-rank"));
+      tr.appendChild(cell("td", boss.kc > 0 ? fmt(boss.kc) : "-", "col-level"));
+      personalBossRows.appendChild(tr);
+    });
+    personalBosses.hidden = false;
+    pager.hidden = true;
+  }
+
+  function message2(text) {
+    var tr = document.createElement("tr");
+    var td = cell("td", text, "note");
+    td.colSpan = 4;
+    tr.appendChild(td);
+    rows.appendChild(tr);
+  }
+
   function load() {
     writeHash();
     renderSections();
+    personalBosses.hidden = true;
     var id = ++requestId;
+    if (state.name) {
+      var pp = new URLSearchParams();
+      pp.set("player", state.name);
+      if (state.mode !== "all") pp.set("mode", state.mode);
+      fetch("/api/hiscores?" + pp.toString(), { headers: { Accept: "application/json" } })
+        .then(function (response) {
+          return response.json().then(function (body) { return { ok: response.ok, body: body }; });
+        })
+        .then(function (result) {
+          if (id !== requestId) return;
+          if (!result.ok) {
+            message(result.body && result.body.error ? result.body.error : "Hiscores are unavailable right now.");
+            pager.hidden = true;
+            return;
+          }
+          renderPersonal(result.body);
+        })
+        .catch(function () {
+          if (id !== requestId) return;
+          message("Could not load the hiscores. Try again in a moment.");
+          pager.hidden = true;
+        });
+      return;
+    }
     var bossView = state.view === "bosses";
     var params = new URLSearchParams();
     if (bossView) {
