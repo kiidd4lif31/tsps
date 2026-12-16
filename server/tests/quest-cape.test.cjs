@@ -346,7 +346,7 @@ test('cape use query is the shared fail-closed eligibility gate', () => {
 });
 
 
-test('invalid equipped cape is banked or removed with appearance and bonuses refreshed', () => {
+test('an unearned Quest point cape stays equipped: Val removed quest equipment locks', () => {
   const originalBonusManager = api.getBonusManager;
   let bonusRefreshes = 0;
   api.getBonusManager = () => ({ update: () => bonusRefreshes++ });
@@ -386,24 +386,14 @@ test('invalid equipped cape is banked or removed with appearance and bonuses ref
     return { player, bank, removed: () => removed, appearance: () => appearance };
   };
 
-  const standard = makePlayer('none', 1);
-  removeInvalidCape({ player: standard.player });
-  assert.ok(standard.bank.added);
-  assert.equal(standard.removed(), true);
-  assert.equal(standard.appearance(), true);
-
-  const fullBank = makePlayer('none', 0);
-  removeInvalidCape({ player: fullBank.player });
-  assert.equal(fullBank.bank.added, null);
-  assert.equal(fullBank.removed(), true);
-  assert.equal(fullBank.appearance(), true);
-
-  const ultimate = makePlayer('ultimate', 1);
-  removeInvalidCape({ player: ultimate.player });
-  assert.equal(ultimate.bank.added, null);
-  assert.equal(ultimate.removed(), true);
-  assert.equal(ultimate.appearance(), true);
-  assert.equal(bonusRefreshes, 3);
+  for (const [mode, freeSlots] of [['none', 1], ['none', 0], ['ultimate', 1]]) {
+    const made = makePlayer(mode, freeSlots);
+    removeInvalidCape({ player: made.player });
+    assert.equal(made.bank.added, null, 'not banked');
+    assert.equal(made.removed(), false, 'not destroyed');
+    assert.equal(made.appearance(), false, 'appearance untouched');
+  }
+  assert.equal(bonusRefreshes, 0);
   answers.quests = true;
   api.getBonusManager = originalBonusManager;
 });

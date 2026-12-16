@@ -53,7 +53,12 @@ function refusalMessages(itemId, entry) {
 }
 
 /** quest:can-equip { player, item, allow, messages }: eligibility only, without equip actions. */
+// Val: no item is locked behind a quest, so this quest equipment check is always off. The world's
+// `quests:equipment-requirements` switch still governs spellbook and ancient ring locks.
+const QUEST_EQUIPMENT_LOCKS_REMOVED = true;
+
 function checkEquipment(event) {
+  if (QUEST_EQUIPMENT_LOCKS_REMOVED) return;
   if (pluginApi.getPluginConfig(EQUIPMENT_REQUIREMENTS_CONFIG, true) === false) return;
   const { player, item } = event;
   const itemId = item?.getId?.();

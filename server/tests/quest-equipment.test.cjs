@@ -1,3 +1,4 @@
+// Val: no item is locked behind a quest, so the quest equipment check is off for good.
 // Run after `yarn build`: node --test tests/quest-equipment.test.cjs
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
@@ -40,19 +41,16 @@ test("every listed item resolves to an id", () => {
   assert.ok(attachEquipment._test.requirements().size > 90);
 });
 
-test("quest equipment requirements are on when the config is missing", () => {
+test("quest equipment requirements are removed (Val): a dragon dagger goes on without Lost City", () => {
   for (const pvpMode of [false, true]) {
     reset({ pvpMode, complete: { "Lost City": false } });
-    assert.equal(equip(Items.DRAGON_DAGGER).allow, false);
+    assert.deepEqual(equip(Items.DRAGON_DAGGER), { allow: null, messages: [] });
   }
 });
 
-test("a rune platebody without Dragon Slayer I is refused with live OSRS's two lines", () => {
+test("a rune platebody goes on without Dragon Slayer I (Val: no quest equipment locks)", () => {
   reset({ complete: { "Dragon Slayer I": false } });
-  assert.deepEqual(equip(Items.RUNE_PLATEBODY), {
-    allow: false,
-    messages: ["You have not earned the right to wear this yet.", "You need to complete the Dragon Slayer I quest first."],
-  });
+  assert.deepEqual(equip(Items.RUNE_PLATEBODY), { allow: null, messages: [] });
 });
 
 test("a rune platebody goes on once Dragon Slayer I is complete", () => {
@@ -60,10 +58,10 @@ test("a rune platebody goes on once Dragon Slayer I is complete", () => {
   assert.deepEqual(equip(Items.RUNE_PLATEBODY), { allow: null, messages: [] });
 });
 
-test("the config can enable requirements independently of PvP mode", () => {
+test("even with the config on, quest equipment locks stay removed, independently of PvP mode", () => {
   for (const pvpMode of [false, true]) {
     reset({ equipmentRequirements: true, pvpMode, complete: { "Lost City": false } });
-    assert.equal(equip(Items.DRAGON_DAGGER).allow, false);
+    assert.deepEqual(equip(Items.DRAGON_DAGGER), { allow: null, messages: [] });
   }
 });
 
@@ -74,9 +72,9 @@ test("explicit false still turns requirements off independently of PvP mode", ()
   }
 });
 
-test("a weapon says wield", () => {
+test("a weapon such as the dragon scimitar goes on without Monkey Madness I", () => {
   reset({ equipmentRequirements: true, complete: { "Monkey Madness I": false } });
-  assert.equal(equip(Items.DRAGON_SCIMITAR).messages[0], "You have not earned the right to wield this yet.");
+  assert.deepEqual(equip(Items.DRAGON_SCIMITAR), { allow: null, messages: [] });
 });
 
 test("the quest done, the item goes on", () => {
@@ -84,26 +82,21 @@ test("the quest done, the item goes on", () => {
   assert.deepEqual(equip(Items.DRAGON_SCIMITAR), { allow: null, messages: [] });
 });
 
-test("an item's own message replaces the two lines", () => {
+test("the inoculation bracelet goes on without Zogre Flesh Eaters", () => {
   reset({ equipmentRequirements: true, complete: { "Zogre Flesh Eaters": false } });
-  assert.deepEqual(equip(Items.INOCULATION_BRACELET).messages, [
-    "You need to have completed the Zogre Flesh Eaters quest to wear a bracelet of inoculation.",
-  ]);
+  assert.deepEqual(equip(Items.INOCULATION_BRACELET), { allow: null, messages: [] });
 });
 
-test("the heavy ballista refuses with the Wiki's line", () => {
+test("the heavy ballista goes on without Monkey Madness II", () => {
   reset({ equipmentRequirements: true, complete: { "Monkey Madness II": false } });
-  // Wiki: Heavy ballista.
   for (const id of [Items.HEAVY_BALLISTA, Items.HEAVY_BALLISTA_OR_]) {
-    assert.deepEqual(equip(id).messages, [
-      "You must have completed Monkey Madness II and the advanced combat training from Duke to be able to wield this weapon.",
-    ]);
+    assert.deepEqual(equip(id), { allow: null, messages: [] });
   }
 });
 
-test("ungated items are left alone, and bots are held to quests like any player", () => {
+test("ungated items are left alone, and bots get quest gear like any player", () => {
   reset({ equipmentRequirements: true, complete: { "Lost City": false } });
-  assert.equal(equip(Items.DRAGON_DAGGER, { bot: true }).allow, false);
+  assert.equal(equip(Items.DRAGON_DAGGER, { bot: true }).allow, null);
   assert.equal(equip(Items.DRAGON_DAGGER_3).allow, null);
   assert.equal(equip(Items.RUNE_CHAINBODY).allow, null);
 });
@@ -120,8 +113,8 @@ test("quest eligibility queries return refusal text without messaging or equippi
     item: { getId: () => Items.DRAGON_DAGGER }, allow: true, messages: [],
   };
   world.checkEquipment(request);
-  assert.equal(request.allow, false);
-  assert.equal(request.messages[1], "You need to complete the Lost City quest first.");
+  assert.equal(request.allow, true);
+  assert.deepEqual(request.messages, []);
   reset({ equipmentRequirements: false, complete: { "Lost City": false } });
   request.allow = true;
   request.messages = [];

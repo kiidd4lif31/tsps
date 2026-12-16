@@ -39,6 +39,11 @@ const STOCK = {
   "Infernal cape": [INFERNAL_CAPE, FIRM_PRICE, true],
   "Dizana's quiver": [DIZANAS_QUIVER, FIRM_PRICE, true],
   "Fire cape": [FIRE_CAPE, 2500000, true], // Val: 2.5m
+  // Val: fighter torso and the elite void set.
+  "Fighter torso": [10551, 1500000, true], "Elite void top": [13072, 1500000, true],
+  "Elite void robe": [13073, 1500000, true], "Void knight gloves": [8842, 750000, true],
+  "Void mage helm": [11663, 750000, true], "Void ranger helm": [11664, 750000, true],
+  "Void melee helm": [11665, 750000, true],
   "Bronze gloves": [7454, 1000], "Iron gloves": [7455, 1000], "Steel gloves": [7456, 1000],
   "Black gloves": [7457, 1000], "Mithril gloves": [7458, 2000], "Adamant gloves": [7459, 3000],
   "Rune gloves": [7460, 5000], "Dragon gloves": [7461, 100000], "Barrows gloves": [7462, 150000],
@@ -103,7 +108,8 @@ test("shop 45 stocks the Infernal cape and Dizana's quiver at 1,500,000,000, and
   assert.equal(ids.length, Object.keys(STOCK).length, "nothing extra");
   // Excluded: the Quest point cape, minigame rewards and diary rewards.
   // The Fire cape (6570) was excluded too until Val asked for it at 2,500,000.
-  for (const banned of [9813, 10551]) assert.ok(!ids.includes(banned), "not sold: " + banned);
+  // The Fighter torso (10551) was excluded as a minigame reward until Val asked for it.
+  for (const banned of [9813]) assert.ok(!ids.includes(banned), "not sold: " + banned);
 });
 
 test("the Neitiznot faceguard (24271) is in shop 45 at Val's price of 100,000,000", () => {
@@ -240,4 +246,42 @@ test("the Fire cape (6570) is in shop 45 at Val's price of 2,500,000, stays untr
   ShopManager.open(poor, SHOP, true);
   buy(poor, SHOP, FIRE_CAPE);
   assert.equal(poor.getInventory().getAmount(FIRE_CAPE), 0, "refused below 2.5m");
+});
+
+test("the Fighter torso and elite void set are in shop 45 at Val's prices, buy for those prices, and are never bought back", () => {
+  const added = [
+    [10551, "Fighter torso", 1500000], [13072, "Elite void top", 1500000], [13073, "Elite void robe", 1500000],
+    [8842, "Void knight gloves", 750000], [11663, "Void mage helm", 750000], [11664, "Void ranger helm", 750000],
+    [11665, "Void melee helm", 750000],
+  ];
+  const shop = read("custom-shops.json").find((entry) => entry.id === SHOP);
+  const trade = read("item-player-tradeability.json").rows;
+  for (const [id, name, price] of added) {
+    assert.equal(shop.originalStock.filter((row) => row.id === id).length, 1, `${name} once`);
+    assert.equal(ItemDefinition.forId(id).getName(), name, `item ${id}`);
+    assert.equal(ShopDefinition.forId(SHOP).getOriginalStock().find((row) => row.id === id)?.price, price, `loaded price of ${name}`);
+    assert.equal(trade.find((row) => row && row.id === id)?.playerTradeable, false, `${name} untradeable`);
+    const p = player(price + 1000);
+    ShopManager.open(p, SHOP, true);
+    buy(p, SHOP, id);
+    assert.equal(p.getInventory().getAmount(id), 1, `bought ${name}: ` + p.messages.join(" | "));
+    assert.equal(p.getInventory().getAmount(COINS), 1000, `paid ${price} for ${name}`);
+    sell(p, id);
+    assert.equal(p.getInventory().getAmount(id), 1, `${name} stays`);
+    assert.equal(p.getInventory().getAmount(COINS), 1000, `${name} pays nothing`);
+    assert.match(p.messages.at(-1) ?? "", /cannot be sold/, p.messages.join(" | "));
+    const poor = player(price - 1);
+    ShopManager.open(poor, SHOP, true);
+    buy(poor, SHOP, id);
+    assert.equal(poor.getInventory().getAmount(id), 0, `${name} refused below its price`);
+  }
+});
+
+test("Vannaka's Edgeville Melee Shop (40) sells the Berserker helm (3751)", () => {
+  const shop = read("custom-shops.json").find((entry) => entry.id === 40);
+  assert.equal(shop.name, "Edgeville Melee Shop");
+  const rows = shop.originalStock.filter((row) => row.id === 3751);
+  assert.equal(rows.length, 1, "Berserker helm once");
+  assert.equal(ItemDefinition.forId(3751).getName(), "Berserker helm");
+  assert.ok(rows[0].price > 0);
 });

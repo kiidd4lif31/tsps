@@ -155,7 +155,7 @@ function mockApi() {
   return { api, handlers };
 }
 
-test('Quests.plugin registers every quest and enforces equipment requirements when enabled', () => {
+test('Quests.plugin registers every quest and no longer locks the rune platebody behind Dragon Slayer I (Val)', () => {
   const { api, handlers } = mockApi();
   api.getPluginConfig = (key, fallback) => (key === 'quests:equipment-requirements' ? true : fallback);
   const plugin = require('../plugins/quests/Quests.plugin');
@@ -168,11 +168,8 @@ test('Quests.plugin registers every quest and enforces equipment requirements wh
     allow: null,
   };
   for (const handler of handlers.canEquip) handler(event);
-  assert.equal(event.allow, false);
-  assert.deepEqual(messages, [
-    'You have not earned the right to wear this yet.',
-    'You need to complete the Dragon Slayer I quest first.',
-  ]);
+  assert.equal(event.allow, null);
+  assert.deepEqual(messages, []);
 });
 
 test("Mourning's End II brings Eluned in when the static Lletya spawn is absent", () => {

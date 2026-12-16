@@ -252,7 +252,11 @@ function teleport({ player, itemId }) {
   }
 }
 
+// Val: no item is locked behind a quest, so the Quest point cape can be worn without every quest done.
+const QUEST_CAPE_LOCK_REMOVED = true;
+
 function equipmentRequirementsApply(player) {
+  if (QUEST_CAPE_LOCK_REMOVED) return false;
   return pluginApi.getPluginConfig("quests:equipment-requirements", true) !== false;
 }
 
