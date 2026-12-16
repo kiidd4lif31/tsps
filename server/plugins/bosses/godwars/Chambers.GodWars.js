@@ -187,7 +187,7 @@ function payEntry(player, faction) {
     player.getInventory().delete(Common.core.ItemIdentifiers.ECUMENICAL_KEY, 1);
     // rsprox: spam (224/01461.txt:3604).
     player.getPacketSender().sendTypedMessage(Common.core.ChatType.SPAM, "Your ecumenical key melts into the door.");
-  } else {
+  } else if (result.spendsEssence > 0) {
     Common.setEssence(player, faction, Common.getEssence(player, faction) - result.spendsEssence);
     player.sendMessage(`The door devours the life-force of ${result.spendsEssence} followers of ${faction.name} that you have slain.`);
   }

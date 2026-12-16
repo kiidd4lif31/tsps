@@ -40,7 +40,14 @@ function canClimbEntrance(questStage, hasRope, roped) {
  * A boss door: enough essence is spent first, else an ecumenical key melts into it (Wiki: the
  * essence takes priority over the key).
  */
+// Val: no killcount entry fee for the God Wars boss rooms or Nex's prison. Doors open for
+// everyone and nothing (essence or ecumenical key) is spent.
+const NO_KILL_COUNT_REQUIRED = true;
+
 function canOpenBossDoor(input) {
+  if (NO_KILL_COUNT_REQUIRED) {
+    return { ok: true, spendsEssence: 0 };
+  }
   const required = input.required ?? REQUIRED_KILL_COUNT;
   if (input.killCount >= required) {
     return { ok: true, spendsEssence: required };

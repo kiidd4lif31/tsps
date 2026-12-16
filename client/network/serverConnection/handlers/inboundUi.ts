@@ -385,7 +385,16 @@ export function handleInboundUi(msg: any): boolean {
     }
     if (msg.type === "url_open") {
         // Only http(s) pages open; the browser's popup policy still applies.
-        openClientUrl(String(msg.payload?.url ?? ""));
+        const url = String(msg.payload?.url ?? "");
+        // A site-relative path ("/hiscores/", ::hiscores) opens on the address the game runs on,
+        // keeping a /play prefix when the page is served under it.
+        if (/^\/(?!\/)/.test(url)) {
+            const path = window.location.pathname;
+            const prefix = path === "/play" || path.startsWith("/play/") ? "/play" : "";
+            openClientUrl(window.location.origin + prefix + url);
+        } else {
+            openClientUrl(url);
+        }
         return true;
     }
     return false;
