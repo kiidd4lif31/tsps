@@ -77,6 +77,24 @@ test("the four home shops: no bronze at Vannaka, ranger boots at 5m, nothing fro
   assert.equal(world.plugins.CustomShops, false, "::shops (its PK and godsword shops) is off");
 });
 
+test("the Fishmonger's food shop (43) sells prayer potion(4), super restore(4), antipoison(4) and sanfew serum(4) (Val)", () => {
+  const supplies = shop(43);
+  assert.deepEqual(supplies.npcInteractions[0].npcIds, [775], "Fishmonger");
+  const prayer = supplies.originalStock.filter((row) => row.id === 2434);
+  const antipoison = supplies.originalStock.filter((row) => row.id === 2446);
+  const restore = supplies.originalStock.filter((row) => row.id === 3024);
+  const sanfew = supplies.originalStock.filter((row) => row.id === 10925);
+  assert.equal(prayer.length, 1, "prayer potion(4) once");
+  assert.equal(antipoison.length, 1, "antipoison(4) once");
+  assert.equal(restore.length, 1, "super restore(4) once");
+  assert.equal(sanfew.length, 1, "sanfew serum(4) once");
+  assert.equal(restore[0].price, 8710);
+  assert.equal(sanfew[0].price, 15000);
+  assert.equal(prayer[0].price, 9343);
+  assert.equal(antipoison[0].price, 494, "antipoison(4) at its item value, like the prayer potion");
+  for (const row of [...prayer, ...restore, ...antipoison, ...sanfew]) assert.ok(row.amount >= 500, row.id + " stock");
+});
+
 test("the home's NPCs and objects stand where the plan puts them", () => {
   const spawns = read("npc-spawns-custom.json");
   const at = (name) => spawns.find((spawn) => spawn.name === name);
