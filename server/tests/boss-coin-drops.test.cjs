@@ -136,7 +136,7 @@ test("no double payout: a death-path boss's kill count event pays nothing more",
   for (const id of [3127, 7706, 9021, 9035]) assert.equal(BossCoins._test.DEATH.has(id), false);
 });
 
-test("group fight: only the top damage dealer gets the coins, not the last-hitter", () => {
+test("group fight: every player with real damage (10% of max HP) gets coins, each the full amount", () => {
   placed.length = 0;
   const killer = player(), helper = player(), alt = player(), bystander = player();
   const npc = boss(319, [
@@ -145,8 +145,8 @@ test("group fight: only the top damage dealer gets the coins, not the last-hitte
     { player: alt, damage: 20 },
   ], 2000);
   kill(npc, killer, [killer, helper, alt, bystander]);
-  assert.deepEqual(coinsFor(killer), [455000], "killer dealt the most");
-  assert.deepEqual(coinsFor(helper), [], "helper dealt less");
+  assert.deepEqual(coinsFor(killer), [455000], "killer");
+  assert.deepEqual(coinsFor(helper), [455000], "helper with real damage");
   assert.deepEqual(coinsFor(alt), [], "alt below 10%");
   assert.deepEqual(coinsFor(bystander), [], "no damage");
 });
@@ -168,13 +168,51 @@ test("an alt that only last-hits, with no damage of its own, gets nothing", () =
   assert.deepEqual(coinsFor(alt), []);
 });
 
-test("a damage tie goes to the killer when the killer is tied for the top", () => {
+test("a damage tie: every tied player with real damage gets coins", () => {
   placed.length = 0;
   const a = player(), b = player(), c = player();
   kill(boss(ZULRAH, [{ player: a, damage: 200 }, { player: b, damage: 200 }, { player: c, damage: 100 }], 500), b, [a, b, c]);
-  assert.deepEqual(coinsFor(b), [325000], "killer tied for top");
-  assert.deepEqual(coinsFor(a), []);
-  assert.deepEqual(coinsFor(c), []);
+  assert.deepEqual(coinsFor(b), [325000]);
+  assert.deepEqual(coinsFor(a), [325000]);
+  assert.deepEqual(coinsFor(c), [325000]);
+});
+
+const lootFor = (p) => placed.filter((d) => d.player === p && d.itemId !== COINS);
+
+test("boss loot goes to the MVP (most damage), not the last-hitter; coins still go to everyone with real damage", () => {
+  placed.length = 0;
+  const main = player(), alt = player();
+  kill(boss(ZULRAH, [{ player: main, damage: 450 }, { player: alt, damage: 50 }], 500), alt, [main, alt]);
+  assert.ok(lootFor(main).length > 0, "MVP gets the drop table loot");
+  assert.equal(lootFor(alt).length, 0, "last-hit alt gets no loot");
+  assert.deepEqual(coinsFor(main), [325000]);
+  assert.deepEqual(coinsFor(alt), [325000], "alt dealt 10%");
+});
+
+test("boss loot: an alt last hit with little damage gets neither loot nor coins", () => {
+  placed.length = 0;
+  const main = player(), alt = player();
+  kill(boss(ZULRAH, [{ player: main, damage: 495 }, { player: alt, damage: 5 }], 500), alt, [main, alt]);
+  assert.ok(lootFor(main).length > 0);
+  assert.equal(lootFor(alt).length, 0);
+  assert.deepEqual(coinsFor(alt), []);
+});
+
+test("boss loot: a damage tie goes to the killer", () => {
+  placed.length = 0;
+  const a = player(), b = player();
+  kill(boss(ZULRAH, [{ player: a, damage: 250 }, { player: b, damage: 250 }], 500), b, [a, b]);
+  assert.ok(lootFor(b).length > 0, "killer wins the tie");
+  assert.equal(lootFor(a).length, 0);
+});
+
+test("non-boss loot still goes to the killer", () => {
+  placed.length = 0;
+  const killer = player(), other = player();
+  const GOBLIN = 3029;
+  assert.equal(BossCoins._test.DEATH.has(GOBLIN), false);
+  kill(boss(GOBLIN, [{ player: killer, damage: 1 }, { player: other, damage: 10 }], 12), killer, [killer, other]);
+  assert.equal(lootFor(other).length, 0);
 });
 
 test("a solo kill with no damage record still pays the killer", () => {

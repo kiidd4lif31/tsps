@@ -86,8 +86,7 @@ test("each Zulrah kill is one loot tracker kill, with its boss coins under the s
 test("a helper who only gets boss coins sees them as one entry of the boss", () => {
   const killer = player();
   const helper = player();
-  // Only the top damage dealer gets the boss coins, so the helper dealt the most here.
-  kill(zulrah([{ player: killer, damage: 200 }, { player: helper, damage: 300 }]), killer);
+  kill(zulrah([{ player: killer, damage: 300 }, { player: helper, damage: 200 }]), killer);
   assert.deepEqual(helper.scripts.map((s) => [s[1], s[3], s[4]]), [[ZULRAH, COINS, 325000]]);
   assert.equal(keysOf(killer).length, 1);
 });
@@ -105,4 +104,14 @@ test("npc-drops:place with sameKill joins the kill's entry when the loot is repo
   place({ player: p, drops: [{ itemId: 526, amount: 1 }], location: new Location(2268, 3070, 0), npcId: ZULRAH });
   assert.equal(p.scripts.length, 1);
   assert.ok(p.scripts[0][2] > joined, "a plain place is its own loot tracker entry");
+});
+
+test("MVP loot: the top damager's boss loot and boss coins share one loot tracker entry", () => {
+  const alt = player();
+  const main = player();
+  kill(zulrah([{ player: main, damage: 450 }, { player: alt, damage: 50 }]), alt);
+  assert.ok(main.scripts.some((s) => s[3] !== COINS), "MVP gets the loot");
+  assert.ok(main.scripts.some((s) => s[3] === COINS && s[4] === 325000), "and the coins");
+  assert.equal(keysOf(main).length, 1, "one key, got " + JSON.stringify(main.scripts));
+  assert.equal(alt.scripts.some((s) => s[3] !== COINS), false, "last-hitter gets no loot");
 });

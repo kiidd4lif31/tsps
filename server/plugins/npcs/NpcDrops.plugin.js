@@ -1274,6 +1274,51 @@ function describeDrops(event) {
   });
 }
 
+/**
+ * Boss loot goes to the MVP (Val): the player who dealt the most damage to the boss on that kill,
+ * not the last-hitter. A damage tie goes to the killer if the killer is tied for the top, otherwise
+ * to the first of the tied players. With no recorded damage the killer keeps the loot.
+ * Bosses are the death-path bosses of BossCoinDrops (bosses/data/boss-coin-drops.json). Bosses that
+ * take their kill over with "npc-drops:claim" (the Wilderness bosses, which split loot by damage)
+ * keep their own rules. Boss pets rolled by npc-drops:roll follow the same recipient.
+ */
+const MVP_BOSS_IDS = new Set(Object.keys(require("../bosses/data/boss-coin-drops.json").death).map(Number));
+/** npc -> [{ player, damage }] read at its before-death, before the death clears the record. */
+const bossDamageAtDeath = new WeakMap();
+
+function bossDamageEntries(npc) {
+  try {
+    const entries = npc?.getCombat?.()?.getRecentDamagerEntries?.();
+    return Array.isArray(entries) ? entries : [];
+  } catch {
+    return [];
+  }
+}
+
+function captureBossDamage(event) {
+  const npc = event?.npc;
+  if (!npc || event.preventDeath || !MVP_BOSS_IDS.has(npc.getId?.())) return;
+  bossDamageAtDeath.set(npc, bossDamageEntries(npc));
+}
+
+function bossLootRecipient(npc, npcId, killer) {
+  const boss = MVP_BOSS_IDS.has(npcId) || MVP_BOSS_IDS.has(npc?.getId?.());
+  const entries = bossDamageAtDeath.get(npc) ?? (boss ? bossDamageEntries(npc) : []);
+  bossDamageAtDeath.delete(npc);
+  if (!boss) return killer;
+  const damageOf = new Map();
+  for (const { player, damage } of entries) {
+    if (!player || player.isRegistered?.() === false) continue;
+    damageOf.set(player, (damageOf.get(player) ?? 0) + (Number(damage) || 0));
+  }
+  let best = 0;
+  for (const damage of damageOf.values()) if (damage > best) best = damage;
+  if (!(best > 0)) return killer;
+  const top = [...damageOf].filter(([, damage]) => damage === best).map(([player]) => player);
+  if (top.length > 1 && top.includes(killer)) return killer;
+  return top[0];
+}
+
 function dropFor(player, npc, npcId, location, damagers = []) {
   const table = tableForNpc(npcId, player, npc);
   if (!itemOnGroundManager) {
@@ -1493,6 +1538,8 @@ module.exports = {
     api.onCustomEvent("npc-drops:ground-options", groundOptions);
     api.onCustomEvent("npc-drops:report", reportRolled);
 
+    api.onNpcBeforeDeath?.(captureBossDamage);
+
     api.onNpcDeath(({ killer, npc, npcId, damagers }) => {
       if (!killer || !npc) {
         return;
@@ -1511,7 +1558,7 @@ module.exports = {
       }
       try {
         ensureDrops();
-        dropFor(killer, npc, id, npc.getLocation(), damagers ?? []);
+        dropFor(bossLootRecipient(npc, id, killer), npc, id, npc.getLocation(), damagers ?? []);
       } catch (error) {
         console.error("[NpcDrops] failed to roll drops for npc", id, error);
       }
