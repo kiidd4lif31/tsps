@@ -8,5 +8,6 @@
   {"level":0,"name":"Wise Old Man","id":2108,"x":3086,"y":3498,"wanderRadius":0},
   {"level":0,"name":"Farmer Bea","id":3218,"x":3104,"y":3503,"wanderRadius":0},
   {"level":0,"name":"Untradeables","id":50002,"x":3095,"y":3503,"wanderRadius":0},
-  {"level":0,"name":"Nieve","id":6797,"x":3083,"y":3504,"wanderRadius":0}
+  {"level":0,"name":"Nieve","id":6797,"x":3083,"y":3504,"wanderRadius":0},
+  {"level":0,"name":"Stat Reset Master","id":50001,"x":3093,"y":3501,"wanderRadius":0,"direction":6}
 ]
