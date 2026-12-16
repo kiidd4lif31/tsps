@@ -2,8 +2,9 @@
  * The max cape (https://oldschool.runescape.wiki/w/Max_cape; rsprox captures for the menus,
  * combining and disassembling).
  *
- * - Mac sells it with its hood for 2,376,000 coins to a player with every skill at 99, through
- *   his Wiki transcript, and buys any max cape back for 80% ("Sell your max cape and hood
+ * - Mac sells it with its hood for max.price coins (skillcapes.json; OSRS: 2,376,000) to a player
+ *   with every skill at 99, through his Wiki transcript (its lines name OSRS's price, so they are
+ *   rewritten to the world's), and buys any max cape back for 80% ("Sell your max cape and hood
  *   back?"), returning the item a combined cape was made from. He hands out spare hoods.
  * - Its options: Teleports (the menu interface "Select a destination", or a submenu entry),
  *   Spellbook, Features ("Select an option": Search, Ring of Life settings, Commune, Stamina
@@ -84,8 +85,8 @@ const MAC_CONDITIONS = [
   [/While Guthix Sleeps has been completed/i, (player) => questComplete(player, WGS)],
   [/does not have at least two free inventory spaces/i, (player) => player.getInventory().getFreeSlots() < 2],
   [/has at least two free inventory spaces/i, (player) => player.getInventory().getFreeSlots() >= 2],
-  [/less than 2,376,000 coins/i, (player) => coins(player) < Capes.MAX.price],
-  [/at least 2,376,000 coins/i, (player) => coins(player) >= Capes.MAX.price],
+  [/less than [\d,]+ coins/i, (player) => coins(player) < Capes.MAX.price],
+  [/at least [\d,]+ coins/i, (player) => coins(player) >= Capes.MAX.price],
   [/has not completed Dragon Slayer II and does not have a catspeak/i, (player) => !questComplete(player, DS2) && !wearingCatspeak(player)],
   [/has not completed Dragon Slayer II and has a catspeak/i, (player) => !questComplete(player, DS2) && wearingCatspeak(player)],
   [/completed Dragon Slayer II/i, (player) => questComplete(player, DS2)],
@@ -106,10 +107,24 @@ function macCondition(event) {
   return null;
 }
 
-/** "How about [amount of coins in inventory] gold?" */
+/** The transcript's own price, as its lines write it ("2,376,000 coins", "2376000 gold"). */
+const TRANSCRIPT_PRICE = /\b2,?376,?000\b/g;
+
+/** The transcript's price in the world's, with the same grouping the line used. */
+function worldPrice(text) {
+  return text.replace(TRANSCRIPT_PRICE, (found) => found.includes(",") ? Capes.MAX.price.toLocaleString("en-US") : String(Capes.MAX.price));
+}
+
+/** "How about [amount of coins in inventory] gold?", and the price lines at the world's price. */
 function macLine(request) {
   if (!isMac(request) || typeof request.text !== "string") return;
-  request.text = request.text.replace("[amount of coins in inventory]", String(coins(request.player)));
+  request.text = worldPrice(request.text.replace("[amount of coins in inventory]", String(coins(request.player))));
+}
+
+/** The sale question ("Buy Mac's Cape for 2376000 gold?") at the world's price. */
+function macPricePrompt(notice) {
+  if (!isMac(notice) || typeof notice.prompt !== "string") return;
+  notice.prompt = worldPrice(notice.prompt);
 }
 
 function buyMaxCape(player) {
@@ -432,6 +447,7 @@ module.exports = function attachMaxCape(pluginApi) {
   api.onNpcDialogueCondition(macCondition);
   api.onCustomEvent("npc-dialogue:line", macLine);
   api.onCustomEvent("npc-dialogue:action", macAction);
+  api.onCustomEvent("npc-dialogue:menu", macPricePrompt);
   api.onCustomEvent("npc-dialogue:menu", askSaleByTalking);
   api.onItemOnNpc(itemOnMac);
   api.onItemAction(maxCapeOption);
@@ -441,4 +457,4 @@ module.exports = function attachMaxCape(pluginApi) {
   api.onItemOnItem(disassembleOnUse);
 };
 
-module.exports._test = { macVariant, macCondition, macAction, buyMaxCape, sellBack, combineOnUse, combine, disassemble, maxCapeOption, TELEPORT_CHOICES };
+module.exports._test = { macVariant, macCondition, macLine, macPricePrompt, macAction, buyMaxCape, sellBack, combineOnUse, combine, disassemble, maxCapeOption, TELEPORT_CHOICES };

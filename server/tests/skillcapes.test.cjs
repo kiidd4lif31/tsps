@@ -447,12 +447,17 @@ test("Mac sells the max cape only to a player with every 99, and buys it back fo
   const { macCondition, buyMaxCape, sellBack } = MaxCape._test;
   const definition = { getName: () => "Mac" };
   assert.equal(macCondition({ player: player({ ninetyNines: ["ATTACK"] }), definition, text: "If the player has a total level of 2376:" }), false);
-  const maxed = player({ ninetyNines: ["ALL"], coins: 2376000 });
+  const maxed = player({ ninetyNines: ["ALL"], coins: 2270000 });
   assert.equal(macCondition({ player: maxed, definition, text: "If the player has a total level of 2376:" }), true);
   assert.equal(buyMaxCape(maxed), true);
   assert.equal(maxed.getInventory().contains(obj("skillcape_max")), true);
   sellBack(maxed);
-  assert.equal(maxed.getInventory().getAmount(core.ItemIdentifiers.COINS), 1900800);
+  assert.equal(maxed.getInventory().getAmount(core.ItemIdentifiers.COINS), 1816000, "80% of the world's 2,270,000");
+  assert.equal(macCondition({ player: player({ coins: 2270000 }), definition, text: "If the player has at least 2,376,000 coins in their inventory:" }), true, "the transcript's price line asks for the world's price");
+  assert.equal(macCondition({ player: player({ coins: 2269999 }), definition, text: "If the player has less than 2,376,000 coins in their inventory:" }), true);
+  const prompt = { player: maxed, definition, prompt: "Buy Mac's Cape for 2376000 gold?" };
+  MaxCape._test.macPricePrompt(prompt);
+  assert.equal(prompt.prompt, "Buy Mac's Cape for 2270000 gold?");
   assert.equal(maxed.getInventory().contains(obj("skillcape_max_hood")), false);
 });
 
