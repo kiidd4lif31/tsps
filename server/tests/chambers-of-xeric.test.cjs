@@ -50,11 +50,13 @@ let groupPvm = null;
 
 /** Raids:bossOnly for the raids these tests build: off (the OSRS layout) but where a test turns it on. */
 let bossOnlyRaids = false;
+/** Raids:coxKeepResourceRooms for those raids: on (the shipped default) but where a test turns it off. */
+let keepResourceRooms = true;
 
 function fakeApi() {
   return {
     core: PluginManager.getCoreApi(),
-    getPluginConfig: (key, fallback) => (key === Shared.BOSS_ONLY_CONFIG ? bossOnlyRaids : fallback),
+    getPluginConfig: (key, fallback) => (key === Shared.BOSS_ONLY_CONFIG ? bossOnlyRaids : key === Shared.COX_RESOURCE_ROOMS_CONFIG ? keepResourceRooms : fallback),
     emitCustomEvent(name, payload) {
       if (name === 'side-channels:replace-chat-channel') {
         payload.player.sideChannelGroup = payload.group;
@@ -1271,6 +1273,7 @@ test('boss-only layouts (Raids:bossOnly): start, the drawn combat rooms and the 
 
 test('a boss-only raid loads without errors and starts with the skipped puzzles\' points', () => {
   bossOnlyRaids = true;
+  keepResourceRooms = false;
   try {
     Parties.clear();
     const leader = fakePlayer('BossOnly');
@@ -1300,6 +1303,99 @@ test('a boss-only raid loads without errors and starts with the skipped puzzles\
     assert.ok(total > 0);
     assert.equal(raid.pointsOf(leader), total, 'a solo raider gets every skipped puzzle\'s points');
     assert.equal(raid.totalPoints, total);
+    raid.destroy();
+  } finally {
+    bossOnlyRaids = false;
+    keepResourceRooms = true;
+  }
+});
+
+test('boss-only CoX with resource rooms (Raids:coxKeepResourceRooms): farming, scavenger and Thieving rooms kept, the other puzzles skipped', () => {
+  const check = (layout, label) => {
+    assert.equal(layout.bossOnly, true, label);
+    const { width, height } = Layout.sizeOf(layout);
+    assert.ok(width <= 16 && height <= 8, label + ': fits the 16x8 chunks before the Olm (' + width + 'x' + height + ')');
+    const keys = layout.floors.flat().map((chunk) => chunk.room);
+    assert.ok(keys.some((key) => ['RESOURCES_A', 'RESOURCES_B'].includes(key)), label + ': a farming room');
+    assert.ok(keys.some((key) => ['SMALL_SCAVENGER_RUNT', 'LARGE_SCAVENGER_BEAST'].includes(key)), label + ': a scavenger room');
+    assert.ok(keys.includes('CREATURE_KEEPER'), label + ': the Thieving room');
+    for (const key of ['ICE_DEMON', 'DEATHLY_ROOM', 'CRAB_PUZZLE']) assert.ok(!keys.includes(key), label + ': ' + key + ' skipped');
+    layout.floors.forEach((floor, index) => {
+      assert.equal(Layout.ROOMS[floor[0].room].kind, 'start', label);
+      assert.equal(Layout.ROOMS[floor.at(-1).room].kind, 'end', label);
+      const tiles = new Set(floor.map((chunk) => chunk.x + ',' + chunk.y));
+      assert.equal(tiles.size, floor.length, label + ': no two rooms on one spot');
+      for (let i = 1; i < floor.length; i++) {
+        const [a, b] = [floor[i - 1], floor[i]];
+        assert.equal(Math.abs(a.x - b.x) + Math.abs(a.y - b.y), 1, label + ': room ' + i + ' of floor ' + index + ' joins the one before');
+      }
+    });
+    assert.ok(!layout.skipped.includes('CREATURE_KEEPER'), label + ': Thieving is not paid as skipped');
+    assert.ok(layout.skipped.every((room) => ['ICE_DEMON', 'DEATHLY_ROOM', 'CRAB_PUZZLE'].includes(room)), label);
+  };
+  let withoutThieving = 0;
+  for (let i = 0; i < 300; i++) {
+    for (const pool of [Shared.LAYOUT_POOL.SMALL, Shared.LAYOUT_POOL.LARGE]) {
+      const plain = Layout.forPool(pool, false, Math.random, true, false);
+      const layout = Layout.forPool(pool, false, Math.random, true, true);
+      check(layout, layout.pattern);
+    }
+  }
+  const challenge = Layout.forPool(Shared.LAYOUT_POOL.SMALL, true, Math.random, true, true);
+  check(challenge, 'Challenge Mode');
+  assert.equal(challenge.floors.flat().filter((chunk) => Layout.ROOMS[chunk.room].kind === 'combat').length, 8, 'CM keeps all eight combat rooms');
+  assert.deepEqual([...challenge.skipped].sort(), ['CRAB_PUZZLE', 'DEATHLY_ROOM', 'ICE_DEMON'], 'CM skips three puzzles, not Thieving');
+  check(Layout.forPool(Shared.LAYOUT_POOL.FULL, false, Math.random, true, true), 'full');
+  assert.equal(Layout.forPool(Shared.LAYOUT_POOL.SMALL, false, Math.random, true).resources, false, 'without the flag, combat rooms only');
+});
+
+test('a boss-only raid with resource rooms loads them, and pays only the skipped puzzles', () => {
+  bossOnlyRaids = true;
+  try {
+    Parties.clear();
+    const leader = fakePlayer('Resources');
+    channelWith('Resources', leader);
+    Lobby.makeParty(leader);
+    leader.setAttribute(Shared.ATTR.WARNED, true);
+    Lobby.enterChambers({ player: leader });
+    const raid = Parties.partyOf(leader).raid;
+    ticks(5);
+    const keys = raid.rooms.map((room) => room.key);
+    assert.ok(keys.includes('CREATURE_KEEPER'), 'the Thieving room loaded');
+    assert.ok(keys.some((key) => ['RESOURCES_A', 'RESOURCES_B'].includes(key)), 'a farming room loaded');
+    assert.ok(keys.some((key) => ['SMALL_SCAVENGER_RUNT', 'LARGE_SCAVENGER_BEAST'].includes(key)), 'a scavenger room loaded');
+    const warnings = [];
+    const warn = console.warn;
+    console.warn = (...args) => warnings.push(args.map(String).join(' '));
+    try {
+      RaidUnit.startRaid({ player: leader });
+      leader.prompts.at(-1).args[1]();
+    } finally {
+      console.warn = warn;
+    }
+    assert.deepEqual(warnings, []);
+    const expected = { ICE_DEMON: 6050, DEATHLY_ROOM: 2000, CRAB_PUZZLE: 1600 };
+    const total = raid.layout.skipped.reduce((sum, key) => sum + expected[key], 0);
+    assert.equal(raid.pointsOf(leader), total, 'only the skipped puzzles pay their points');
+    // What the resource rooms hold for potions: tools, patches and weeds, gourds, geysers, thieving chests.
+    const found = {};
+    for (const room of raid.map.rooms) {
+      const ids = new Set();
+      for (let cx = 0; cx < 4; cx++) for (let cy = 0; cy < 4; cy++) {
+        for (const object of raid.map.getChunkObjects(room.plane, room.gridX * 4 + cx, room.gridY * 4 + cy)) ids.add(object.getId());
+      }
+      (found[room.key] ??= new Set());
+      for (const id of ids) found[room.key].add(id);
+    }
+    const has = (keys, id) => keys.some((key) => found[key]?.has(id));
+    const farming = ['RESOURCES_A', 'RESOURCES_B'];
+    assert.ok(has(farming, 29771), 'the old tools (rake, spade, seed dibber)');
+    assert.ok(has(farming, 29765), 'herb patches');
+    assert.ok(has(['FLOOR_START_UPSTAIRS', 'FLOOR_END_DOWNSTAIRS'], 29773), 'weeds for seeds (in the floor start and end rooms, which are kept)');
+    assert.ok(has(farming, 29772) && has(farming, 29878), 'gourd tree and geyser');
+    assert.ok(has(['CREATURE_KEEPER'], 29742), 'thieving chests (cavern grubs)');
+    assert.ok(has(['RAID_START', ...farming], 29769), 'a storage unit');
+    const starts = Object.keys(found).filter((key) => ['RAID_START', 'FLOOR_START_UPSTAIRS'].includes(key));
     raid.destroy();
   } finally {
     bossOnlyRaids = false;

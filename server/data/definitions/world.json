@@ -4,6 +4,7 @@
   "pluginConfig": {
     "Bots:allowedActivities": ["bounty-hunter", "last-man-standing", "castle-wars", "soul-wars", "pest-control", "developer"],
     "Raids:bossOnly": true,
+    "Raids:coxKeepResourceRooms": true,
     "Realism:experienceRate": 1,
     "Realism:dropRateBonus": 15,
     "NpcDrops:bossRareMultiplier": 1.5,

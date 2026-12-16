@@ -306,7 +306,7 @@ class Raid {
   // ---------------------------------------------------------------- building and entering
 
   build() {
-    const layout = Layout.forPool(this.party.layout, this.challenge, this.random, Shared.bossOnly());
+    const layout = Layout.forPool(this.party.layout, this.challenge, this.random, Shared.bossOnly(), Shared.coxKeepResourceRooms());
     this.layout = layout;
     this.map = CoxMap.createMap(layout, this.random);
     this.map.raid = this;

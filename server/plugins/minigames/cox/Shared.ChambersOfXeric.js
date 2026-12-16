@@ -600,8 +600,15 @@ function bossOnly() {
   return api()?.getPluginConfig?.(BOSS_ONLY_CONFIG, true) !== false;
 }
 
+/** World setting `Raids:coxKeepResourceRooms`: boss-only CoX keeps its farming, scavenger and Thieving rooms. On unless set false. */
+const COX_RESOURCE_ROOMS_CONFIG = "Raids:coxKeepResourceRooms";
+
+function coxKeepResourceRooms() {
+  return api()?.getPluginConfig?.(COX_RESOURCE_ROOMS_CONFIG, true) !== false;
+}
+
 module.exports = {
-  bind, core, api, bossOnly, BOSS_ONLY_CONFIG,
+  bind, core, api, bossOnly, BOSS_ONLY_CONFIG, coxKeepResourceRooms, COX_RESOURCE_ROOMS_CONFIG,
   OUTSIDE, MOUNT_QUIDAMORTEM, OBJECT, NPC, INTERFACE, VARBIT, VARP, SCRIPT, BOARD_ROWS, MAX_RAIDERS,
   MAX_POINTS, PARTY_SKILLS, ATTR, OVERLAY_UID, MAIN_MODAL_UID, EVENT,
   LAYOUT_POOL, LAYOUT_NAMES, isRaidItem, restoreStats, loc, inBox, onMount, cycle, later, repeat, statement, options, raidNotice, raidMessage, fadeMove, sound,

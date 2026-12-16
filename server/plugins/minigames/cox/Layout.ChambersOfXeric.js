@@ -225,49 +225,67 @@ function challengeLayout() {
 
 /**
  * Boss-only raids (the world setting Raids:bossOnly, not OSRS): each floor keeps its start, its
- * combat rooms in the order drawn and its end, and drops the puzzle, scavenger and farming rooms.
+ * combat rooms in the order drawn and its end, and drops the puzzle rooms. With `resources`
+ * (Raids:coxKeepResourceRooms, the default) it also keeps the farming rooms (herbs, gourds, tools),
+ * the scavenger rooms (secondaries) and the Thieving room (cavern grubs and, once fed, a batch of
+ * secondaries), so raid potions and overloads can be made; a raid whose draw has no Thieving room
+ * gets one before the end of its first floor with room. `skipped` lists the puzzle rooms the raid
+ * leaves out, so their points can still be given.
  * The kept rooms are laid out as a snake in the usual 4x2-room grid (east along the bottom row,
- * north, then west along the top), which fits up to eight rooms. `skipped` lists the puzzle rooms
- * the raid would have had, so their points can still be given.
+ * north, then west along the top), which fits up to eight rooms; a floor that keeps more than
+ * eight carries on down a third row.
  */
 const SNAKE = ["EAST", "EAST", "EAST", "NORTH", "WEST", "WEST", "WEST"];
+/** Longer floors: south at the end of the top row, then east along a third row. */
+const LONG_SNAKE = [...SNAKE, "SOUTH", "EAST", "EAST", "EAST"];
+
+function keptInBossOnly(room, resources) {
+  const kind = ROOMS[room].kind;
+  if (["start", "end", "combat"].includes(kind)) return true;
+  return resources && (kind === "scavengers" || kind === "farming" || room === "CREATURE_KEEPER");
+}
 
 function snakeFloor(rooms, lastFloor) {
+  const snake = rooms.length > SNAKE.length + 1 ? LONG_SNAKE : SNAKE;
   const palette = new Palette("EAST");
-  rooms.forEach((room, index) => palette.add(room, index < rooms.length - 1 ? SNAKE[index] : "SOUTH", lastFloor));
+  rooms.forEach((room, index) => palette.add(room, index < rooms.length - 1 ? snake[index] : "SOUTH", lastFloor));
   palette.crop();
   return palette.chunks;
 }
 
-function bossOnly(floors) {
-  const kept = (room) => ["start", "end", "combat"].includes(ROOMS[room].kind);
-  const skipped = floors.flat().filter((room) => ROOMS[room].kind === "puzzle");
-  const laid = floors.map((rooms, floor) => snakeFloor(rooms.filter(kept), floor === floors.length - 1));
+function bossOnly(floors, resources = false) {
+  const skipped = floors.flat().filter((room) => ROOMS[room].kind === "puzzle" && !(resources && room === "CREATURE_KEEPER"));
+  const kept = floors.map((rooms) => rooms.filter((room) => keptInBossOnly(room, resources)));
+  if (resources && !kept.flat().includes("CREATURE_KEEPER")) {
+    const floor = kept.find((rooms) => rooms.length < LONG_SNAKE.length + 1) ?? kept[0];
+    floor.splice(floor.length - 1, 0, "CREATURE_KEEPER");
+  }
+  const laid = kept.map((rooms, floor) => snakeFloor(rooms, floor === kept.length - 1));
   // As fullLayout: a three-floor raid's middle end room is the copy whose hole leads on (capture 3389).
   if (laid.length === 3) laid[1].find((chunk) => chunk.room === "FLOOR_END_DOWNSTAIRS").sourceChunkY = MIDDLE_END_CHUNK_Y;
   return { floors: laid, skipped };
 }
 
 /** A normal raid's rooms drawn as usual, then made boss-only. */
-function bossOnlyLayout(random = Math.random, patterns = SMALL_PATTERNS) {
+function bossOnlyLayout(random = Math.random, patterns = SMALL_PATTERNS, resources = false) {
   const { pattern, floors } = generateRooms(random, patterns);
-  return { pattern, challenge: false, bossOnly: true, ...bossOnly(floors.map((rooms) => rooms.map((entry) => entry.room))) };
+  return { pattern, challenge: false, bossOnly: true, resources, ...bossOnly(floors.map((rooms) => rooms.map((entry) => entry.room)), resources) };
 }
 
 /** Challenge Mode's (or the full layout's) fixed floors, made boss-only. */
-function bossOnlyFullLayout(challenge = false) {
-  return { pattern: null, challenge, bossOnly: true, ...bossOnly(CHALLENGE_FLOORS.map((rooms) => rooms.map(([room]) => room))) };
+function bossOnlyFullLayout(challenge = false, resources = false) {
+  return { pattern: null, challenge, bossOnly: true, resources, ...bossOnly(CHALLENGE_FLOORS.map((rooms) => rooms.map(([room]) => room)), resources) };
 }
 
 /**
  * The layout a party's map pool (Shared.LAYOUT_POOL: small, large, full) generates; `bossOnly`
  * (Raids:bossOnly) keeps only the combat rooms.
  */
-function forPool(pool, challenge, random = Math.random, bossOnlyRaid = false) {
+function forPool(pool, challenge, random = Math.random, bossOnlyRaid = false, resources = false) {
   if (bossOnlyRaid) {
-    if (challenge) return bossOnlyFullLayout(true);
-    if (pool === 2) return bossOnlyFullLayout(false);
-    return bossOnlyLayout(random, pool === 1 ? LARGE_PATTERNS : SMALL_PATTERNS);
+    if (challenge) return bossOnlyFullLayout(true, resources);
+    if (pool === 2) return bossOnlyFullLayout(false, resources);
+    return bossOnlyLayout(random, pool === 1 ? LARGE_PATTERNS : SMALL_PATTERNS, resources);
   }
   if (challenge) return challengeLayout();
   if (pool === 2) return fullLayout(false);

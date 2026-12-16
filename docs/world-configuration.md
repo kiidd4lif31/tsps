@@ -407,6 +407,7 @@ After changing a plugin's `description` or `config`, run `yarn --cwd server worl
 | `LastManStanding:highStakes` | boolean | `false` | **High Stakes mode.** Opens the High Stakes mode, which costs 500,000 from the coffer to start. Closed when off. |
 | `LastManStanding:minPlayers` | number (integer, >= 1) | *The mode's own minimum (24 for the competitive modes)* | **Players needed to start.** Lowest number of players a game needs. Cannot go above the mode's own minimum. |
 | `Raids:bossOnly` | boolean | `true` | **Boss-only raids.** Raids skip their puzzle and resource rooms: Tombs of Amascut paths go straight to their boss, Chambers of Xeric has only combat rooms and the Great Olm. Skipped rooms still give their usual points. Off is the OSRS layout. Applies to raids started after the change. |
+| `Raids:coxKeepResourceRooms` | boolean | `true` | **Keep Chambers of Xeric resource rooms in boss-only raids.** With boss-only raids on, Chambers of Xeric still has its farming rooms (herbs, gourds, tools), scavenger rooms (secondaries) and Thieving room (cavern grubs, secondaries), so overloads and the other raid potions can be made. Ice Demon, Tightrope and Crabs stay skipped. Off leaves only combat rooms and the Great Olm. Applies to raids started after the change. |
 | `SoulWars:minPlayers` | number (integer, >= 2, <= 2048) | *20, as on the Wiki* | **Players needed to start.** Lowest number of players a game needs. Never under 2, since both teams need a player. |
 
 #### Plugin area `modes` (`pluginConfig`)
