@@ -48,6 +48,9 @@ function seeded(seed) {
 before(async () => {
   await CachePipeline.initialize(path.resolve(__dirname, ".."));
   PM.loadFromDirectory(path.resolve(__dirname, "../plugins"));
+  // The rates below are OSRS's: pin the boss rare multiplier a world.json may raise (this server ships 1.5).
+  PM.getPluginConfig("NpcDrops:bossRareMultiplier");
+  PM.pluginConfigCache["NpcDrops:bossRareMultiplier"] = 1;
   core = PM.getCoreApi();
   core.ObjectDefinition.init();
   PM.emitServerStartup({});

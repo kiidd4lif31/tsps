@@ -2,7 +2,11 @@
   "name": "Old School RuneScape",
   "plugins": { "PvpMode": false },
   "pluginConfig": {
-    "Bots:allowedActivities": ["bounty-hunter", "last-man-standing", "castle-wars", "soul-wars", "pest-control", "developer"]
+    "Bots:allowedActivities": ["bounty-hunter", "last-man-standing", "castle-wars", "soul-wars", "pest-control", "developer"],
+    "Raids:bossOnly": true,
+    "Realism:experienceRate": 1,
+    "Realism:dropRateBonus": 15,
+    "NpcDrops:bossRareMultiplier": 1.5
   },
   "description": "",
   "experienceMultiplier": 1,

@@ -11,7 +11,9 @@ In `world.json` / `world.local.json` `pluginConfig` (or `"plugins": { "Realism":
 | Key | Default | What it does |
 | --- | --- | --- |
 | `Realism:experienceRate` | `1` | The XP rate of Realism accounts, used **instead of** the world's `experienceMultiplier` (1 is OSRS). A 10x world still gives a Realism account 1x. |
-| `Realism:dropRateBonus` | `10` | Percent. Drops rarer than 1 in 10 on NPC drop tables are this much likelier (10 makes 1/1000 into 1.1/1000). Raid chests, Barrows, Wintertodt and the other rollers that ask `drops:chance` apply it to their collection log items; minigame rare finds (`minigame:chance`) to their own multiplier. 0 turns it off. |
+| `Realism:dropRateBonus` | `15` | Percent. Drops rarer than 1 in 10 on NPC drop tables are this much likelier (15 makes 1/1000 into 1.15/1000). Raid chests, Barrows, Wintertodt and the other rollers that ask `drops:chance` apply it to their collection log items; minigame rare finds (`minigame:chance`) to their own multiplier. 0 turns it off. |
+
+On this server the shipped world.json also sets `NpcDrops:bossRareMultiplier` to 1.5 (bosses' uniques 1.5x likelier for everyone). The two multiply: a Realism player's boss unique is 1.5 x 1.15 = 1.725x its OSRS rate (1/512 becomes about 1/297), capped at a certain drop. Raid chests ignore the boss multiplier (they roll their own loot), so a Realism player's raid purples get only the 1.15x bonus and everyone else's stay at the OSRS rate.
 
 ## Choosing it
 

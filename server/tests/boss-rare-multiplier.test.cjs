@@ -263,3 +263,23 @@ test("Araxxor's halberd piece group takes the boss multiplier once, not three ti
   assert.deepEqual(dropsAt(araxxor, 4 / 600, 1).filter((id) => pieces.has(id)), []);
   assert.equal(dropsAt(araxxor, 4 / 600, 2).filter((id) => pieces.has(id)).length, 1, "one piece, doubled rate");
 });
+
+test("the boss rare multiplier stacks with a mode's rarerThan rule (Realism)", () => {
+  config["NpcDrops:bossRareMultiplier"] = 1.5;
+  try {
+    const { rareMultiplier, rulesMultiplier } = NpcDrops.__internals;
+    const realism = [{ pattern: /.*/, multiplier: 1.15, rarerThan: 1 / 10 }];
+    const unique = { item_id: 1, name: "Unique", weight: 1, out_of: 512, section: "Uniques" };
+    const common = { item_id: 2, name: "Common", weight: 1, out_of: 4 };
+    assert.equal(rareMultiplier({ boss: true }, unique) * rulesMultiplier(unique, realism), 1.5 * 1.15);
+    assert.equal(rareMultiplier({ boss: false }, unique) * rulesMultiplier(unique, realism), 1.15);
+    assert.equal(rareMultiplier({ boss: true }, common) * rulesMultiplier(common, realism), 1);
+  } finally {
+    delete config["NpcDrops:bossRareMultiplier"];
+  }
+});
+
+test("this server's world.json ships the boss rare multiplier at 1.5", () => {
+  const world = require("../data/definitions/world.json");
+  assert.equal(world.pluginConfig["NpcDrops:bossRareMultiplier"], 1.5);
+});

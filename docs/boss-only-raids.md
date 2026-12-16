@@ -13,6 +13,8 @@ for the OSRS raids. It applies to raids started after the change.
 
 ## Points and loot
 
+The world's boss rare multiplier (`NpcDrops:bossRareMultiplier`, 1.5 in this server's world.json) does not reach raid chests: CoX, ToB and ToA purples stay at the OSRS rate for their points (Realism accounts still get their own drop bonus there).
+
 A skipped room still pays what a party usually earns there, so the unique chance keeps up:
 
 - **Tombs of Amascut**, when the path is chosen, every player gets the puzzle's completion points
