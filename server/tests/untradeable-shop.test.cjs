@@ -53,6 +53,8 @@ const STOCK = {
   // Val: the six completed god books, 1m each.
   "Holy book": [3840, 1000000, true], "Unholy book": [3842, 1000000, true], "Book of Balance": [3844, 1000000, true],
   "Book of War": [12608, 1000000, true], "Book of Law": [12610, 1000000, true], "Book of Darkness": [12612, 1000000, true],
+  // Val: Imbued heart, 100m.
+  "Imbued heart": [20724, 100000000, true],
   "Bronze gloves": [7454, 1000], "Iron gloves": [7455, 1000], "Steel gloves": [7456, 1000],
   "Black gloves": [7457, 1000], "Mithril gloves": [7458, 2000], "Adamant gloves": [7459, 3000],
   "Rune gloves": [7460, 5000], "Dragon gloves": [7461, 100000], "Barrows gloves": [7462, 150000],
@@ -358,4 +360,29 @@ test("the six completed god books are in shop 45 at 1,000,000, never bought back
     const slot = ItemDefinition.forId(id).getEquipmentType().getSlot();
     assert.equal(w.getEquipment().getItems()[slot]?.getId(), id, `wore ${name}: ` + w.messages.join(" | "));
   }
+});
+
+test("the Imbued heart (20724) is in shop 45 at 100,000,000, buys for 100m, and is never bought back", () => {
+  const shop = read("custom-shops.json").find((entry) => entry.id === SHOP);
+  assert.equal(shop.originalStock.filter((row) => row.id === 20724).length, 1, "once");
+  const row = shop.originalStock.find((r) => r.id === 20724);
+  assert.equal(row.price, 100000000);
+  assert.equal(row.amount, UNLIMITED);
+  const ids = shop.originalStock.map((r) => r.id);
+  assert.equal(ids.indexOf(20724), ids.indexOf(12612) + 1, "after the god books");
+  assert.equal(ItemDefinition.forId(20724).getName(), "Imbued heart");
+  assert.equal(ShopDefinition.forId(SHOP).getOriginalStock().find((r) => r.id === 20724)?.price, 100000000, "loaded price");
+  const p = player(100001000);
+  ShopManager.open(p, SHOP, true);
+  buy(p, SHOP, 20724);
+  assert.equal(p.getInventory().getAmount(20724), 1, "bought: " + p.messages.join(" | "));
+  assert.equal(p.getInventory().getAmount(COINS), 1000, "paid 100m");
+  sell(p, 20724);
+  assert.equal(p.getInventory().getAmount(20724), 1, "heart stays: " + p.messages.join(" | "));
+  assert.equal(p.getInventory().getAmount(COINS), 1000, "pays nothing");
+  const poor = player(99999999);
+  ShopManager.open(poor, SHOP, true);
+  buy(poor, SHOP, 20724);
+  assert.equal(poor.getInventory().getAmount(20724), 0, "refused below 100m");
+  assert.equal(poor.getInventory().getAmount(COINS), 99999999);
 });
