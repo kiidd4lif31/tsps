@@ -1,0 +1,25 @@
+/**
+ * Farmer Bea at home (shop 44, "Edgeville Skilling Supplies Shop"): Trade opens the skilling
+ * supplies shop. Her Trade is not bound in custom-shops.json because the Farmer Bea at her farm
+ * (The Birds and the Wasps) opens "Bea's Hunting Gear" with it after the quest, so only the copy
+ * within the home radius takes the option over.
+ */
+const Common = require("./Common.HomeHub");
+
+const FARMER_BEA = 3218;
+const TRADE_CLICK = 3;
+const SHOP_ID = 44;
+
+function trade(event) {
+  const npcId = event.npcId ?? event.npc?.getId?.();
+  if (npcId !== FARMER_BEA || event.clickType !== TRADE_CLICK) return;
+  if (!Common.npcAtHome(event)) return;
+  if (!Common.api.core.ShopManager.open(event.player, SHOP_ID, true)) return;
+  event.handled = true;
+}
+
+module.exports = function attach(api) {
+  api.onBeforeNpcInteraction(trade);
+};
+
+module.exports._test = { trade, FARMER_BEA, SHOP_ID };

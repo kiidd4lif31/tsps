@@ -27,5 +27,6 @@ test("completing Ghosts Ahoy pays its 2,400 Prayer XP", (t) => {
   t.after(() => p.setRegistered(false));
   const before = p.getSkillManager().getExperience(core.Skill.PRAYER);
   assert.equal(require("../plugins/quests/QuestRuntime").questNamed("Ghosts Ahoy").complete(p), true);
-  assert.equal(p.getSkillManager().getExperience(core.Skill.PRAYER) - before, 2400);
+  // Val's world: quests give no XP on completion.
+  assert.equal(p.getSkillManager().getExperience(core.Skill.PRAYER) - before, 0);
 });

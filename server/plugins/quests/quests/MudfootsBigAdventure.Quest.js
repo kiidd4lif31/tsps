@@ -158,7 +158,7 @@ module.exports = function registerMudfootsBigAdventureQuest(api) {
   /** Four lamps, then the coins [1332]. */
   function grantReward(player) {
     const inventory = player.getInventory();
-    for (let lamp = 0; lamp < LAMPS; lamp++) inventory.forceAdd(player, new Item(LAMP_ITEM_ID, 1));
+    // Val's world: quest reward lamps are removed; the coins are still paid.
     inventory.forceAdd(player, new Item(ItemIdentifiers.COINS, BOUNTY_SHARE));
     mudfoot.sync(player);
   }

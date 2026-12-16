@@ -40,16 +40,16 @@ function gained(t, key) {
 // Wiki (Armour space): Mithril 135 + 25 Smithing, Adamant 150 + 25, Rune 165 + 25.
 test("each armour stand pays its Construction and 25 Smithing", (t) => {
   for (const [key, construction] of [["MITHRIL_ARMOUR", 135], ["ADAMANTITE_ARMOUR", 150], ["RUNITE_ARMOUR", 165]]) {
-    assert.deepEqual(gained(t, key), { Construction: construction, Smithing: 25, Runecrafting: 0, Cooking: 0 }, key);
+    assert.deepEqual(gained(t, key), { Construction: construction * 15, Smithing: 25 * 15, Runecrafting: 0, Cooking: 0 }, key);
   }
 });
 
 test("each rune case pays 25 Runecraft on top of its Construction", (t) => {
   for (const [key, construction] of [["RUNE_CASE_1", 190], ["RUNE_CASE_2", 212], ["RUNE_CASE_3", 247]]) {
-    assert.deepEqual(gained(t, key), { Construction: construction, Smithing: 0, Runecrafting: 25, Cooking: 0 }, key);
+    assert.deepEqual(gained(t, key), { Construction: construction * 15, Smithing: 0, Runecrafting: 25 * 15, Cooking: 0 }, key);
   }
 });
 
 test("a beer barrel's Cooking requirement pays no Cooking (Wiki: 0)", (t) => {
-  assert.deepEqual(gained(t, "BEER_BARREL"), { Construction: 87, Smithing: 0, Runecrafting: 0, Cooking: 0 });
+  assert.deepEqual(gained(t, "BEER_BARREL"), { Construction: 87 * 15, Smithing: 0, Runecrafting: 0, Cooking: 0 });
 });

@@ -791,7 +791,8 @@ test("Maisa in Sophanem: the ending (104), the keris partisan and circlet shown,
   assert.ok(texts(f).some((text) => /completed a quest/.test(text)));
   for (let i = 0; i < 6 && !opened(f, 153); i++) h.tick(f);
   assert.ok(opened(f, 153), "the quest scroll (t9447)");
-  assert.equal(f.player.getSkillManager().getExperience(core.Skill.AGILITY) >= 50000, true);
+  // Val's world: quests give no XP on completion.
+  assert.equal(f.player.getSkillManager().getExperience(core.Skill.AGILITY), 0, "no quest completion XP");
   endedClean(f);
 });
 

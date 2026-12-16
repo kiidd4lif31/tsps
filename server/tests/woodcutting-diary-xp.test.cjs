@@ -74,15 +74,15 @@ async function mapleXp(t, at, diaryDone) {
 }
 
 test("a maple in Seers' Village pays 110 XP per log after the Kandarin medium diary", async (t) => {
-  assert.equal(await mapleXp(t, SEERS, true), 110);
+  assert.equal(await mapleXp(t, SEERS, true), 1650);
 });
 test("a maple in Seers' Village pays 100 XP without the diary tier", async (t) => {
-  assert.equal(await mapleXp(t, SEERS, false), 100);
+  assert.equal(await mapleXp(t, SEERS, false), 1500);
 });
 test("a maple outside Seers' Village pays 100 XP even with the diary tier", async (t) => {
-  assert.equal(await mapleXp(t, ELSEWHERE, true), 100);
+  assert.equal(await mapleXp(t, ELSEWHERE, true), 1500);
 });
 test("the west-most Seers' Village maple pays 110, the woods west of Sinclair Mansion 100", async (t) => {
-  assert.equal(await mapleXp(t, SEERS_WEST, true), 110);
-  assert.equal(await mapleXp(t, SINCLAIR_WOODS, true), 100);
+  assert.equal(await mapleXp(t, SEERS_WEST, true), 1650);
+  assert.equal(await mapleXp(t, SINCLAIR_WOODS, true), 1500);
 });

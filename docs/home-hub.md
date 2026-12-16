@@ -15,12 +15,31 @@ goes there and it is the default respawn.
 | Wizard Akutha (3247) | 3094, 3504 | Trade: magic shop (41) |
 | Lowe (2883) | 3097, 3503 | Trade: ranged shop (42) |
 | Fishmonger (775) | 3100, 3503 | Trade: food, potions and supplies, slayer tools (43) |
+| Farmer Bea (3218) | 3104, 3503 | Trade: skilling supplies shop (44), only on this home copy |
 | Mac (1053) | 3092, 3498 | Max cape and hood for `max.price` (2,270,000), every skill at 99 |
 | Wise Old Man (2108) | 3086, 3498 | Talk-to: any skillcape the player has 99 in, 99,000 coins (HomeHub) |
 | Ornate pool of Rejuvenation | 3101, 3495 | Restores everything, free |
 | Altar | 3086, 3496 | Prayer |
 | Altar of the Occult | 3101, 3497 | Spellbook switch (its unlocks still apply) |
 | Bank booth | 3099, 3494 | Bank |
+
+### Skilling supplies shop (44)
+Farmer Bea (3218) at (3104, 3503), four tiles east of the Fishmonger. Her id is not bound in
+`custom-shops.json`, because the Farmer Bea at her farm opens "Bea's Hunting Gear" with Trade after
+The Birds and the Wasps. Instead `homehub/SkillingShop.HomeHub.js` opens shop 44 on Trade only when
+she stands within `HomeHub:radius` of the spawn.
+
+132 items, each priced at its TSPS GE guide price (`item-guide-prices.json`), stock 10 for tools,
+100 for farming tools and basics, 1,000 for bait, seeds and herbs:
+- Axes and pickaxes: iron, steel, mithril, adamant, rune, dragon (dragon axe 67,025; dragon pickaxe 558,473).
+- Fishing: small net, big net, fishing rod, fly fishing rod, harpoon, lobster pot, karambwan vessel, bait, feathers, sandworms.
+- Farming: rake, seed dibber, spade, secateurs, watering can, gardening trowel, empty plant pot, bucket,
+  compost, supercompost, basket, empty sack. No ultracompost and no bottomless compost bucket (a Hespori drop).
+- Seeds: allotment (potato to snape grass and potato cactus), herb (guam to torstol), tree (acorn to magic,
+  teak, mahogany, celastrus, redwood), fruit tree (apple to palm, calquat, dragonfruit), hops, flower, bush.
+- Herbs, grimy and clean, guam to torstol.
+- Basics: tinderbox, hammer, chisel, needle, thread, knife, saw, glassblowing pipe.
+Prices run from 2 (empty sack) to 558,473 (dragon pickaxe).
 
 Shop bindings are by NPC id, so the same NPCs elsewhere (Lowe in Varrock, the dungeon Vannaka)
 open the home shops too. The Wizard and Wise Old Man only act as home services within
@@ -39,6 +58,36 @@ shops sell boss and raid drops.
   their own rate.
 - `TutorialIsland:starterKit` and `TutorialIsland:ironmanStarterKit` (the same with 10,000
   coins instead of 25,000).
+
+## Thieving stalls pay coins
+`ThievingStalls:coins` (true) makes every thieveable stall give coins instead of its item loot.
+`ThievingStalls:coinAmounts` sets the average coins per steal; each steal varies by up to 15% either way.
+Thieving XP, guards, stuns, the owner/merchant waits and stall respawns are unchanged, and so is
+pickpocketing. The Ardougne cake diary still needs a cake roll at the baker's stall.
+
+| Stall | Thieving level | Average coins |
+| --- | --- | --- |
+| Veg stall | 2 | 1,200 |
+| Baker's / bakery stall | 5 | 1,500 |
+| Crafting stall (Keldagrim, Ape Atoll) | 5 | 1,500 |
+| Food Stall, General Stall (Ape Atoll) | 5 | 1,500 |
+| Tea stall | 5 | 3,000 |
+| Silk stall | 20 | 3,000 |
+| Market stall (wine, Draynor) | 22 | 3,200 |
+| Fruit Stall (Hosidius) | 25 | 3,500 |
+| Seed Stall | 27 | 3,800 |
+| Fur stall | 35 | 5,000 |
+| Fish stall | 42 | 6,400 |
+| Crossbow stall | 49 | 7,800 |
+| Silver stall | 50 | 8,000 |
+| Spice stall | 65 | 12,000 |
+| Magic Stall, Scimitar Stall (Ape Atoll) | 65 | 12,000 |
+| Gem stall, Mor Ul Rek gem counter | 75 | 18,000 |
+| Port Roberts ore stall, Mor Ul Rek ore counter | 82 | 22,200 |
+| Port Roberts cannonball stall | 87 | 25,200 |
+
+Port Roberts' other stalls use their mainland kind's amount. Setting the switch to false brings back
+the OSRS item loot.
 
 ## Commands
 `::home`, `::teleports` (Training tab: 64 spots by monster level), `::kc` (Boss Kill Log) and

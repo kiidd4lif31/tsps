@@ -601,8 +601,11 @@ for (const config of [
   if(config.repeat){assert.equal(tasks.length,2);tasks[1].tick();tasks[2].tick();}
   const count=succeeds?(config.repeat?2:1):0;
   assert.deepEqual(xpAwards,Array(count).fill(config.silk?24:90),'only actual completed thefts pay one unchanged XP award');
-  const reward=config.silk?I.SILK:config.roll===0?I.AIR_RUNE:I.NATURE_RUNE;
-  assert.equal(inventory.getAmount(reward),count,'one unchanged base reward per successful attempt');
+  // Val's world: stalls pay coins (silk 3,000, Magic Stall 12,000, +/-15% on the mocked roll) instead of items.
+  const coins=(average,roll)=>Math.round(average*(0.85+roll*0.30));
+  const reward=coins(config.silk?3000:12000,config.roll??0.99);
+  assert.equal(inventory.getAmount(I.COINS),count*reward,'one unchanged base coin reward per successful attempt');
+  for(const item of [I.SILK,I.AIR_RUNE,I.NATURE_RUNE])assert.equal(inventory.getAmount(item),0,'no item loot from stalls');
   assert.equal(events.filter(event=>event.name==='thieving:success').length,count);
   assert.equal(events.filter(event=>event.name==='thieving:done').length,count);
   assert.equal(Stalls._test.depleted.has(object),!!(config.wins&&config.control),'ordinary success depletes, relic success retains stock');

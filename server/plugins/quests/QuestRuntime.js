@@ -422,10 +422,40 @@ function openJournal(player, quest, row = questMetadata(quest, coreApi?.CacheDef
 /** The scroll's reward groups after the quest points, in live's usual order unless a quest sets its own. */
 const DEFAULT_REWARD_ORDER = ["xp", "item", "other"];
 
+/**
+ * Val's world: quests give no completion XP and no reward lamps or tomes, so their scroll lines go too.
+ * A line that names XP ("1,000 Firemaking XP", "2,800 XP each in Strength,") starts a drop that also
+ * covers the skill-name lines it wraps onto ("Defence, Attack, Hitpoints,"). Lamp and tome lines
+ * ("An Antique Lamp", "2 Antique Lamps", "A Tome of Experience", "Three Ancient Lamps") are dropped.
+ */
+const SCROLL_XP_LINE = /\bXP\b/;
+const SCROLL_LAMP_LINE = /\b(lamps?|tomes? of experience)\b/i;
+const SCROLL_SKILL_WORDS = /^(?:(?:attack|strength|defence|defense|hitpoints|ranged|prayer|magic|cooking|woodcutting|fletching|fishing|firemaking|crafting|smithing|mining|herblore|agility|thieving|slayer|farming|runecraft|runecrafting|hunter|construction|sailing|each|in|and|or|&|,|\s)+)$/i;
+
+function withoutRemovedRewardLines(lines) {
+  const kept = [];
+  let droppingWrap = false;
+  for (const line of lines) {
+    const text = String(line ?? "");
+    if (SCROLL_XP_LINE.test(text)) {
+      droppingWrap = /[,&]\s*$/.test(text);
+      continue;
+    }
+    if (droppingWrap && SCROLL_SKILL_WORDS.test(text)) {
+      droppingWrap = /[,&]\s*$/.test(text);
+      continue;
+    }
+    droppingWrap = false;
+    if (SCROLL_LAMP_LINE.test(text)) continue;
+    kept.push(line);
+  }
+  return kept;
+}
+
 function rewardLines(quest, player) {
   const lines = ["You are awarded:"];
   // A quest whose scroll live words its own way (The Fremennik Trials: "2,800 XP each in ...").
-  if (Array.isArray(quest.rewardText)) return [...lines, ...quest.rewardText].slice(0, COMPLETED_LINE_COUNT);
+  if (Array.isArray(quest.rewardText)) return [...lines, ...withoutRemovedRewardLines(quest.rewardText)].slice(0, COMPLETED_LINE_COUNT);
   const points = quest.questPoints || 0;
   lines.push(`${points} Quest Point${points === 1 ? "" : "s"}`);
   const groups = {
@@ -435,7 +465,7 @@ function rewardLines(quest, player) {
     other: (typeof quest.otherRewards === "function" ? quest.otherRewards(player) : quest.otherRewards) ?? [],
   };
   for (const group of quest.rewardOrder ?? DEFAULT_REWARD_ORDER) lines.push(...(groups[group] ?? []));
-  return lines.slice(0, COMPLETED_LINE_COUNT);
+  return withoutRemovedRewardLines(lines).slice(0, COMPLETED_LINE_COUNT);
 }
 
 /** The key of the quest whose completion scroll each player last opened (completionScrollKey). */
@@ -861,6 +891,76 @@ function sendQuestVarps({ player }) {
 }
 
 // ============================================================================
+// Val's world: no quest XP rewards and no quest reward lamps
+// ============================================================================
+
+/**
+ * Quest reward lamps and tomes of experience, by item id. None of these is handed out any more:
+ * QuestRuntime.giveReward drops them, the runtime skips a rewardItemId that is one, and
+ * QuestRewardLamps stops giving its five free-to-play quest lamps.
+ */
+const QUEST_EXPERIENCE_ITEMS = new Set([
+  4447,  // Antique lamp: One Small Favour (two)
+  6543,  // Antique lamp: A Tail of Two Cats (two), Fairytale II - Cure a Queen (the Fairy Queen's lamp)
+  7498,  // Antique lamp: Recipe for Disaster
+  10586, // Combat lamp: Contact!
+  10889, // Blessed lamp: The Great Brain Robbery
+  11157, // Dreamy lamp: Dream Mentor
+  11679, // Antique lamp: King's Ransom
+  21262, // Antique lamp: Client of Kourend (two)
+  22415, // Tome of Experience: A Taste of Hope
+  23072, // Antique lamp: X Marks the Spot
+  23516, // Lamp of knowledge: In Search of Knowledge
+  24690, // Tome of Experience: Sins of the Father
+  25753, // Antique lamp: A Night at the Theatre (four)
+  28132, // Dusty lamp: His Faithful Servants
+  28409, // Ancient lamp: Desert Treasure II (three)
+  28587, 28588, 28589, 28590, // Magic lamps: The Path of Glouphrie (four)
+  30960, // Antique lamp: The Final Dawn
+  33117, // Magic lamp: The Ides of Milk
+  33715, // Tome of experience: The Blood Moon Rises
+  34748, // Antique lamp: Black Knights' Fortress (two)
+  34749, // Antique lamp: Demon Slayer (two)
+  34750, // Antique lamp: Ernest the Chicken
+  34751, // Antique lamp: Mudfoot's Big Adventure (four)
+  34754, // Antique lamp: Romeo & Juliet
+  34755, // Antique lamp: Shield of Arrav
+]);
+
+function isQuestExperienceItem(itemId) {
+  return QUEST_EXPERIENCE_ITEMS.has(Number(itemId));
+}
+
+/**
+ * Runs `fn` with the player's experience gains dropped: the skill manager's addExperience and
+ * addExperiences do nothing for the duration. Everything else onReward does (items, unlocks,
+ * state) still happens. Synchronous: quest rewards hand out their XP inside onReward.
+ */
+function withoutExperience(player, fn) {
+  if (!player || typeof player.getSkillManager !== "function") return fn();
+  const hadOwn = Object.prototype.hasOwnProperty.call(player, "getSkillManager");
+  const original = player.getSkillManager;
+  // Wrap whatever manager each call returns: a stand-in player may hand out a new object every time.
+  player.getSkillManager = function getSkillManagerWithoutQuestXp(...args) {
+    const manager = original.apply(this, args);
+    if (!manager || typeof manager !== "object") return manager;
+    return new Proxy(manager, {
+      get(target, prop, receiver) {
+        if (prop === "addExperience" || prop === "addExperiences") return () => target;
+        const value = Reflect.get(target, prop, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  };
+  try {
+    return fn();
+  } finally {
+    if (hadOwn) player.getSkillManager = original;
+    else delete player.getSkillManager;
+  }
+}
+
+// ============================================================================
 // Quest registration
 // ============================================================================
 
@@ -942,9 +1042,11 @@ function registerQuest(api, def) {
       player.setAttribute(QUEST_POINTS_ATTRIBUTE, points | 0);
       player.getPacketSender().sendConfig(QUEST_POINTS_VARP, points | 0);
 
-      if (def.onReward) def.onReward(player, quest, options);
+      // Val's world: quests give no experience on completion, so the XP a quest's onReward hands out is dropped.
+      if (def.onReward) withoutExperience(player, () => def.onReward(player, quest, options));
       // A plain add would clamp at a capped stack; giveReward's forceAdd floors what does not fit.
-      if (def.rewardItemId !== undefined) giveReward(player, def.rewardItemId, 1);
+      // Val's world: quest reward lamps and tomes of experience are no longer given.
+      if (def.rewardItemId !== undefined && !isQuestExperienceItem(def.rewardItemId)) giveReward(player, def.rewardItemId, 1);
       quest.announceCompletion(player, options);
       // `options` as passed in: listeners can tell a played completion from a quest pack's (scroll: false).
       api.emitCustomEvent?.("quest:completed", { player, key: def.key, quest, options });
@@ -1096,6 +1198,8 @@ function startTranscript(api, player, npcId, page, variant, select, npc = null, 
  * own completion item already is. `adds` alone drops a full inventory's reward on the spot.
  */
 function giveReward(player, itemId, amount = 1) {
+  // Val's world: a quest reward that is only experience (a quest lamp or tome) is not handed out.
+  if (isQuestExperienceItem(itemId)) return;
   // forceAdd adds what fits (stacks included, up to the cap) and puts the rest on the floor. A container without it
   // (a test stand-in) takes a plain add.
   const inventory = player.getInventory();
@@ -1141,6 +1245,7 @@ module.exports = {
   registerQuestWidgets,
   registerQuest,
   giveReward,
+  isQuestExperienceItem,
   getRegisteredQuests: () => quests.slice(),
   questNamed,
   pickQuestShopVersion,

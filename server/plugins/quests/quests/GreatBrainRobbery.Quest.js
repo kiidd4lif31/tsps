@@ -696,7 +696,8 @@ module.exports = function registerGreatBrainRobberyQuest(api) {
     const stage = quest.getStage(player);
     if (stage >= STAGE_COMPLETE && flag(player, PENDING_LAMP_REWARD_ATTRIBUTE)) {
       const inventory = player.getInventory();
-      if (inventory.getFreeSlots() > 0 && inventory.adds(BLESSED_LAMP_ITEM_ID, 1)) {
+      // Val's world: quest reward lamps are removed.
+      if (false && inventory.getFreeSlots() > 0 && inventory.adds(BLESSED_LAMP_ITEM_ID, 1)) {
         player.setAttribute(PENDING_LAMP_REWARD_ATTRIBUTE, false);
       }
     }
@@ -1711,12 +1712,8 @@ module.exports = function registerGreatBrainRobberyQuest(api) {
     player.getSkillManager().addExperiences(Skill.CRAFTING, 3000);
     player.getSkillManager().addExperiences(Skill.CONSTRUCTION, 2000);
     const inventory = player.getInventory();
-    if (inventory.getFreeSlots() > 0) {
-      inventory.adds(BLESSED_LAMP_ITEM_ID, 1);
-      player.setAttribute(PENDING_LAMP_REWARD_ATTRIBUTE, false);
-    } else {
-      player.setAttribute(PENDING_LAMP_REWARD_ATTRIBUTE, true);
-    }
+    // Val's world: quest reward lamps are removed.
+    player.setAttribute(PENDING_LAMP_REWARD_ATTRIBUTE, false);
   }
 
   /**

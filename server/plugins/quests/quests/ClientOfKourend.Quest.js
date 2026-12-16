@@ -519,9 +519,8 @@ module.exports = function registerClientOfKourendQuest(api) {
     // Two 500-XP antique lamps; registerQuest adds Kharedst's memoirs. Use the
     // reward path's forceAdd so a full backpack drops them instead of losing them.
     const inventory = player.getInventory();
-    for (let lamp = 0; lamp < 2; lamp++) {
-      inventory.forceAdd(player, new api.core.Item(ANTIQUE_LAMP_ITEM_ID, 1));
-    }
+    // Val's world: quest reward lamps are removed.
+    void inventory;
   }
 
   function confirmLamp(player, item, slot, skill, name) {

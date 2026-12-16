@@ -346,7 +346,8 @@ test("the report: Mudfoot departs (30) and Harlan pays four lamps and 500 coins 
   assert.equal(owned(f, NPC.FOLLOWER_SPEAR).length, 0);
   await next(f);
   assert.equal(quest().getStage(f.player), 32);
-  assert.equal(f.player.getInventory().getAmount(core.ItemIdentifiers.ANTIQUE_LAMP_44), 4);
+  // Val's world: quest reward lamps are removed; the 500 coins are still paid.
+  assert.equal(f.player.getInventory().getAmount(core.ItemIdentifiers.ANTIQUE_LAMP_44), 0);
   assert.equal(f.player.getInventory().getAmount(core.ItemIdentifiers.COINS), 500);
   assert.ok(H.callsNamed(f, "sendJingle").some((call) => call.args[0] === 154), "quest complete 3");
 });

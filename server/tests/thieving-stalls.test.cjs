@@ -306,7 +306,7 @@ test('every Port Roberts stall grants its own level, XP and stock without deplet
             assert.equal(click(who, stall, name).handled, true, name);
             assert.equal(who.items.length, 0, name + ': no immediate item');
             advance();
-            assert.deepEqual(who.items.map((reward) => reward.getId()), [item], name);
+            assert.deepEqual(who.items.map((reward) => reward.getId()), [I.COINS], name + ': stalls pay coins');
             assert.deepEqual(who.xp, [xp], name);
             assert.deepEqual(who.varbits, [], name + ': no mainland theft bit');
             assert.equal(objects.length, 0, name + ': keeps its stock');
@@ -401,7 +401,7 @@ test('recorded stall theft rewards follow the attempt by one tick', () => {
             assert.deepEqual(who.sounds, [[2581, 10, 0]]);
             advance();
             assert.equal(who.items.length, 1, name);
-            assert.ok(who.messages.includes(success), name);
+            assert.ok(who.messages.some((m) => /^You steal [\d,]+ coins from the /.test(m)), name);
             assert.equal(objects.at(-1)[1].getId(), emptyStallId(stall), name);
         } finally { Math.random = random; }
     }
@@ -590,7 +590,8 @@ test('stall lines are spam; a stolen item is named with its article; silk and th
             click(who, stall, name);
             assert.deepEqual(who.spam, attempt ? [attempt] : [], name);
             advance();
-            assert.deepEqual(who.spam, attempt ? [attempt, success] : [success], name);
+            assert.equal(who.spam.length, attempt ? 2 : 1, name);
+            assert.match(who.spam.at(-1), /^You steal [\d,]+ coins from the /, name);
             assert.equal(who.messages.length, who.spam.length, name + ': nothing in the game channel');
         } finally { Math.random = random; }
     }
@@ -633,7 +634,7 @@ test('the Fremennik, Keldagrim, Ape Atoll and Mor Ul Rek stalls grant their Wiki
         const who = player({ level });
         // The gem counter's onyx roll comes first; 0.5 passes it.
         withRandom(id === O.SHOP_COUNTER_5 ? [0.5] : [], () => { click(who, stall, name); advance(); });
-        assert.deepEqual(who.items.map((reward) => [reward.getId(), reward.getAmount()]), [[item, amount]], name);
+        assert.deepEqual(who.items.map((reward) => reward.getId()), [I.COINS], name + ': stalls pay coins');
         assert.deepEqual(who.xp, [xp], name);
         assert.equal(objects.at(-1)[1].getId(), empty, name);
         assert.equal(emptyStallId(stall), empty, name);
@@ -711,8 +712,7 @@ test('the Mor Ul Rek gem counter rolls its onyx before the gem table', () => {
     Thieving.register(testApi);
     const who = player();
     withRandom([0, 0], () => { click(who, object(O.SHOP_COUNTER_5), 'Shop Counter'); advance(); });
-    assert.deepEqual(who.items.map((reward) => reward.getId()), [I.UNCUT_ONYX]);
-    assert.ok(who.messages.includes('You steal an uncut onyx! Wow!'));
+    assert.deepEqual(who.items.map((reward) => reward.getId()), [I.COINS], 'the onyx roll pays coins too');
 });
 
 test("a thief guards the Warrens' fish stall", () => {
@@ -738,9 +738,11 @@ test('the Keldagrim clothes stall has nothing to steal, and an unknown stall fal
 test('the tea stall gives the noteable cup of tea', () => {
     Thieving.register(testApi);
     const who = player();
-    click(who, object(O.TEA_STALL), 'Tea stall');
-    advance();
-    assert.deepEqual(who.items.map((reward) => reward.getId()), [I.CUP_OF_TEA_2]);
+    const previous = testApi.getPluginConfig;
+    testApi.getPluginConfig = (key, fallback) => (key === 'ThievingStalls:coins' ? false : fallback);
+    try { click(who, object(O.TEA_STALL), 'Tea stall');
+    advance(); } finally { testApi.getPluginConfig = previous; }
+    assert.deepEqual(who.items.map((reward) => reward.getId()), [I.CUP_OF_TEA_2], 'with coin stalls off, the OSRS loot returns');
     assert.equal(I.CUP_OF_TEA_2, 1978);
 });
 

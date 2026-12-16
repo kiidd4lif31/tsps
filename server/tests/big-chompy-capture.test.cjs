@@ -270,7 +270,8 @@ test("the hunted bird gets the hint arrow, dies into its carcass in place at 50,
   const gained = amount(f, I.FEATHER) - feathers;
   assert.ok(gained >= 10 && gained <= 30, `feathers ${gained}`);
   assert.equal(amount(f, I.RAW_CHOMPY), 0, "the raw chompy is on the ground");
-  assert.equal(f.player.getSkillManager().getExperience(core.Skill.HUNTER) - hunter, 30);
+  // Val's world: 15x skilling XP.
+  assert.equal(f.player.getSkillManager().getExperience(core.Skill.HUNTER) - hunter, 30 * 15);
 });
 
 test("the spit-roast: three steps two ticks apart with the roaster varbit, the seasonings named in the item box (1472-1476)", async (t) => {
@@ -334,7 +335,8 @@ test("Rantz's post-quest menus are the capture's two (1528, 1532, 1537)", async 
 test("the completion scroll is the capture's (1513)", (t) => {
   const quest = h.quest();
   const lines = h.QuestRuntime.rewardLines(quest);
-  assert.deepEqual(lines.slice(1), ["2 Quest Points", "1,470 Cooking XP", "735 Ranged XP", "262 Fletching XP", "An Ogre Bow", "Ability to make Ogre Arrows"]);
+  // Val's world: the scroll no longer lists quest XP.
+  assert.deepEqual(lines.slice(1), ["2 Quest Points", "An Ogre Bow", "Ability to make Ogre Arrows"]);
 });
 
 test("the ogre bow's Check kills before the quest is done (1089)", async (t) => {
@@ -442,9 +444,11 @@ test("stage 0 to 65 with real clicks: start, arrows, chest, toads, demonstration
   assert.equal(stage(f), 65);
   assert.equal(amount(f, I.SEASONED_CHOMPY), 0);
   assert.equal(amount(f, I.OGRE_BOW), 1, "the bow is not given twice");
-  assert.equal(xp(core.Skill.COOKING) - cooking, 1470);
-  assert.equal(xp(core.Skill.RANGED) - ranged, 735);
-  assert.equal(xp(core.Skill.FLETCHING) - fletching, 262);
+  // Val's world: quests give no XP on completion.
+  assert.equal(xp(core.Skill.COOKING) - cooking, 0);
+  assert.equal(xp(core.Skill.RANGED) - ranged, 0);
+  // Val's world: quests give no XP on completion.
+  assert.equal(xp(core.Skill.FLETCHING) - fletching, 0);
 });
 
 test("the roast gives nothing if the seasonings leave the pack while it cooks (review)", async (t) => {

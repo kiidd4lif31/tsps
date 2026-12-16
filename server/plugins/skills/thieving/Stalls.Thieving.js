@@ -403,6 +403,72 @@ function stealFromClothesStall({ player }) {
   player.sendMessage(CLOTHES_STALL_MESSAGE);
 }
 
+/**
+ * Val's world: stalls pay coins instead of their item loot. "ThievingStalls:coins" switches it
+ * (on by default) and "ThievingStalls:coinAmounts" holds the average coins per steal for each
+ * stall, keyed below; each steal varies by up to COIN_SPREAD either way. The item the stall would
+ * have given is still rolled, so the Ardougne cake diary keeps its cake-only rule.
+ */
+const COINS_ENABLED_CONFIG = "ThievingStalls:coins";
+const COIN_AMOUNTS_CONFIG = "ThievingStalls:coinAmounts";
+const COIN_SPREAD = 0.15;
+const DEFAULT_COIN_AMOUNTS = Object.freeze({
+  veg: 1200,
+  bakery: 1500,
+  crafting: 1500,
+  food: 1500,
+  general: 1500,
+  tea: 3000,
+  silk: 3000,
+  wine: 3200,
+  fruit: 3500,
+  seed: 3800,
+  fur: 5000,
+  fish: 6400,
+  crossbow: 7800,
+  silver: 8000,
+  spice: 12000,
+  magic: 12000,
+  scimitar: 12000,
+  gem: 18000,
+  ore: 22200,
+  cannonball: 25200,
+});
+const STALL_COIN_KEYS = new Map([
+  ["Bakery stall", "bakery"], ["Baker's stall", "bakery"], ["Baker's Stall", "bakery"],
+  ["Tea stall", "tea"], ["Silk stall", "silk"], ["Market stall", "wine"], ["Fruit Stall", "fruit"],
+  ["Seed Stall", "seed"], ["Fur stall", "fur"], ["Fish stall", "fish"], ["Veg stall", "veg"],
+  ["Silver stall", "silver"], ["Spice stall", "spice"], ["Gem stall", "gem"], ["Gem Stall", "gem"],
+  ["Crossbow stall", "crossbow"], ["Crafting stall", "crafting"], ["Crafting Stall", "crafting"],
+  ["Food Stall", "food"], ["General Stall", "general"], ["Magic Stall", "magic"], ["Scimitar Stall", "scimitar"],
+  ["Ore stall", "ore"], ["Cannonball stall", "cannonball"],
+]);
+const LOC_COIN_KEYS = new Map([
+  ["tzhaar_shopcounter_gem", "gem"], ["tzhaar_shopcounter_ore", "ore"],
+]);
+
+function coinKey(object, name) {
+  const loc = core.CacheDefinitions.getLocNames().get(object.getId());
+  return LOC_COIN_KEYS.get(loc) ?? STALL_COIN_KEYS.get(name) ?? null;
+}
+
+function stallNoun(name) {
+  return String(name ?? "stall").toLowerCase();
+}
+
+/** The coins a theft pays, or null when stalls keep their item loot. */
+function coinLoot(stall, object, name) {
+  if (pluginApi?.getPluginConfig?.(COINS_ENABLED_CONFIG, true) === false) return null;
+  const key = coinKey(object, name);
+  if (!key) return null;
+  const configured = pluginApi?.getPluginConfig?.(COIN_AMOUNTS_CONFIG, {"veg": 1200, "bakery": 1500, "crafting": 1500, "food": 1500, "general": 1500, "tea": 3000, "silk": 3000, "wine": 3200, "fruit": 3500, "seed": 3800, "fur": 5000, "fish": 6400, "crossbow": 7800, "silver": 8000, "spice": 12000, "magic": 12000, "scimitar": 12000, "gem": 18000, "ore": 22200, "cannonball": 25200});
+  const table = configured && typeof configured === "object" && !Array.isArray(configured) ? configured : {};
+  const average = Number(key in table ? table[key] : DEFAULT_COIN_AMOUNTS[key]);
+  if (!Number.isFinite(average) || average <= 0) return null;
+  const factor = 1 - COIN_SPREAD + Math.random() * 2 * COIN_SPREAD;
+  return Math.max(1, Math.round(average * factor));
+}
+
 function finishTheft(event, stall) {
   const { player, object } = event;
   if (object.getPrivateArea()?.isDestroyed()) return;
@@ -416,7 +482,11 @@ function finishTheft(event, stall) {
       return;
     }
   }
-  const { item: reward, message } = rollStall(stall);
+  const rolled = rollStall(stall);
+  const coins = coinLoot(stall, event.object, event.definition.getName());
+  const reward = coins === null ? rolled.item : new core.Item(core.ItemIds.COINS ?? 995, coins);
+  const message = coins === null ? rolled.message
+    : "You steal " + coins.toLocaleString("en-US") + " coins from the " + stallNoun(event.definition.getName()) + ".";
   const request = { player, itemId: reward.getId(), amount: reward.getAmount(), stored: 0 };
   pluginApi.emitCustomEvent("storage:gather", request);
   const inventory = player.getInventory();
@@ -435,7 +505,7 @@ function finishTheft(event, stall) {
   spam(player, message ?? stealLine(reward));
   if (stall.marksMerchant !== false) rememberTheft(player, stall, theftVarbitKey(object, stall));
   pluginApi.emitCustomEvent("thieving:success", { player, skill: core.Skill.THIEVING, petBase: stall.petBase, method: "stall",
-    stall: event.definition.getName(), itemId: reward.getId(), amount, location: object.getLocation(), objectId: object.getId() });
+    stall: event.definition.getName(), itemId: coins === null ? reward.getId() : rolled.item.getId(), amount, location: object.getLocation(), objectId: object.getId() });
   const ticks = object.getId() === core.ObjectIdentifiers.BAKERY_STALL_2 ? 16 : stall.respawnTicks;
   // Content may keep the stall stocked ("thieving:deplete-stall", a league relic) and ask for another go ("thieving:done").
   const depletion = { player, object, handled: false };
@@ -534,4 +604,4 @@ function attach(api) {
 }
 
 module.exports = attach;
-module.exports._test = { handleStealFromStall, stealFromClothesStall, stealLine, successChance, STALLS, PORT_ROBERTS_STALLS, MOR_UL_REK_STALLS, depleted, emptyStallId, merchantInteraction, login, logout, THEFT_ATTRIBUTE };
+module.exports._test = { handleStealFromStall, stealFromClothesStall, stealLine, successChance, STALLS, PORT_ROBERTS_STALLS, MOR_UL_REK_STALLS, depleted, emptyStallId, merchantInteraction, login, logout, THEFT_ATTRIBUTE, coinLoot, coinKey, DEFAULT_COIN_AMOUNTS };

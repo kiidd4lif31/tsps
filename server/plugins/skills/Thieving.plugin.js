@@ -7,6 +7,17 @@ module.exports = {
   name: "Thieving",
   description: "Thieving: pickpocketing NPCs (with the Civitas urchins' distractions of the Wealthy citizens), opening coin pouches, stealing from stalls, blackjacking, the ham trapdoor, the H.A.M. Hideout's concussions and jail door, the Ardougne castle doors, Dorgesh-Kaan's rich and average chests, the Isle of Souls Dungeon chest, the Aldarin villa chests, the Sailing pirate chests, the Lizardman Temple chests, the lock-pick doors of the magic axe hut, Pirates' Hideout, East Ardougne and the Chaos Druid Tower, the Ardougne Sewers gate, the Crumbling Tower's Dark Chest and Civitas illa Fortis's house robbery (stealing valuables).",
   members: true,
+  config: {
+    "ThievingStalls:coins": {
+      type: "boolean", label: "Stalls pay coins", default: true,
+      help: "Stalls give coins instead of their usual item loot (Val's world). Thieving XP, guards, stuns and stall respawns are unchanged. Off restores the OSRS item loot.",
+    },
+    "ThievingStalls:coinAmounts": {
+      type: "json", label: "Coins per stall steal (averages)",
+      default: { veg: 1200, bakery: 1500, crafting: 1500, food: 1500, general: 1500, tea: 3000, silk: 3000, wine: 3200, fruit: 3500, seed: 3800, fur: 5000, fish: 6400, crossbow: 7800, silver: 8000, spice: 12000, magic: 12000, scimitar: 12000, gem: 18000, ore: 22200, cannonball: 25200 },
+      help: "Average coins per steal for each stall, as an object keyed by veg, bakery, crafting, food, general, tea, silk, wine, fruit, seed, fur, fish, crossbow, silver, spice, magic, scimitar, gem, ore and cannonball. Each steal varies by up to 15% either way. A missing key uses the default above; Port Roberts' and Mor Ul Rek's stalls use their mainland kind's amount.",
+    },
+  },
   register(api) {
     Pickpocket.register(api);
     require("./thieving/WealthyCitizens.Thieving")(api);

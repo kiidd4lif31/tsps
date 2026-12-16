@@ -95,9 +95,10 @@ test("'Black-eye', 'Gummy' and 'The Guns' give a triangle sandwich and 8 Thievin
       at(f, stage);
       const { handled, xp } = pickpocket(t, f, gameval);
       assert.equal(handled, true, gameval);
-      assert.deepEqual(f.said, ["You attempt to pick the man's pocket.", "You pick the man's pocket."], `${gameval} at ${stage}`);
+      // 8 XP at the 15x skilling rate is 120, which levels a fresh Thieving from 1 to 2.
+      assert.deepEqual(f.said, ["You attempt to pick the man's pocket.", "You pick the man's pocket.", "Congratulations, you've just advanced your Thieving level. You are now level 2."], `${gameval} at ${stage}`);
       assert.equal(f.p.getInventory().getAmount(SANDWICH), 1, gameval);
-      assert.equal(xp, 8, gameval);
+      assert.equal(xp, 8 * 15, gameval);
     }
   }
 });

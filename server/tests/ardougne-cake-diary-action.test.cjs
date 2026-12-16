@@ -62,7 +62,7 @@ test("Ardougne Easy cake stall task follows successful cake thefts only", async 
 
   const cakeThief = actor(2654, 3311);
   steal(cakeThief, 2655, 3311);
-  assert.equal(cakeThief.getInventory().contains(core.ItemIdentifiers.CAKE), true);
+  assert.equal(cakeThief.getInventory().contains(core.ItemIdentifiers.COINS), true, "stalls pay coins in this world");
   assert.equal(completed(cakeThief), true);
   assert.deepEqual([successes.at(-1).stall, successes.at(-1).itemId,
     successes.at(-1).location.getX(), successes.at(-1).location.getY(), successes.at(-1).location.getZ()],
@@ -77,13 +77,13 @@ test("Ardougne Easy cake stall task follows successful cake thefts only", async 
   const secondCakeThief = actor(2666, 3310);
   roll = 0.1;
   steal(secondCakeThief, 2667, 3310);
-  assert.equal(secondCakeThief.getInventory().contains(core.ItemIdentifiers.CAKE), true);
+  assert.equal(secondCakeThief.getInventory().contains(core.ItemIdentifiers.COINS), true, "stalls pay coins in this world");
   assert.equal(completed(secondCakeThief), true, "the second Ardougne Baker's stall counts too");
 
   const breadThief = actor(2654, 3311);
   roll = 0.7;
   steal(breadThief, 2655, 3311);
-  assert.equal(breadThief.getInventory().contains(core.ItemIdentifiers.BREAD), true);
+  assert.equal(breadThief.getInventory().contains(core.ItemIdentifiers.COINS), true, "stalls pay coins in this world");
   assert.equal(completed(breadThief), false, "bread from the bakery stall does not count");
 
   const blockedThief = actor(2654, 3311);

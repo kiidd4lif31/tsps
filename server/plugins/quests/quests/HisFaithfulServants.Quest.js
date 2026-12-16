@@ -106,7 +106,7 @@ module.exports = function registerHisFaithfulServantsQuest(api) {
 
   function missingRewards(player) {
     const missing = [];
-    if (!lampUsed(player) && !ownsLamp(player)) missing.push(DUSTY_LAMP);
+    // Val's world: quest reward lamps are removed; only the crypt map is handed out or reclaimed.
     if (!mapUsed(player) && !ownsMap(player)) missing.push(CRYPT_MAP);
     return missing;
   }

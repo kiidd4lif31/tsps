@@ -3294,7 +3294,7 @@ module.exports = function registerTheFinalDawnQuest(api) {
     skills.addExperiences(Skill.THIEVING, 55000);
     skills.addExperiences(Skill.RUNECRAFTING, 25000);
     skills.addExperiences(Skill.FLETCHING, 25000);
-    player.getInventory().adds(ANTIQUE_LAMP_ITEM, 1);
+    // Val's world: quest reward lamps are removed.
   }
 
   api.persistAttribute(BITS_ATTRIBUTE);

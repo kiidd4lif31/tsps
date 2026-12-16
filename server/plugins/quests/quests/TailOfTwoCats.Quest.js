@@ -1149,7 +1149,7 @@ module.exports = function registerTailOfTwoCatsQuest(api) {
       return true;
     }
     player.getInventory().deleteNumber(PRESENT_ITEM_ID, 1);
-    player.getInventory().adds(ANTIQUE_LAMP_ITEM_ID, 2);
+    // Val's world: quest reward lamps are removed; the present still gives the mouse toy.
     player.getInventory().adds(MOUSE_TOY_ITEM_ID, 1);
     return true;
   }

@@ -53,9 +53,10 @@ for (const { file, key, xp } of CASES) {
     assert.ok(quest, `${key} registered`);
     const p = player();
     assert.equal(quest.complete(p), true);
-    assert.deepEqual(p.xp, xp.map(([skill, amount]) => [skill, amount]));
+    // Val's world: quests give no XP on completion.
+    assert.deepEqual(p.xp, []);
     const lines = runtime.rewardLines(quest);
-    for (const [, amount, label] of xp) assert.ok(lines.includes(`${amount.toLocaleString('en-US')} ${label} XP`), lines.join(' | '));
+    for (const [, amount, label] of xp) assert.ok(!lines.includes(`${amount.toLocaleString('en-US')} ${label} XP`), lines.join(' | '));
     const pack = player();
     quest.complete(pack, { experience: false });
     assert.deepEqual(pack.xp, [], 'a completion not played through holds the XP back');

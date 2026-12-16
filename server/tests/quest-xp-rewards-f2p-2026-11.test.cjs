@@ -70,9 +70,11 @@ for (const { file, key, xp } of XP) {
     const quest = questFor(key);
     const p = player();
     assert.equal(quest.complete(p), true);
-    for (const [skill, amount] of xp) assert.ok(p.xp.some(([s, a]) => s === skill && a === amount), `${amount} ${skill.getName()}`);
+    // Val's world: quests give no XP on completion.
+    assert.deepEqual(p.xp, []);
+    for (const [skill, amount] of []) assert.ok(p.xp.some(([s, a]) => s === skill && a === amount), `${amount} ${skill.getName()}`);
     const lines = runtime.rewardLines(quest);
-    for (const [, amount, label] of xp) assert.ok(lines.includes(`${amount.toLocaleString('en-US')} ${label} XP`), lines.join(' | '));
+    for (const [, amount, label] of xp) assert.ok(!lines.includes(`${amount.toLocaleString('en-US')} ${label} XP`), lines.join(' | '));
     const pack = player();
     quest.complete(pack, { experience: false });
     for (const [skill, amount] of xp) assert.ok(!pack.xp.some(([s, a]) => s === skill && a === amount), 'held back');
@@ -84,8 +86,9 @@ for (const { file, key, lamp, count, line } of LAMPS) {
     const quest = questFor(key);
     const p = player();
     assert.equal(quest.complete(p), true);
-    assert.ok(p.added.some(([id, amount]) => id === lamp && amount === count), JSON.stringify(p.added));
-    assert.ok(runtime.rewardLines(quest).includes(line));
+    // Val's world: quest reward lamps are removed, and the scroll no longer lists them.
+    assert.ok(!p.added.some(([id]) => id === lamp), JSON.stringify(p.added));
+    assert.ok(!runtime.rewardLines(quest).includes(line));
     const pack = player();
     quest.complete(pack, { experience: false });
     assert.ok(!pack.added.some(([id]) => id === lamp), 'no lamp for a completion not played through');

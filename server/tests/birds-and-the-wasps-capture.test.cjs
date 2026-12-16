@@ -384,7 +384,10 @@ for (const [when, between] of [["on a scene line", false], ["between its lines",
     core.TaskManager.submit(new PlayerDeathTask(f.player));
     for (let i = 0; i < 12; i++) h.tick(f);
     assert.equal(f.player.getPrivateArea?.() ?? null, null, "out of the copy");
-    assert.deepEqual(at(f), [3222, 3218, 0], "the respawn point");
+    // The default respawn is the world's spawn: Edgeville (3089, 3502, 0) on Val's home hub, Lumbridge before it.
+    const spawn = JSON.parse(require("node:fs").readFileSync(require("node:path").resolve(__dirname, "../data/definitions/world.json"), "utf8")).spawn;
+    assert.deepEqual(at(f), [spawn.x, spawn.y, spawn.z], "the respawn point");
+    assert.notDeepEqual(at(f), [3314, 3376, 0], "not at the farm");
     assert.equal(f.player.isBlockMovement?.() ?? false, false, "movement is given back");
     assert.equal(h.stage(f), 20);
   });
@@ -726,7 +729,7 @@ test("Darts: a sting on a feather before Bea asks is refused; at baw 45 ten a go
   assert.equal(count(f, ITEM.BROWN), 40);
   assert.ok(texts(f).includes("You finish making 10 darts."), JSON.stringify(texts(f)));
   assert.ok(f.animations.some((a) => a.id === 15176));
-  assert.equal(xp(f, Skill.FLETCHING) - before, 5);
+  assert.equal(xp(f, Skill.FLETCHING) - before, 75);
   await useItems(f, ITEM.FEATHER, ITEM.STING);
   h.ticks(f, 2);
   assert.equal(count(f, ITEM.DART), 20, "any feather the Wiki lists");
@@ -739,7 +742,7 @@ test("Darts: a sting on a feather before Bea asks is refused; at baw 45 ten a go
   h.ticks(high, 2);
   assert.equal(count(high, ITEM.KILLER_DART), 6);
   assert.ok(texts(high).includes("You finish making 6 darts."), JSON.stringify(texts(high)));
-  assert.equal(xp(high, Skill.FLETCHING) - hx, 15);
+  assert.equal(xp(high, Skill.FLETCHING) - hx, 225);
 });
 
 test("A feather on a made dart: 'Nothing interesting happens.' (2106)", async (t) => {

@@ -127,7 +127,7 @@ test("an unlock: attempt, unlock 2 ticks on, loot and 150 XP on the third, the c
   assert.equal(at(f, "You steal some loot from the chest."), 3);
   assert.deepEqual(f.animations.filter(([, id]) => id >= 0), [[0, lockedChest], [2, openChest]]);
   assert.equal(f.inv.getAmount(I.COINS), 90);
-  assert.equal(thievingXp(f) - xp, 150);
+  assert.equal(thievingXp(f) - xp, 1500); // Thieving 99: post-99 skilling 10x
   assert.deepEqual(shownIds(), [openId], "the chest shows open on the loot tick");
   ticks(f, 2); // 4-5
   assert.deepEqual(shownIds(), [chestId], "and closed 2 ticks later");
@@ -204,7 +204,7 @@ test("loot that does not fit is not given, though the XP is (Wiki: nothing with 
   settle(f);
   Soul().setRandom(null);
   assert.equal(f.inv.getAmount(I.MITHRIL_PICKAXE), 0);
-  assert.equal(thievingXp(f) - xp, 150);
+  assert.equal(thievingXp(f) - xp, 1500); // Thieving 99: post-99 skilling 10x
 
   // Coins join the stack already held.
   const g = actor(t);

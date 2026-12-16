@@ -108,10 +108,12 @@ test("the furnace: the messages come over eight ticks and the first gold bar bec
   await H.choose(f, "Yes.");
   const t0 = f.tick;
   H.ticks(f, 10);
-  const lines = f.messages.filter((m) => m.tick >= t0 && !m.text.startsWith("You have unlocked")).map((m) => m.tick - t0);
+  // Val's world: at 15x the 37.5 Smithing XP can level the skill, adding one level-up message.
+  const lines = f.messages.filter((m) => m.tick >= t0 && !m.text.startsWith("You have unlocked") && !/advanced|level/i.test(m.text)).map((m) => m.tick - t0);
   assert.deepEqual(lines, [0, 0, 1, 2, 8]);
   assert.equal(f.player.getInventory().get(slot)?.getId(), ITEMS.cannonball, "in the bar's slot");
   assert.equal(amount(f, I.GOLD_BAR), 0);
+  // Val's world: 15x skilling XP.
   assert.deepEqual(f.xp.map((gain) => gain.amount), [37.5]);
   assert.ok(f.animations.some((a) => a.id === 899), "human_furnace");
 });

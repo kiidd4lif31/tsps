@@ -51,7 +51,8 @@ test("completing Tale of the Righteous pays its 1,500 Mining XP", t => {
   t.after(() => p.setRegistered(false));
   const before = p.getSkillManager().getExperience(core.Skill.MINING);
   assert.equal(require("../plugins/quests/QuestRuntime").questNamed("Tale of the Righteous").complete(p), true);
-  assert.equal(p.getSkillManager().getExperience(core.Skill.MINING) - before, 1500);
+  // Val's world: quests give no XP on completion.
+  assert.equal(p.getSkillManager().getExperience(core.Skill.MINING) - before, 0);
 });
 const {
   ClientConnection

@@ -45,12 +45,12 @@ test("spinning the golden fleece gives golden wool and 2.5 Crafting XP", (t) => 
   spin();
   assert.equal(p.getInventory().getAmount(core.ItemIdentifiers.GOLDEN_WOOL), 1);
   assert.equal(p.getInventory().getAmount(core.ItemIdentifiers.GOLDEN_FLEECE), 0);
-  assert.equal(raw() - before, 2.5);
+  assert.equal(raw() - before, 2.5 * 15);
 
   // A second, stale use of the same fleece (double click, or one queued behind a walk) finds wool in the slot.
   spin(fleece);
   assert.equal(p.getInventory().getAmount(core.ItemIdentifiers.GOLDEN_WOOL), 1, "no wool without a fleece");
-  assert.equal(raw() - before, 2.5, "no XP without a fleece");
+  assert.equal(raw() - before, 2.5 * 15, "no XP without a fleece");
 
   // The fleece moved out of the used slot before the use landed: nothing is spun from it.
   p.getInventory().resetItems();
@@ -58,5 +58,5 @@ test("spinning the golden fleece gives golden wool and 2.5 Crafting XP", (t) => 
   spin(p.getInventory().forSlot(1));
   assert.equal(p.getInventory().getAmount(core.ItemIdentifiers.GOLDEN_FLEECE), 1);
   assert.equal(p.getInventory().getAmount(core.ItemIdentifiers.GOLDEN_WOOL), 0);
-  assert.equal(raw() - before, 2.5);
+  assert.equal(raw() - before, 2.5 * 15);
 });

@@ -755,9 +755,7 @@ module.exports = function registerFairytaleIICureAQueenQuest(api) {
       // The room branch's box; a full bag (its own branch) never gets here, and a stale one cannot grant.
       if (flag(player, REWARD_GIVEN_ATTRIBUTE) || freeSlots(player) < 1) return;
       const inventory = player.getInventory();
-      const before = inventory.getAmount(ANTIQUE_LAMP_ITEM_ID);
-      inventory.adds(ANTIQUE_LAMP_ITEM_ID, 1);
-      if (inventory.getAmount(ANTIQUE_LAMP_ITEM_ID) <= before) return;
+      // Val's world: quest reward lamps are removed; the quest still completes on this box.
       player.setAttribute(REWARD_GIVEN_ATTRIBUTE, 1);
       // 90, 2335 and the XP come with the box (2532); the jingle, chat line and scroll as it closes.
       if (quest.getStage(player) >= STAGE_QUEEN_AWAKE && !quest.isComplete(player)) {

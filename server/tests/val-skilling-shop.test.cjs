@@ -1,0 +1,98 @@
+// Run after yarn build: node --test tests/val-skilling-shop.test.cjs
+// The Edgeville skilling supplies shop (docs/home-hub.md): shop 44, opened by Trade on the home's
+// Farmer Bea (3218) at (3104, 3503). Her farm copy keeps its own Trade.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { test, before } = require("node:test");
+const { Server } = require("../dist/Server");
+Server.installProductionPathResolver();
+const { CachePipeline } = require("../dist/game/cache/CachePipeline");
+const { PluginManager } = require("../dist/plugins/PluginManager");
+
+const DEFINITIONS = path.join(__dirname, "..", "data", "definitions");
+const read = (file) => JSON.parse(fs.readFileSync(path.join(DEFINITIONS, file), "utf8"));
+let core;
+before(async () => {
+  await CachePipeline.initialize(path.resolve(__dirname, ".."));
+  core = PluginManager.getCoreApi();
+});
+
+const STOCK = {
+  axes: [1349, 1353, 1355, 1357, 1359, 6739],
+  pickaxes: [1267, 1269, 1273, 1271, 1275, 11920],
+  fishing: [303, 305, 307, 309, 311, 301, 3157, 313, 314, 13431],
+  farming: [5341, 5343, 952, 5329, 5331, 5325, 5350, 1925, 6032, 6034, 5376, 5418],
+  basics: [590, 2347, 1755, 1733, 1734, 946, 8794, 1785],
+  allotmentSeeds: [5318, 5319, 5324, 5322, 5320, 5323, 5321, 22879, 22873],
+  herbSeeds: [5291, 5292, 5293, 5294, 5295, 5296, 5297, 5298, 5299, 5300, 5301, 5302, 5303, 5304],
+  treeSeeds: [5312, 5313, 5314, 5315, 5316, 21486, 21488, 22869, 22871],
+  fruitTreeSeeds: [5283, 5284, 5285, 5286, 5287, 5288, 5289, 5290, 22877],
+  hopsSeeds: [5305, 5308, 5306, 5309, 5310, 5311, 5307],
+  flowerSeeds: [5096, 5097, 5098, 5099, 5100, 22887, 5281],
+  bushSeeds: [5101, 5102, 5103, 5104, 5105, 5106, 5280],
+  grimyHerbs: [199, 201, 203, 205, 207, 3049, 209, 211, 213, 3051, 215, 2485, 217, 219],
+  cleanHerbs: [249, 251, 253, 255, 257, 2998, 259, 261, 263, 3000, 265, 2481, 267, 269],
+};
+
+test("shop 44 stocks the skilling supplies, priced at the GE guide price", () => {
+  const shop = read("custom-shops.json").find((entry) => entry.id === 44);
+  assert.ok(shop, "shop 44");
+  assert.equal(shop.currency, "COINS");
+  assert.equal(shop.npcInteractions, undefined, "bound by the home plugin, not by NPC id");
+  const ids = shop.originalStock.map((row) => row.id);
+  assert.equal(new Set(ids).size, ids.length, "no duplicates");
+  for (const [group, wanted] of Object.entries(STOCK)) {
+    for (const id of wanted) assert.ok(ids.includes(id), group + " is missing " + id);
+  }
+  assert.deepEqual(ids.slice().sort((a, b) => a - b), Object.values(STOCK).flat().sort((a, b) => a - b), "nothing extra");
+  const guide = read("item-guide-prices.json").data;
+  for (const row of shop.originalStock) {
+    assert.equal(row.price, Math.max(1, guide[String(row.id)]), "price of " + row.id);
+    assert.ok(row.amount > 0);
+  }
+  for (const banned of [1351, 1265, 21483, 22994, 7409]) assert.ok(!ids.includes(banned), "not sold: " + banned);
+});
+
+test("Farmer Bea stands on an open tile east of the Fishmonger, and no other shop uses her id", () => {
+  const spawn = read("npc-spawns-custom.json").find((entry) => entry.id === 3218);
+  assert.deepEqual([spawn.x, spawn.y, spawn.level], [3104, 3503, 0]);
+  for (const file of ["shops.json", "custom-shops.json"]) {
+    for (const shop of read(file)) {
+      for (const trader of shop.npcInteractions ?? []) assert.ok(!trader.npcIds.includes(3218), file + " shop " + shop.id);
+    }
+  }
+  const others = [...read("npc-spawns-custom.json").filter((entry) => entry.id !== 3218).map((entry) => [entry.x, entry.y]),
+    ...read("object-spawns.json").map((object) => [object.position.x, object.position.y])];
+  for (const [x, y] of others) assert.ok(Math.max(Math.abs(x - 3104), Math.abs(y - 3503)) >= 3, "away from " + x + "," + y);
+});
+
+test("Trade on the home's Farmer Bea opens shop 44; her farm copy keeps its Trade", () => {
+  const Common = require("../plugins/world/homehub/Common.HomeHub");
+  const Shop = require("../plugins/world/homehub/SkillingShop.HomeHub");
+  let before_;
+  const opened = [];
+  const api = {
+    core: { ...core, ShopManager: { open: (player, id) => { opened.push(id); return true; } } },
+    getPluginConfig: (_key, fallback) => fallback,
+    onBeforeNpcInteraction: (handler) => { before_ = handler; },
+  };
+  Common.init(api);
+  Shop(api);
+  const spawn = core.WorldDefinition.WORLD_SPAWN;
+  const event = (x, y, clickType = 3, npcId = 3218) => ({
+    player: {}, npcId, clickType, handled: false, npc: { getLocation: () => new core.Location(x, y, 0) },
+  });
+  const home = event(3104, 3503);
+  before_(home);
+  assert.equal(home.handled, true);
+  assert.deepEqual(opened, [44]);
+  const farm = event(3313, 3376);
+  before_(farm);
+  assert.equal(farm.handled, false, "the farm's Bea keeps Bea's Hunting Gear");
+  const talk = event(3104, 3503, 1);
+  before_(talk);
+  assert.equal(talk.handled, false, "Talk-to is untouched");
+  assert.deepEqual(opened, [44]);
+  assert.ok(spawn);
+});

@@ -29,5 +29,6 @@ test("completing Throne of Miscellania pays 1,000 Woodcutting, Mining, Fishing a
   const skills = [core.Skill.WOODCUTTING, core.Skill.MINING, core.Skill.FISHING, core.Skill.FARMING];
   const before = skills.map((skill) => p.getSkillManager().getExperience(skill));
   assert.equal(require("../plugins/quests/QuestRuntime").questNamed("Throne of Miscellania").complete(p), true);
-  assert.deepEqual(skills.map((skill, i) => p.getSkillManager().getExperience(skill) - before[i]), [1000, 1000, 1000, 1000]);
+  // Val's world: quests give no XP on completion.
+  assert.deepEqual(skills.map((skill, i) => p.getSkillManager().getExperience(skill) - before[i]), [0, 0, 0, 0]);
 });

@@ -4,7 +4,15 @@
 // plugins/interface/data/bank-space.json: one capacity across every tab, a full bank that still
 // stacks what it holds, and the BankSpace plugin's capacity, tooltip and Banker purchase.
 const assert = require("node:assert/strict");
-const { afterEach, test } = require("node:test");
+const { afterEach, before, test } = require("node:test");
+const path = require("node:path");
+const { CachePipeline } = require("../dist/game/cache/CachePipeline");
+
+// The bank refreshes the inventory's right-click options on a deposit (Bank.sideConsumeOption),
+// which reads the item definitions, so the cache is loaded as it is in the real game.
+before(async () => {
+  await CachePipeline.initialize(path.resolve(__dirname, ".."));
+});
 
 const { Server } = require("../dist/Server");
 Server.installProductionPathResolver();

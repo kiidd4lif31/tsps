@@ -40,7 +40,13 @@ function formatRate(rate) {
 /** The one-line summary the choice and the login show. */
 function summary() {
   const bonus = Math.round((dropMultiplier() - 1) * 100);
-  return `${formatRate(experienceRate())} XP${bonus > 0 ? `, +${bonus}% rare drop chance` : ""}`;
+  const scale = experienceRate();
+  const split = (kind) => {
+    const fallback = 3;
+    const value = Number(kind === "combat" ? api?.getPluginConfig("XpRates:realismCombat", 3) : api?.getPluginConfig("XpRates:realismSkilling", 3));
+    return (Number.isFinite(value) && value > 0 ? value : fallback) * scale;
+  };
+  return `${formatRate(split("combat"))} combat / ${formatRate(split("skilling"))} skilling XP${bonus > 0 ? `, +${bonus}% rare drop chance` : ""}`;
 }
 
 /** Makes an account Realism (true) or Normal (false); an Ironman leaves their mode first. */

@@ -77,6 +77,8 @@ function grant(player, request, skill, name = skill.getName()) {
 function give(event) {
   const id = LAMP_IDS[event?.lamp];
   if (!event?.player || id === undefined) return;
+  // Val's world: quest reward lamps are removed, so the quests' lamps are never handed out.
+  return;
   event.player.getInventory().forceAdd(event.player, new core.Item(id, Math.max(1, event.count | 0)));
   event.given = true;
 }

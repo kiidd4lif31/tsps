@@ -1030,6 +1030,8 @@ module.exports = function registerDesertTreasureIIFinale(api, dt2) {
    * a storage) never makes one owed.
    */
   function lampsOwed(p) {
+    // Val's world: quest reward lamps are removed, so the Mysterious Bandit owes none.
+    return 0;
     if (dt2.quest().isComplete?.(p) !== true) return 0;
     if (p.getAttribute(LAMPS_COUNTED) !== true) {
       // A completion from before the count: seed it once from the lamps neither used nor held.

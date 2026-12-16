@@ -85,24 +85,24 @@ test('workman outcome follows the captured delay, while an ordinary pickpocket r
   assert.ok(work.messages.includes("You attempt to pick the workman's pocket..."));
   assert.equal(workman.getInventory().getItems().filter(i => i?.getId() > 0).length, 0);
   tick();
-  assert.equal(man.getSkillManager().getExperience(core.Skill.THIEVING) - manXp, 8);
+  assert.equal(man.getSkillManager().getExperience(core.Skill.THIEVING) - manXp, 80); // Thieving 99: post-99 skilling 10x
   assert.equal(rawTenths(workman), workXp, 'no workman XP on first tick');
   assert.equal(workman.getInventory().getItems().filter(i => i?.getId() > 0).length, 0);
   tick();
   assert.equal(rawTenths(workman), workXp, 'no workman XP on second tick');
   assert.equal(workman.getInventory().getItems().filter(i => i?.getId() > 0).length, 0);
   tick();
-  assert.equal(rawTenths(workman) - workXp, 104);
+  assert.equal(rawTenths(workman) - workXp, 1040);
   assert.equal(workman.getInventory().getItems().filter(i => i?.getId() > 0).length, 1);
   assert.ok(work.messages.includes("You pick the workman's pocket..."));
-  assert.equal(workman.getSkillManager().getExperience(core.Skill.THIEVING) - workDisplayXp, 10);
+  assert.equal(workman.getSkillManager().getExperience(core.Skill.THIEVING) - workDisplayXp, 104);
   tick();
-  assert.equal(rawTenths(workman) - workXp, 104, 'reward only once');
+  assert.equal(rawTenths(workman) - workXp, 1040, 'reward only once');
   assert.equal(underlevel.getSkillManager().getExperience(core.Skill.THIEVING), core.SkillManager.getExperienceForLevel(1));
   // Four ticks have passed; this checks a subsequent ordinary action, not a minimum cadence.
   admitted(t, workman, core.NpcIdentifiers.MAN_5, 'Man', 'Pickpocket');
   tick();
-  assert.equal(man.getSkillManager().getExperience(core.Skill.THIEVING) - manXp, 8);
-  assert.equal(rawTenths(workman) - workXp, 184);
+  assert.equal(man.getSkillManager().getExperience(core.Skill.THIEVING) - manXp, 80); // Thieving 99: post-99 skilling 10x
+  assert.equal(rawTenths(workman) - workXp, 1840);
   assert.ok(workman.getInventory().getAmount(core.ItemIdentifiers.COIN_POUCH) > 0);
 });

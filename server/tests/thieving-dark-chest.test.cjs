@@ -140,7 +140,7 @@ test("an open: key line at 0, loot, key used and 1,500 XP at 1, sound 51 at 2, t
   assert.deepEqual(f.animations.filter(([, id]) => id >= 0), [[0, open]]);
   assert.equal(f.inv.getAmount(I.BLOOD_RUNE), 100);
   assert.equal(f.inv.getAmount(I.DARK_KEY), 1, "one key used");
-  assert.equal(thievingXp(f) - xp, 1500);
+  assert.equal(thievingXp(f) - xp, 15000); // Thieving 99: post-99 skilling 10x
   assert.deepEqual(shownIds(), [openId], "the chest shows open on the loot tick");
   tickHits(f); // 2
   assert.deepEqual(shownIds(), [openId]);

@@ -203,9 +203,7 @@ function payBones(player) {
     }
   }
   inventory.add(new core.Item(lookup().coins, coins));
-  if (teachesConstruction(player)) {
-    player.getSkillManager().addExperiences(core.Skill.CONSTRUCTION, bones.reduce((sum, bone) => sum + bone.count * bone.xp, 0));
-  }
+  // Val's world: Barlak still buys the bones for coins, but pays no Construction XP.
 }
 
 function payShells(player, kind) {
@@ -223,7 +221,7 @@ function payShells(player, kind) {
   if (held.plain) inventory.delete(shell.plain, held.plain);
   if (held.perfect) inventory.delete(shell.perfect, held.perfect);
   inventory.add(new core.Item(lookup().coins, count * SHELL_PRICE));
-  if (held.perfect) player.getSkillManager().addExperiences(core.Skill.CRAFTING, held.perfect * PERFECT_SHELL_XP);
+  // Val's world: Barlak still buys the shells for coins, but perfect ones pay no Crafting XP.
 }
 
 /**

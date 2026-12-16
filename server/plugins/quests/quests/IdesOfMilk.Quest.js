@@ -642,7 +642,7 @@ module.exports = function registerIdesOfMilkQuest(api) {
       return;
     }
     if (stepId === "YGE9x4" || stepId === "hoJ1qn") {
-      grantItem(player, MAGIC_LAMP_ITEM_ID);
+      // Val's world: quest reward lamps are removed.
       event.box = { items: [MAGIC_LAMP_ITEM_ID] };
       return;
     }

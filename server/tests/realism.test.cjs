@@ -142,7 +142,7 @@ test("the setup's None button asks Normal or Realism while any mode may be chose
   assert.equal(prompts.length, 1);
   const [normalLabel, , realismLabel, pickRealism] = prompts[0].options;
   assert.match(normalLabel, /^Normal/);
-  assert.match(realismLabel, /^Realism \(1x XP, \+15% rare drop chance\)/);
+  assert.match(realismLabel, /^Realism \(3x combat \/ 3x skilling XP, \+15% rare drop chance\)/);
   pickRealism();
   assert.equal(player.getAttribute("realism:enabled"), true);
 

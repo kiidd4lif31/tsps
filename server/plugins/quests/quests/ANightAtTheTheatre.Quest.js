@@ -113,6 +113,8 @@ module.exports = function registerANightAtTheTheatre(api) {
     return request.complete;
   }
   function claimLamps(player) {
+    // Val's world: quest reward lamps are removed.
+    return;
     // The lamps banked in any tab count: getBank() with no tab is the first one only, so lamps in another tab were
     // handed out again. The search tab holds copies, so it is left out.
     const banks = player.getBanks?.();

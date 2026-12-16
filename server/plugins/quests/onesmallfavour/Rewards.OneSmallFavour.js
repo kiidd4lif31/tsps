@@ -131,8 +131,10 @@ module.exports = function attachRewards(api, osf) {
     osf.quest.complete(player);
     // complete() writes the end state, and with it the "both lamps used" bits an end state implies; the finish is 280
     // (t8486) with no lamp used yet, and the lamps move it on (t8529).
-    state.setStage(player, STAGE.REWARDED);
-    state.setField(player, BIT.LAMPS_USED, 2, lampsUsed);
+    // Val's world: quest reward lamps are removed, so the quest finishes here instead of waiting for
+    // both lamps to be rubbed (that used to move 280 on to 285, the cache end state other quests check).
+    state.setStage(player, STAGE.COMPLETE);
+    void lampsUsed;
   }
 
   /** Lamps still owed: two, less those used and those held. */
@@ -153,6 +155,8 @@ module.exports = function attachRewards(api, osf) {
    * quests can be started." How live words it is unrecorded (Ours): the finish's lamp box, given on Talk-to.
    */
   function returnLamps(player) {
+    // Val's world: quest reward lamps are removed.
+    return false;
     const owed = lampsOwed(player);
     if (owed <= 0) return false;
     if (player.getInventory().getFreeSlots() < owed) {
@@ -171,7 +175,7 @@ module.exports = function attachRewards(api, osf) {
       giveReward(player, ITEM.STEEL_KEY_RING, 1);
       if (has(player, ITEM.STEEL_KEY_RING)) api.emitCustomEvent("steel-key-ring:received", { player });
     }
-    giveReward(player, ITEM.ANTIQUE_LAMP, 1); // the runtime's rewardItemId gives the other one
+    // Val's world: quest reward lamps are removed.
   }
 
   function rubLamp(event) {

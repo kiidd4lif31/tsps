@@ -437,10 +437,13 @@ test('Kojo with all four cogs placed: the recorded lines, varp 10 5 -> 8 as the 
   assert.equal(f.varp(VARP_COGQUEST), 8);
   assert.ok(quest.isComplete(f.p));
   assert.equal(f.amount(I().COINS) - coins, 500);
-  assert.equal(f.p.getSkillManager().getExperience(core.Skill.FIREMAKING) - fm, 1000);
+  // Val's world: quests give no XP on completion.
+  assert.equal(f.p.getSkillManager().getExperience(core.Skill.FIREMAKING) - fm, 0);
   const strings = f.since(from).filter((e) => e[1] === 'sendString').map((e) => e[2]);
   assert.ok(strings.includes('You have completed Clock Tower!'));
-  for (const line of ['1 Quest Point', '1,000 Firemaking XP', '500 Coins']) assert.ok(strings.includes(line), line);
+  for (const line of ['1 Quest Point', '500 Coins']) assert.ok(strings.includes(line), line);
+  // Val's world: the scroll no longer lists quest XP.
+  assert.ok(!strings.includes('1,000 Firemaking XP'), 'no quest XP on the scroll');
   assert.ok(f.since(from).some((e) => e[1] === 'sendItemOnInterfaces' && e[3] === I().BLACK_COG), 'the black cog on the scroll');
   assert.ok(f.since(from).some((e) => e[1] === 'sendInterfacePosition' && e[3] === 78 && e[4] === 125));
 

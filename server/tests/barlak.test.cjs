@@ -123,7 +123,8 @@ test("nine long bones: 9000gp, and coins and 4,500 XP each paid as \"Thanks! Now
   assert.deepEqual(lines, ["Okay.", "Thanks! Now, let me explain...", "[box] Barlak gives you a short lecture and you learn more about Construction."]);
   assert.equal(player.getInventory().getAmount(ids.longBone), 0);
   assert.equal(coins(player), 9100);
-  assert.equal(xp(player, "CONSTRUCTION") - before, 40500);
+  // Val's world: Barlak buys bones for coins but pays no Construction XP.
+  assert.equal(xp(player, "CONSTRUCTION") - before, 0);
 });
 
 test("banked bones are counted and sold with the carried ones; a curved bone is 2,000 coins and 6,750 XP", (t) => {
@@ -140,7 +141,8 @@ test("banked bones are counted and sold with the carried ones; a curved bone is 
   assert.equal(player.getBank(0).getAmount(ids.longBone), 0);
   assert.equal(player.getBank(1).getAmount(ids.curvedBone), 0);
   assert.equal(coins(player), 7000);
-  assert.equal(xp(player, "CONSTRUCTION") - before, 3 * 4500 + 2 * 6750);
+  // Val's world: Barlak buys bones for coins but pays no Construction XP.
+  assert.equal(xp(player, "CONSTRUCTION") - before, 0);
 });
 
 test("only banked bones still start his bones offer", (t) => {
@@ -228,7 +230,8 @@ test("a perfect shell: 600 coins and 500 Crafting XP, with the Crafting lecture 
   assert.ok(after.includes("[box] Barlak gives you a short lecture and you learn more about Crafting."), after.join(" | "));
   assert.equal(player.getInventory().getAmount(ids.perfectShell), 0);
   assert.equal(coins(player), 600);
-  assert.equal(xp(player, "CRAFTING") - before, 500);
+  // Val's world: Barlak buys shells for coins but pays no Crafting XP.
+  assert.equal(xp(player, "CRAFTING") - before, 0);
 });
 
 test("snail shells: a plain and two perfect ones, 1800 coins and 1,000 Crafting XP", (t) => {
@@ -245,7 +248,8 @@ test("snail shells: a plain and two perfect ones, 1800 coins and 1,000 Crafting 
   spoken(player);
   assert.equal(player.getInventory().getAmount(ids.snail) + player.getInventory().getAmount(ids.perfectSnail), 0);
   assert.equal(coins(player), 1800);
-  assert.equal(xp(player, "CRAFTING") - before, 1000);
+  // Val's world: Barlak buys shells for coins but pays no Crafting XP.
+  assert.equal(xp(player, "CRAFTING") - before, 0);
 });
 
 test("the shells gone before his thanks: nothing is paid", (t) => {

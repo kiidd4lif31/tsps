@@ -256,7 +256,8 @@ module.exports = function registerXMarksTheSpotQuest(api) {
     const used = mirrorLampState(player);
     const inventory = player.getInventory();
     // No lamp to reclaim after a completion without experience (a league quest pack).
-    if (!used && !quest.experienceWithheld(player) && !ownsItem(player, ANTIQUE_LAMP) && inventory.getFreeSlots() >= 1) {
+    // Val's world: quest reward lamps are removed, so there is no lamp to reclaim.
+    if (false && !used && !quest.experienceWithheld(player) && !ownsItem(player, ANTIQUE_LAMP) && inventory.getFreeSlots() >= 1) {
       const before = inventory.getAmount(ANTIQUE_LAMP);
       inventory.adds(ANTIQUE_LAMP, 1);
       if (inventory.getAmount(ANTIQUE_LAMP) <= before) return;
@@ -813,7 +814,7 @@ module.exports = function registerXMarksTheSpotQuest(api) {
     // Plain until Veos next sails them.
     player.setAttribute(AMULET_ATTRIBUTE, 0);
     // Live's order: the lamp takes the casket's slot, then the box, then the coins.
-    if (!ownsItem(player, ANTIQUE_LAMP)) giveReward(player, ANTIQUE_LAMP, 1);
+    // Val's world: quest reward lamps are removed.
     settleClueBox(player);
     player.getPacketSender().sendVarbit(COIN_REWARD_VARBIT, 1);
     giveReward(player, COINS, 200);

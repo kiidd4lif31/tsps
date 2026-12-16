@@ -596,6 +596,8 @@ module.exports = function registerPathOfGlouphrieQuest(api) {
   }
 
   function grantLamps(player) {
+    // Val's world: quest reward lamps are removed.
+    return;
     const inventory = player.getInventory();
     for (let index = 0; index < LAMP_ITEM_IDS.length; index++) {
       const previouslyGranted = index < lampCount(player);

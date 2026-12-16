@@ -133,7 +133,7 @@ test("an Aldarin unlock: attempt, unlock 2 ticks on, loot and 200 XP on the thir
   assert.equal(at(f, "You steal some loot from the chest."), 3);
   assert.deepEqual(f.animations.filter(([, id]) => id >= 0), [[0, lockedChest], [2, openChest]]);
   assert.ok(f.inv.getAmount(I.COINS) >= 100 && f.inv.getAmount(I.COINS) <= 200);
-  assert.equal(thievingXp(f) - xp, 200);
+  assert.equal(thievingXp(f) - xp, 2000); // Thieving 99: post-99 skilling 10x
   assert.deepEqual(shownIds(ALDARIN), [ALDARIN.openId], "the chest shows open on the loot tick");
   ticks(f, 2); // 4-5
   assert.deepEqual(shownIds(ALDARIN), [ALDARIN.closedId], "and closed 2 ticks later");
@@ -226,7 +226,7 @@ test("the Dognose chest: the Medallion fragment first (1 in 4) unless the player
   settle(f);
   Chests().setRandom(null);
   assert.equal(f.inv.getAmount(I.MEDALLION_FRAGMENT), 1);
-  assert.equal(thievingXp(f) - xp, 90);
+  assert.equal(thievingXp(f) - xp, 900);
 
   const g = actor(t, DOGNOSE);
   g.inv.add(new core.Item(I.MEDALLION_FRAGMENT, 1), false);
@@ -246,7 +246,7 @@ test("the tarnished and reinforced chests pay 122.5 and 182.5 XP and roll their 
   settle(f);
   Chests().setRandom(null);
   assert.equal(f.inv.getAmount(I.MITHRIL_DAGGER), 1);
-  assert.ok(Math.abs(thievingXp(f) - xp - 122.5) <= 0.5, "122.5 XP (experience is whole points here)");
+  assert.ok(Math.abs(thievingXp(f) - xp - 122.5 * 15) <= 0.5 * 15, "122.5 XP (experience is whole points here)");
 
   const g = actor(t, YNYSDAIL, { thieving: 76 });
   rolls(t, [0, 0.99, 0, 0]);
@@ -255,7 +255,7 @@ test("the tarnished and reinforced chests pay 122.5 and 182.5 XP and roll their 
   settle(g);
   Chests().setRandom(null);
   assert.equal(g.inv.getAmount(I.ADAMANT_DAGGER), 1);
-  assert.ok(Math.abs(thievingXp(g) - gxp - 182.5) <= 0.5, "182.5 XP (experience is whole points here)");
+  assert.ok(Math.abs(thievingXp(g) - gxp - 182.5 * 15) <= 0.5 * 15, "182.5 XP (experience is whole points here)");
 });
 
 test("a Lizardman Temple chest: 280 XP and a roll of its table, opening and closing like the others", async (t) => {
@@ -266,7 +266,7 @@ test("a Lizardman Temple chest: 280 XP and a roll of its table, opening and clos
   ticks(f, 4);
   Chests().setRandom(null);
   assert.equal(f.inv.getAmount(I.OPAL_BOLT_TIPS), 4);
-  assert.equal(thievingXp(f) - xp, 280);
+  assert.equal(thievingXp(f) - xp, 2800);
   assert.deepEqual(shownIds(LIZARDMAN), [LIZARDMAN.openId]);
   ticks(f, 2);
   assert.deepEqual(shownIds(LIZARDMAN), [LIZARDMAN.closedId]);
@@ -281,5 +281,5 @@ test("loot that does not fit is not given, though the XP is", async (t) => {
   settle(f);
   Chests().setRandom(null);
   assert.equal(f.inv.getAmount(I.COINS), 0);
-  assert.equal(thievingXp(f) - xp, 200);
+  assert.equal(thievingXp(f) - xp, 2000); // Thieving 99: post-99 skilling 10x
 });

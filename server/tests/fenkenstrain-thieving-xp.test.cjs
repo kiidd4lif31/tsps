@@ -27,5 +27,6 @@ test("completing Creature of Fenkenstrain pays 1,000 Thieving XP", (t) => {
   t.after(() => p.setRegistered(false));
   const before = p.getSkillManager().getExperience(core.Skill.THIEVING);
   assert.equal(require("../plugins/quests/QuestRuntime").questNamed("Creature of Fenkenstrain").complete(p), true);
-  assert.equal(p.getSkillManager().getExperience(core.Skill.THIEVING) - before, 1000);
+  // Val's world: quests give no XP on completion.
+  assert.equal(p.getSkillManager().getExperience(core.Skill.THIEVING) - before, 0);
 });
