@@ -30,9 +30,9 @@ assert.equal(fullscreenChange(0, true), "exit");
 assert.equal(fullscreenChange(0, false), "stay");
 assert.equal(fullscreenChange(2, false), "stay", "only 1 enters fullscreen");
 
-assert.equal(afkLogoutMinutes(0), 5);
+assert.equal(afkLogoutMinutes(0), 10);
 assert.equal(afkLogoutMinutes(15), 15);
-assert.equal(afkLogoutMinutes(7), 5, "a value off the row stays at 5 minutes");
+assert.equal(afkLogoutMinutes(7), 10, "a value off the row stays at the 10 minute default");
 
 {
     const input = new InputManager();
@@ -42,7 +42,7 @@ assert.equal(afkLogoutMinutes(7), 5, "a value off the row stays at 5 minutes");
     assert.equal((input as any).touchAdapter.recognizer.getConfig().holdMs, 320);
 
     const remaining = input.getIdleLogoutRemainingMs();
-    assert.ok(remaining > 299_000 && remaining <= 300_000, "a new client counts 5 minutes");
+    assert.ok(remaining > 599_000 && remaining <= 600_000, "a new client counts 10 minutes");
     input.setIdleLogoutMinutes(30);
     const halfHour = input.getIdleLogoutRemainingMs();
     assert.ok(halfHour > 29 * 60_000, "the row can stretch the window to 30 minutes");

@@ -373,8 +373,8 @@ export class InputManager {
      */
     private lastInputTimeMs: number =
         typeof performance !== "undefined" ? performance.now() : Date.now();
-    /** Device option 23. 5 minutes until the AFK logout row says otherwise. */
-    private idleLogoutMs = 300_000;
+    /** Device option 23. 10 minutes until the AFK logout row says otherwise. */
+    private idleLogoutMs = 600_000;
     /** When the logout was requested, so a later frame does not ask again until new input. */
     private idleLogoutAtMs = -1;
     /** After a refusal, wait out the combat hold before asking again. */
