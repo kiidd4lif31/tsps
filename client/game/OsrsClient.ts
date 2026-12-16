@@ -4829,6 +4829,9 @@ export class OsrsClient {
 
     /** Switch the side panel for a keybinding's key (F-keys and Esc). True when the key goes no further. */
     private handleSidePanelHotkey(event: KeyboardEvent): boolean {
+        // Tab Hotkeys, while it is on, decides every side-panel hotkey, the F-keys and Esc included.
+        const tabHotkeys = this.inputManager.tabHotkeys;
+        if (tabHotkeys) return tabHotkeys.handleHotkey(event);
         const shortcut = this.resolveKeyShortcut(event);
         if (!this.isLoggedIn() || event.repeat || shortcut === undefined) {
             return false;
@@ -4839,8 +4842,7 @@ export class OsrsClient {
 
         // A hotkey, Esc included, closes its own open side panel unless "Side panel can be
         // closed by the hotkeys" is off (script 907 binds the cache's own key handler the same way).
-        const keepsPanelOpen = this.varManager?.getVarbit(VARBIT_HOTKEY_CANNOT_CLOSE_SIDEPANEL) === 1;
-        this.switchToTab(shortcut, false, !keepsPanelOpen);
+        this.switchTabFromHotkey(shortcut, event.key === "Escape");
         event.preventDefault();
         if (event.key === "Escape") return false;
         event.stopImmediatePropagation();
@@ -4897,6 +4899,16 @@ export class OsrsClient {
         const varManager = this.varManager;
         if (!varManager) return undefined;
         return keybindingTabFor(pressed, (varbit) => varManager.getVarbit(varbit));
+    }
+
+    /**
+     * A side-panel hotkey's tab switch: closes its own open panel unless "Side panel can be closed
+     * by the hotkeys" is off. Tab Hotkeys calls it for the keys bound to tabs.
+     */
+    switchTabFromHotkey(tab: number, escape = false): void {
+        if (escape && this.escapeLeavesSidePanel()) return;
+        const keepsPanelOpen = this.varManager?.getVarbit(VARBIT_HOTKEY_CANNOT_CLOSE_SIDEPANEL) === 1;
+        this.switchToTab(tab, false, !keepsPanelOpen);
     }
 
     /** Switch the stock side panel through its cache script so all tab widgets update together. */

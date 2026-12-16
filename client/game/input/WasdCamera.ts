@@ -123,6 +123,10 @@ export class WasdCamera implements KeyRemapper {
         return arrow ? asArrowKey(event, arrow) : null;
     }
 
+    isTyping(): boolean {
+        return this.chat.isTyping() && this.active();
+    }
+
     isChatInputBlocked(): boolean {
         return !this.chat.isTyping() && this.active();
     }

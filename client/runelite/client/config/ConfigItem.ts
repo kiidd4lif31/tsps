@@ -40,6 +40,8 @@ export interface ConfigItemDef<T = unknown> {
     enumLabels?: Record<string, string>;
     /** A Keybind (RuneLite's Keybind), stored as "keyCode:modifiers". */
     keybind?: boolean;
+    /** A keybind that Escape can be bound to: while it waits for a key, Escape binds Escape (clicking away cancels). */
+    bindEscape?: boolean;
     /** A FontType (RuneLite's FontType items), edited in its own Font panel. */
     fontType?: boolean;
     default: T;

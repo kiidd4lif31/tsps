@@ -144,6 +144,7 @@ function ConfigField({
             <KeybindButton
                 value={value instanceof Keybind ? value : Keybind.NOT_SET}
                 onChange={(next) => update(keybindLike(item.default, next))}
+                bindEscape={item.bindEscape === true}
             />,
             { label: false },
         );
@@ -343,7 +344,11 @@ function FontPanel({
  * RuneLite's HotkeyButton: click, then press the key (with any modifiers) to bind it. Escape
  * cancels; Backspace or Delete clears it to "Not set".
  */
-function KeybindButton({ value, onChange }: { value: Keybind; onChange: (next: Keybind) => void }): JSX.Element {
+function KeybindButton({ value, onChange, bindEscape = false }: {
+    value: Keybind;
+    onChange: (next: Keybind) => void;
+    bindEscape?: boolean;
+}): JSX.Element {
     const [listening, setListening] = useState(false);
     /** Space was just bound: its release must not click the button again (Firefox). */
     const boundSpace = useRef(false);
@@ -362,7 +367,7 @@ function KeybindButton({ value, onChange }: { value: Keybind; onChange: (next: K
                 if (!listening) return;
                 event.preventDefault();
                 event.stopPropagation();
-                if (event.key === "Escape") {
+                if (event.key === "Escape" && !bindEscape) {
                     setListening(false);
                     return;
                 }
