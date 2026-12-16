@@ -29,9 +29,9 @@ test("the plugin persists its state and claims on login", () => {
   assert.equal(logins.length, 1);
 });
 
-test("rewards by streak day, capped at 250k from day 7, and a missed day resets", () => {
+test("rewards by streak day, capped at 500k from day 7, and a missed day resets", () => {
   const p = player();
-  const want = [25000, 50000, 75000, 100000, 150000, 200000, 250000, 250000];
+  const want = [50000, 100000, 150000, 200000, 300000, 400000, 500000, 500000];
   let total = 0;
   for (let d = 0; d < want.length; d++) {
     clock = Date.UTC(2026, 11, 16 + d, 3);
@@ -48,7 +48,7 @@ test("rewards by streak day, capped at 250k from day 7, and a missed day resets"
   // Skip a whole day (the 25th), log in on the 26th: streak back to day 1.
   clock = Date.UTC(2026, 11, 26, 1);
   logins[0]({ player: p });
-  assert.equal(p.inv.coins, total + 25000);
+  assert.equal(p.inv.coins, total + 50000);
   assert.ok(p.messages.at(-1).includes("day 1 streak"));
 });
 
@@ -56,7 +56,7 @@ test("full inventory sends the coins to the bank", () => {
   const p = player();
   p.inv.full = true;
   clock = Date.UTC(2027, 0, 5, 12);
-  assert.deepEqual(Daily._test.claim(p), { streak: 1, amount: 25000, where: "bank" });
-  assert.equal(p.bank.coins, 25000);
+  assert.deepEqual(Daily._test.claim(p), { streak: 1, amount: 50000, where: "bank" });
+  assert.equal(p.bank.coins, 50000);
   assert.ok(p.messages[0].includes("bank"));
 });

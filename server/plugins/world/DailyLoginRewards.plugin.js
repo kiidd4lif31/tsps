@@ -9,7 +9,7 @@
 const COINS = 995;
 const ATTRIBUTE = "daily-login-rewards:state";
 const ENABLED_CONFIG = "DailyLoginRewards:enabled";
-const REWARDS = [25000, 50000, 75000, 100000, 150000, 200000, 250000];
+const REWARDS = [50000, 100000, 150000, 200000, 300000, 400000, 500000];
 
 let api = null;
 let now = () => Date.now();
@@ -86,11 +86,11 @@ function login({ player } = {}) {
 
 module.exports = {
   name: "DailyLoginRewards",
-  description: "Pays coins on the first login of each UTC day, growing with the daily login streak (25k on day 1 up to 250k from day 7).",
+  description: "Pays coins on the first login of each UTC day, growing with the daily login streak (50k on day 1 up to 500k from day 7).",
   config: {
     [ENABLED_CONFIG]: {
       type: "boolean", label: "Daily login rewards", default: true,
-      help: "First login each UTC day pays coins by streak day: 25k, 50k, 75k, 100k, 150k, 200k, then 250k from day 7.",
+      help: "First login each UTC day pays coins by streak day: 50k, 100k, 150k, 200k, 300k, 400k, then 500k from day 7.",
     },
   },
   register(pluginApi) {
