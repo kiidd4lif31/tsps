@@ -17,6 +17,9 @@ const { CachePipeline } = require("../dist/game/cache/CachePipeline");
 const { PluginManager } = require("../dist/plugins/PluginManager");
 const { Player } = require("../dist/game/entity/impl/player/Player");
 const { Item } = require("../dist/game/model/Item");
+const { Inventory } = require("../dist/game/model/container/impl/Inventory");
+const { EquipPacketListener } = require("../dist/net/packet/impl/EquipPacketListener");
+const { Skill } = require("../dist/game/model/Skill");
 const { ItemDefinition } = require("../dist/game/definition/ItemDefinition");
 const { NpcDefinition } = require("../dist/game/definition/NpcDefinition");
 const { ShopDefinition } = require("../dist/game/definition/ShopDefinition");
@@ -44,6 +47,9 @@ const STOCK = {
   "Elite void robe": [13073, 1500000, true], "Void knight gloves": [8842, 750000, true],
   "Void mage helm": [11663, 750000, true], "Void ranger helm": [11664, 750000, true],
   "Void melee helm": [11665, 750000, true],
+  // Val: imbued god capes, 5m each.
+  "Imbued Saradomin cape": [21791, 5000000, true], "Imbued Guthix cape": [21793, 5000000, true],
+  "Imbued Zamorak cape": [21795, 5000000, true],
   "Bronze gloves": [7454, 1000], "Iron gloves": [7455, 1000], "Steel gloves": [7456, 1000],
   "Black gloves": [7457, 1000], "Mithril gloves": [7458, 2000], "Adamant gloves": [7459, 3000],
   "Rune gloves": [7460, 5000], "Dragon gloves": [7461, 100000], "Barrows gloves": [7462, 150000],
@@ -284,4 +290,37 @@ test("Vannaka's Edgeville Melee Shop (40) sells the Berserker helm (3751)", () =
   assert.equal(rows.length, 1, "Berserker helm once");
   assert.equal(ItemDefinition.forId(3751).getName(), "Berserker helm");
   assert.ok(rows[0].price > 0);
+});
+
+test("the imbued Saradomin, Guthix and Zamorak capes are in shop 45 at 5,000,000, never bought back, and wearable with no quests done", () => {
+  const added = [[21791, "Imbued Saradomin cape"], [21793, "Imbued Guthix cape"], [21795, "Imbued Zamorak cape"]];
+  const shop = read("custom-shops.json").find((entry) => entry.id === SHOP);
+  PluginManager.getCoreApi().WeaponInterfaceManager.assign = () => {};
+  for (const [id, name] of added) {
+    assert.equal(shop.originalStock.filter((row) => row.id === id).length, 1, `${name} once`);
+    const row = shop.originalStock.find((r) => r.id === id);
+    assert.equal(row.price, 5000000, `price of ${name}`);
+    assert.equal(row.amount, UNLIMITED, `unlimited ${name}`);
+    assert.equal(ItemDefinition.forId(id).getName(), name, `item ${id}`);
+    const p = player(5001000);
+    ShopManager.open(p, SHOP, true);
+    buy(p, SHOP, id);
+    assert.equal(p.getInventory().getAmount(id), 1, `bought ${name}: ` + p.messages.join(" | "));
+    assert.equal(p.getInventory().getAmount(COINS), 1000, `paid 5m for ${name}`);
+    sell(p, id);
+    assert.equal(p.getInventory().getAmount(id), 1, `${name} stays`);
+    assert.equal(p.getInventory().getAmount(COINS), 1000, `${name} pays nothing`);
+    assert.match(p.messages.at(-1) ?? "", /cannot be sold/, p.messages.join(" | "));
+    const poor = player(4999999);
+    ShopManager.open(poor, SHOP, true);
+    buy(poor, SHOP, id);
+    assert.equal(poor.getInventory().getAmount(id), 0, `${name} refused below 5m`);
+    // Wear it with no quests done (only the 50 Magic level requirement applies).
+    const w = player();
+    for (const skill of Skill.values()) { w.getSkillManager().setMaxLevel(skill, 99); w.getSkillManager().setCurrentLevel(skill, 99, true); }
+    w.getInventory().setItem(0, new Item(id, 1));
+    EquipPacketListener.equip(w, id, 0, Inventory.INTERFACE_ID);
+    const slot = ItemDefinition.forId(id).getEquipmentType().getSlot();
+    assert.equal(w.getEquipment().getItems()[slot]?.getId(), id, `wore ${name}: ` + w.messages.join(" | "));
+  }
 });
