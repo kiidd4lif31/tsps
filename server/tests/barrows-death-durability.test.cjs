@@ -43,13 +43,13 @@ test("a PvM death breaks no Barrows piece, kept or sent to the grave", (t) => {
   assert.ok(keptItems.length > 0);
 });
 
-test("a PvP death breaks only the unprotected Barrows piece", (t) => {
+test("a PvP death breaks no Barrows piece, kept or lost (Val's server: Barrows never degrades)", (t) => {
   const killer = wp(t), victim = wp(t);
   const { kept, lost } = dressed(victim);
   const keptItems = PlayerDeathTask.dropItems(victim, killer, victim.getLocation());
   const wasKept = (item) => keptItems.includes(item);
   assert.notEqual(wasKept(kept), wasKept(lost), "one piece protected, the other lost");
-  for (const item of [kept, lost]) assert.equal(broken(item), !wasKept(item), `${wasKept(item) ? "kept" : "lost"} piece`);
+  for (const item of [kept, lost]) assert.equal(broken(item), false, `${wasKept(item) ? "kept" : "lost"} piece`);
 });
 
 test("a player kill outside the Wilderness breaks no Barrows piece, as Death.BrokenItems breaks nothing there", (t) => {
@@ -130,11 +130,11 @@ test('one manual spell spends the caster first-use point after target teardown, 
   assert.equal(target.getCombat().getHitQueue().hasPendingWork(), true);
   assert.equal(wear(caster), 1000, 'no wear on the swing tick');
   combatTicks([caster, target]);
-  assert.equal(wear(caster), 999, 'a genuine outgoing first use survives manual target teardown');
+  assert.equal(wear(caster), 1000, 'Barrows gear no longer wears on a genuine outgoing first use');
   assert.equal(wear(target), 1000, 'incoming-only record must wait for impact');
   combatTicks([caster, target], 7);
-  assert.equal(wear(caster), 999, 'the isolated cast is consumed only once');
-  assert.equal(wear(target), 999, 'delayed incoming impact still spends its first-use point');
+  assert.equal(wear(caster), 1000, 'the isolated cast wears nothing');
+  assert.equal(wear(target), 1000, 'delayed incoming impact no longer wears the defender\'s Barrows gear');
 });
 
 test('isolated manual casts each consume one entry and do not leave stale wear on a later approach', t => {
@@ -142,13 +142,13 @@ test('isolated manual casts each consume one entry and do not leave stale wear o
   core.World.processCycle = 200;
   handCast(caster, target);
   combatTicks([caster, target], 8);
-  assert.equal(wear(caster), 999);
+  assert.equal(wear(caster), 1000);
   handCast(caster, target);
   combatTicks([caster, target], 8);
-  assert.equal(wear(caster), 998, 'existing combat-exit policy makes an isolated later cast a new entry');
+  assert.equal(wear(caster), 1000, 'an isolated later cast does not wear Barrows gear either');
   caster.getCombat().attack(target);
   combatTicks([caster, target], 100);
-  assert.equal(wear(caster), 998, 'an old consumed swing cannot wear gear while merely approaching');
+  assert.equal(wear(caster), 1000, 'an old consumed swing cannot wear gear while merely approaching');
 });
 
 test('continuous combat and repeated manual spells keep one entry point and the 90-tick wear cadence', t => {
@@ -159,19 +159,20 @@ test('continuous combat and repeated manual spells keep one entry point and the 
   let firstWear;
   for (let i = 0; i < 8 && firstWear === undefined; i++) {
     combatTicks([caster, target]);
-    if (wear(caster) === 999) firstWear = core.World.getProcessCycle();
+    if (core.CombatFactory.inCombat(caster)) firstWear = core.World.getProcessCycle();
   }
   assert.ok(firstWear, 'real incoming hit establishes the continuous fight');
+  assert.equal(wear(caster), 1000, 'combat entry no longer wears Barrows gear');
   assert.equal(core.CombatFactory.inCombat(caster), true);
   for (let i = 0; i < 3; i++) {
     handCast(caster, target);
     combatTicks([caster, target], 5);
-    assert.equal(wear(caster), 999, 'manual target teardown does not double-charge an active fight');
+    assert.equal(wear(caster), 1000, 'manual target teardown does not wear Barrows gear');
   }
   combatTicks([caster, target], firstWear + 89 - core.World.getProcessCycle());
-  assert.equal(wear(caster), 999, 'no second wear before tick 90');
+  assert.equal(wear(caster), 1000, 'no wear before tick 90');
   combatTicks([caster, target]);
-  assert.equal(wear(caster), 998, 'next point exactly 90 task ticks after entry');
+  assert.equal(wear(caster), 1000, 'no wear 90 task ticks after entry either');
 });
 
 for (const cancellation of ['clearIncoming', 'attacker logout', 'target logout']) {
@@ -191,7 +192,7 @@ for (const cancellation of ['clearIncoming', 'attacker logout', 'target logout']
     combatTicks([caster, target], 12);
     assert.equal(wear(target), 1000, 'no impact, no defender wear');
     if (cancellation === 'clearIncoming') {
-      assert.equal(wear(caster), 999, 'cancelling impact does not undo the outgoing use');
+      assert.equal(wear(caster), 1000, 'the outgoing use does not wear Barrows gear');
       target.getCombat().attack(caster);
       combatTicks([caster, target], 5);
       assert.equal(wear(target), 1000, 'expired incoming record cannot charge a later approach');
@@ -209,19 +210,19 @@ test('real remove and return preserves canonical durability metadata without sta
   core.World.processCycle = 800;
   handCast(caster, target);
   combatTicks([caster, target], 8);
-  assert.equal(wear(caster), 999);
+  assert.equal(wear(caster), 1000);
   assert.equal(EquipPacketListener.unequip(caster, core.Equipment.HEAD_SLOT), true);
-  const slot = caster.getInventory().getSlotForItemId(4880);
+  const slot = caster.getInventory().getSlotForItemId(4716);
   assert.ok(slot >= 0);
-  assert.deepEqual(caster.getInventory().get(slot).getMetaValue('barrows'), { remaining: 999 });
-  EquipPacketListener.equip(caster, 4880, slot, core.Inventory.INTERFACE_ID);
-  assert.equal(caster.getEquipment().get(core.Equipment.HEAD_SLOT).getId(), 4880);
-  assert.equal(wear(caster), 999);
+  assert.equal(caster.getInventory().get(slot).getMetaValue('barrows'), undefined, 'the helm stays pristine, with no durability metadata');
+  EquipPacketListener.equip(caster, 4716, slot, core.Inventory.INTERFACE_ID);
+  assert.equal(caster.getEquipment().get(core.Equipment.HEAD_SLOT).getId(), 4716);
+  assert.equal(wear(caster), 1000);
   combatTicks([caster, target], 100);
-  assert.equal(wear(caster), 999, 'returning gear while idle does not replay the consumed swing');
+  assert.equal(wear(caster), 1000, 'returning gear while idle does not wear it');
   handCast(caster, target);
   combatTicks([caster, target], 8);
-  assert.equal(wear(caster), 998, 'legitimate next use still consumes one point');
+  assert.equal(wear(caster), 1000, 'the next use does not wear it either');
 });
 
 test('another genuine swing before the next task cannot postpone the first outgoing use', t => {
@@ -232,7 +233,7 @@ test('another genuine swing before the next task cannot postpone the first outgo
   core.World.processCycle++;
   handCast(caster, target);
   core.TaskManager.process();
-  assert.equal(wear(caster), 999, 'later outgoing activity cannot starve first-use wear');
+  assert.equal(wear(caster), 1000, 'later outgoing activity does not wear Barrows gear');
 });
 
 test('the Civitas blacksmith repairs Barrows gear for coins, only at NPC 13332', (t) => {

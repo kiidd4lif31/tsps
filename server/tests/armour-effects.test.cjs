@@ -342,7 +342,7 @@ function barrowsPlayer({ equipmentIds = {}, inventoryItems = [], coins = 1_000_0
   return { player, items, inventory, messages, flags, counts, get coins() { return coins; } };
 }
 
-test("barrows degradation reports each stage, breaks at 0 and refreshes the panels", () => {
+test("barrows gear no longer degrades through any stage or breaks at 0, and refreshes nothing", () => {
   const { api } = buildApi();
   BarrowsEquipment.register(api);
   const { Barrows } = require("../dist/game/content/combat/Barrows");
@@ -350,16 +350,16 @@ test("barrows degradation reports each stage, breaks at 0 and refreshes the pane
 
   for (let i = 0; i < 250; i++) BarrowsEquipment._test.degradeEquipment(player);
   // rsprox 227/00086:294617-294622: red "<Brother>'s <part> has degraded slightly.", on first use (pristine -> 100) too.
-  assert.deepEqual(messages, ["<col=ef1020>Dharok's helmet has degraded slightly.</col>", "<col=ef1020>Dharok's helmet has degraded slightly.</col>"]);
-  assert.equal(counts.equipment, 250);
-  assert.equal(counts.inventory, 250);
-  assert.equal(flags.length, 250, "the appearance flag redraws the worn model");
+  assert.deepEqual(messages, [], "no degrade line");
+  assert.equal(counts.equipment, 0);
+  assert.equal(counts.inventory, 0);
+  assert.equal(flags.length, 0, "nothing redraws the worn model");
 
   for (let i = 0; i < 750; i++) BarrowsEquipment._test.degradeEquipment(player);
-  assert.equal(messages.at(-1), "Your Dharok's helm has fully degraded and can no longer be used.");
-  assert.equal(messages.filter((message) => message.includes("degraded slightly")).length, 4, "pristine -> 100, 75, 50, 25");
-  assert.ok(Barrows.isBroken(items[0].getId()));
-  assert.equal(BarrowsEquipment._test.durability(items[0]), 0);
+  assert.deepEqual(messages, []);
+  assert.equal(items[0].getId(), 4716, "still the pristine helm");
+  assert.equal(Barrows.isBroken(items[0].getId()), false);
+  assert.equal(BarrowsEquipment._test.durability(items[0]), 1000);
 });
 
 test("the degrade line names the part as recorded: helmet, hood, body, legs (have), skirt", () => {
@@ -370,13 +370,14 @@ test("the degrade line names the part as recorded: helmet, hood, body, legs (hav
     [7, 4722, "Dharok's legs have"], [7, 4759, "Verac's skirt has"], [7, 4738, "Karil's skirt has"],
   ];
   for (const [slot, id, text] of expected) {
-    const { player, messages } = barrowsPlayer({ equipmentIds: { [slot]: id } });
+    const { player, items, messages } = barrowsPlayer({ equipmentIds: { [slot]: id } });
     BarrowsEquipment._test.degradeEquipment(player);
-    assert.deepEqual(messages, [`<col=ef1020>${text} degraded slightly.</col>`], `${id}`);
+    assert.deepEqual(messages, [], `${id}: no degrade line, as nothing degrades`);
+    assert.equal(items[slot].getId(), id, `${id}: unchanged`);
   }
 });
 
-test("an Echo Ahrim's piece degrades through its own staged ids", () => {
+test("an Echo Ahrim's piece (a Barrows piece) no longer degrades through its staged ids", () => {
   const { api } = buildApi();
   BarrowsEquipment.register(api);
   const { Barrows } = require("../dist/game/content/combat/Barrows");
@@ -388,14 +389,14 @@ test("an Echo Ahrim's piece degrades through its own staged ids", () => {
   const { player, items, messages } = barrowsPlayer({ equipmentIds: { 0: 30445 } });
 
   for (let i = 0; i < 250; i++) BarrowsEquipment._test.degradeEquipment(player);
-  assert.equal(items[0].getId(), 30525, "Echo ahrim's hood 75");
+  assert.equal(items[0].getId(), 30445, "still the pristine Echo ahrim's hood");
   assert.equal(Barrows.baseItemId(items[0].getId()), 4708);
-  assert.deepEqual(messages, ["<col=ef1020>Echo ahrim's hood has degraded slightly.</col>", "<col=ef1020>Echo ahrim's hood has degraded slightly.</col>"]);
+  assert.deepEqual(messages, []);
 
   for (let i = 0; i < 750; i++) BarrowsEquipment._test.degradeEquipment(player);
-  assert.equal(items[0].getId(), 30543, "Echo ahrim's hood 0");
-  assert.equal(Barrows.isBroken(items[0].getId()), true);
-  assert.equal(BarrowsEquipment._test.durability(items[0]), 0);
+  assert.equal(items[0].getId(), 30445, "still the pristine Echo ahrim's hood");
+  assert.equal(Barrows.isBroken(items[0].getId()), false);
+  assert.equal(BarrowsEquipment._test.durability(items[0]), 1000);
 });
 
 test("barrows weapon degradation refreshes the weapon interface and stage name", () => {
@@ -408,10 +409,10 @@ test("barrows weapon degradation refreshes the weapon interface and stage name",
     const { Barrows } = require("../dist/game/content/combat/Barrows");
     const { player, items, counts } = barrowsPlayer({ equipmentIds: { 3: 4718 } });
     BarrowsEquipment._test.degradeEquipment(player);
-    assert.equal(assigned, 1);
-    assert.equal(counts.equipment, 1);
+    assert.equal(assigned, 0, "the weapon did not change, so its interface is not reassigned");
+    assert.equal(counts.equipment, 0);
     assert.equal(Barrows.baseItemId(items[3].getId()), 4718);
-    assert.equal(items[3].getDefinition().getName(), "Dharok's greataxe 100");
+    assert.equal(items[3].getDefinition().getName(), "Dharok's greataxe");
   } finally {
     WeaponInterfaceManager.assign = originalAssign;
   }
@@ -615,7 +616,7 @@ test("all six Barrows families Check pristine and each used quarter in inventory
   }
 });
 
-test("Barrows login task uses eligible combat ticks only, preserves stages and repairs exact costs", () => {
+test("Barrows login task never wears gear in combat, preserves stages already held and repairs exact costs", () => {
   const assign = WeaponInterfaceManager.assign;
   WeaponInterfaceManager.assign = () => {};
   try {
@@ -645,15 +646,19 @@ test("Barrows login task uses eligible combat ticks only, preserves stages and r
       assert.equal(items[0].getId(), base, "a target picked but not yet swung at does not degrade");
       swing();
       tick(1);
-      assert.equal(BarrowsEquipment._test.durability(items[0]), 999, "combat entry spends one point");
+      assert.equal(BarrowsEquipment._test.durability(items[0]), 1000, "combat entry wears nothing");
       assert.equal(Barrows.stageOf(items[0].getId()), 0);
       tick(89);
-      assert.equal(BarrowsEquipment._test.durability(items[0]), 999);
+      assert.equal(BarrowsEquipment._test.durability(items[0]), 1000);
       tick(1);
-      assert.equal(BarrowsEquipment._test.durability(items[0]), 998, "one further point per 90 ticks");
+      assert.equal(BarrowsEquipment._test.durability(items[0]), 1000, "no further wear per 90 ticks");
+      tick(1000 * 90);
+      assert.equal(items[0].getId(), base, "long combat leaves it pristine");
       assert.equal(inventory[0].getId(), base, "inventory gear does not wear");
       for (const remaining of [750, 500, 250, 0]) {
-        tick((BarrowsEquipment._test.durability(items[0]) - remaining) * 90);
+        // A piece already held at this stage (from before) stays there through more combat.
+        BarrowsEquipment._test.setDurability(items[0], remaining);
+        tick(90 * 300);
         assert.equal(items[0].getId(), Barrows.stageItemId(base, [750, 500, 250, 0].indexOf(remaining) + 1));
         const saved = JSON.parse(JSON.stringify(items[0]));
         items[0] = new Item(saved.id, saved.amount, saved.meta);

@@ -105,36 +105,29 @@ function harness(t) {
   return landed;
 }
 
-test('dropping a Barrows piece warns first and leaves it whole until the warning is answered', (t) => {
+// Val's server: Barrows gear never breaks, so a drop no longer warns that it will break and it lands unbroken.
+test('dropping a Barrows piece asks nothing and it lands unbroken', (t) => {
   const landed = harness(t);
   const p = player({}, [new Item(DHAROKS_HELM, 1)]);
   DropItemPacketListener.drop(p, DHAROKS_HELM, INVENTORY, 0);
-  const [box, options] = p.log.dialogues[0];
-  assert.ok(box instanceof ItemStatementDialogue);
-  assert.equal(box.getText(), BarrowsEquipment._test.DROP_WARNING_TEXT);
-  assert.ok(options instanceof OptionDialogue);
-  assert.equal(p.slots[0].getId(), DHAROKS_HELM, 'nothing breaks while the warning is open');
-  options.execute(2);
-  assert.equal(p.slots[0].getId(), DHAROKS_HELM, 'a cancelled drop keeps the piece unbroken');
-  assert.deepEqual(landed, []);
-  options.execute(1);
-  assert.deepEqual(landed, [DHAROKS_HELM_0], 'the confirmed drop lands at once, broken');
+  assert.equal(p.log.dialogues.length, 0, 'no "it will break" warning');
+  assert.deepEqual(landed, [DHAROKS_HELM], 'the drop lands at once, unbroken');
   assert.equal(p.slots[0], null);
 });
 
-test('with the valuable item warning on, both ask in turn and the piece breaks only as it lands', (t) => {
+test('with the valuable item warning on, only that warning asks and the piece lands unbroken', (t) => {
   const landed = harness(t);
   // The tradeable, undegraded helm: a used stage has no worth for the value warning.
   const p = player({ [DROP_WARNING_ON]: 1, [DROP_WARNING_VALUE]: 1 }, [new Item(DHAROKS_HELM, 1)]);
   DropItemPacketListener.drop(p, DHAROKS_HELM, INVENTORY, 0);
-  p.log.dialogues[0][1].execute(1);
-  assert.equal(p.log.dialogues.length, 2, 'the value warning asks next');
+  assert.equal(p.log.dialogues.length, 1, 'the value warning is the only question');
   assert.equal(p.slots[0].getId(), DHAROKS_HELM);
-  assert.equal(p.log.dialogues[1][1].getTitle(), "Dharok's helm: Really put it down?", 'it names the unbroken piece');
-  p.log.dialogues[1][1].execute(2);
+  assert.equal(p.log.dialogues[0][1].getTitle(), "Dharok's helm: Really put it down?", 'it names the unbroken piece');
+  p.log.dialogues[0][1].execute(2);
   assert.equal(p.slots[0].getId(), DHAROKS_HELM, "no to the value warning keeps the piece unbroken");
-  p.log.dialogues[1][1].execute(1);
-  assert.deepEqual(landed, [DHAROKS_HELM_0]);
+  assert.deepEqual(landed, []);
+  p.log.dialogues[0][1].execute(1);
+  assert.deepEqual(landed, [DHAROKS_HELM]);
   assert.equal(p.slots[0], null);
 });
 
@@ -167,17 +160,17 @@ test('degradation starts on the first swing, a tick later, not when Attack picks
   task.execute(); // the swing's own tick
   assert.equal(items[0].getId(), DHAROKS_HELM);
   tick();
-  assert.equal(items[0].getId(), DHAROKS_HELM_100, 'the tick after the first swing turns it 100');
-  assert.equal(BarrowsEquipment._test.durability(items[0]), 999);
+  assert.equal(items[0].getId(), DHAROKS_HELM, 'the tick after the first swing leaves it pristine');
+  assert.equal(BarrowsEquipment._test.durability(items[0]), 1000);
 
   combat = false;
   tick(5);
   combat = true; // a new fight: the target picked, no swing yet
   tick(200);
-  assert.equal(BarrowsEquipment._test.durability(items[0]), 999, 'no swing in the new fight, no wear');
+  assert.equal(BarrowsEquipment._test.durability(items[0]), 1000, 'no swing in the new fight, no wear');
   emit('combat:attack-started', { attacker: npc, target: p }); // being swung at counts too
   tick();
-  assert.equal(BarrowsEquipment._test.durability(items[0]), 998);
+  assert.equal(BarrowsEquipment._test.durability(items[0]), 1000);
   assert.equal(Barrows.stageOf(items[0].getId()), 0);
 });
 
@@ -205,12 +198,12 @@ test('a swing at a player keeps its record until the hit lands and puts them in 
   assert.equal(BarrowsEquipment._test.durability(items[0]), 1000, 'nothing wears before the hit lands');
   combat = true; // impact: under attack
   tick();
-  assert.equal(BarrowsEquipment._test.durability(items[0]), 999, 'the first incoming swing still spends the entry point');
+  assert.equal(BarrowsEquipment._test.durability(items[0]), 1000, 'the first incoming swing no longer wears Barrows gear');
   combat = false;
   tick();
   combat = true; // a new fight with no swing yet: the old, seen record is gone
   tick(5);
-  assert.equal(BarrowsEquipment._test.durability(items[0]), 999);
+  assert.equal(BarrowsEquipment._test.durability(items[0]), 1000);
 });
 
 test('a swing at a player that never lands expires, so a later approach does not wear the gear', () => {
