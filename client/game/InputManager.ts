@@ -242,6 +242,8 @@ export interface KeyRemapper {
     isChatInputBlocked(): boolean;
     /** The frame's queued keys have reached the game and are about to be cleared. */
     keysProcessed?(): void;
+    /** The chat line was opened with Enter ("Press Enter to Chat") and keys type into it. */
+    isTyping?(): boolean;
 }
 
 export interface InputMouseHandler {
@@ -467,6 +469,11 @@ export class InputManager {
      * game are remapped before the side-panel hotkeys see them (onRemappedHotkey).
      */
     keyRemapping?: KeyRemapper;
+    /**
+     * The Tab Hotkeys plugin's chat lock, applied after the active remapper: while a tab is bound to
+     * a key that types, the chat line waits for Enter.
+     */
+    tabHotkeys?: KeyRemapper & { handleHotkey(event: KeyboardEvent): boolean };
     /** The F-key and Esc hotkeys, for a key Key Remapping let through; true when they took it. */
     onRemappedHotkey?: (event: KeyboardEvent) => boolean;
     /** OSRS key codes pressed this frame, for widget key-down listeners (if_setonkeydown). */
@@ -772,7 +779,30 @@ export class InputManager {
     }
 
     activeKeyRemapper(): KeyRemapper | undefined {
-        return this.keyRemapping ?? this.keyRemapper;
+        const base = this.keyRemapping ?? this.keyRemapper;
+        const tabs = this.tabHotkeys;
+        if (!tabs) return base;
+        if (!base) return tabs;
+        // Both on: the active remapper first, then the tab hotkeys' chat lock on what it let through.
+        return {
+            remapKeyDown: (event) => {
+                const first = base.remapKeyDown(event);
+                if (first === null) return null;
+                const second = tabs.remapKeyDown(first ?? event);
+                return second === undefined ? first : second;
+            },
+            remapKeyUp: (event) => {
+                const first = base.remapKeyUp(event);
+                if (first === null) return null;
+                const second = tabs.remapKeyUp(first ?? event);
+                return second === undefined ? first : second;
+            },
+            isChatInputBlocked: () => base.isChatInputBlocked() || tabs.isChatInputBlocked(),
+            keysProcessed: () => {
+                base.keysProcessed?.();
+                tabs.keysProcessed?.();
+            },
+        };
     }
 
     /** This key's hotkeys wait until it is remapped: Key Remapping is on and the game has the key. */
