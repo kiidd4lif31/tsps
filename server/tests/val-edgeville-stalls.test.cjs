@@ -1,6 +1,6 @@
 // Run after yarn build: node --test tests/val-edgeville-stalls.test.cjs
 // Val's Edgeville thieving stalls: five stalls in a north-south column just east of the bank's east
-// wall, his five coin tiers with no spread, and every depleting stall restocking after 7 ticks.
+// wall, his five coin tiers with no spread, and every depleting stall restocking after 3 ticks (Val: 1.5 seconds, 3 game ticks).
 const assert = require('node:assert/strict');
 const { test, beforeEach } = require('node:test');
 const fs = require('node:fs');
@@ -92,8 +92,8 @@ test('the five Edgeville stalls are spawned in one column east of the bank, walk
     for (let y = 3489; y <= 3500; y++) assert.ok(!RegionManager.blocked(new Location(3101, y, 0), null), 'path 3101,' + y);
 });
 
-test('each Edgeville stall pays its exact tier, keeps its XP and level, and restocks after 7 ticks', () => {
-    assert.equal(world['ThievingStalls:respawnTicks'], 7);
+test('each Edgeville stall pays its exact tier, keeps its XP and level, and restocks after 3 ticks', () => {
+    assert.equal(world['ThievingStalls:respawnTicks'], 3);
     const xpOf = { bakery: 16, fruit: 28.5, fur: 45, silver: 205, gem: 408 };
     for (const [kind, id, x, y, coins, level] of FIVE) {
         for (const roll of [0, 0.5, 0.999]) {
@@ -106,11 +106,11 @@ test('each Edgeville stall pays its exact tier, keeps its XP and level, and rest
             assert.deepEqual(who.xp, [xpOf[kind]], kind + ' XP');
             assert.ok(depleted.has(object), kind + ' depleted');
             const timer = tasks.at(-1);
-            assert.equal(timer.getDelay(), 7, kind + ' respawn ticks');
-            advance(6);
-            assert.ok(depleted.has(object), kind + ' still empty after 6 ticks');
+            assert.equal(timer.getDelay(), 3, kind + ' respawn ticks');
+            advance(2);
+            assert.ok(depleted.has(object), kind + ' still empty after 2 ticks');
             advance(1);
-            assert.ok(!depleted.has(object), kind + ' restocked after 7 ticks');
+            assert.ok(!depleted.has(object), kind + ' restocked after 3 ticks');
         }
         tasks = [];
         const low = theft(new core.GameObject(id, new Location(x, y, 0), 10, 1, null), level - 1);
@@ -121,8 +121,8 @@ test('each Edgeville stall pays its exact tier, keeps its XP and level, and rest
 test('the respawn override covers other stalls, and 0 or missing keeps their own times', () => {
     const O = core.ObjectIdentifiers;
     const delay = (id, name) => { tasks = []; const who = player(); steal({ player: who, object: new core.GameObject(id, new Location(3200, 3201, 0), 10, 2, null), definition: { getName: () => name } }); advance(); return tasks.at(-1)?.getDelay(); };
-    assert.equal(delay(O.VEG_STALL, 'Veg stall'), 7);
-    assert.equal(delay(O.GEM_STALL_3, 'Gem stall'), 7);
+    assert.equal(delay(O.VEG_STALL, 'Veg stall'), 3);
+    assert.equal(delay(O.GEM_STALL_3, 'Gem stall'), 3);
     config['ThievingStalls:respawnTicks'] = 0;
     assert.equal(delay(O.VEG_STALL, 'Veg stall'), 2);
     delete config['ThievingStalls:respawnTicks'];

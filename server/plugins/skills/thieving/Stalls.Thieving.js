@@ -481,7 +481,7 @@ function coinLoot(stall, object, name) {
   return Math.max(1, Math.round(average * factor));
 }
 
-/** "ThievingStalls:respawnTicks" restocks every stall that depletes after that many ticks (7 = 4.2s). */
+/** "ThievingStalls:respawnTicks" restocks every stall that depletes after that many ticks (Val: 3 = 1.8s, set in world.json). */
 function respawnTicks(stall, object) {
   const own = object.getId() === core.ObjectIdentifiers.BAKERY_STALL_2 ? 16 : stall.respawnTicks;
   const override = Number(pluginApi?.getPluginConfig?.(RESPAWN_TICKS_CONFIG, 0));

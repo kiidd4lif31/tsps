@@ -38,7 +38,7 @@
     "XpRates:combatPost99": 10,
     "XpRates:skillingPost99": 10,
     "ThievingStalls:coins": true,
-    "ThievingStalls:respawnTicks": 7,
+    "ThievingStalls:respawnTicks": 3,
     "ThievingStalls:coinAmounts": {"veg": 1200, "bakery": 5000, "crafting": 1500, "food": 1500, "general": 1500, "tea": 3000, "silk": 3000, "wine": 3200, "fruit": 12500, "seed": 3800, "fur": 20000, "fish": 6400, "crossbow": 7800, "silver": 27500, "spice": 12000, "magic": 12000, "scimitar": 12000, "gem": 35000, "ore": 22200, "cannonball": 25200}
   },
   "description": "",
