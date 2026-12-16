@@ -14,6 +14,7 @@ import { encodeShopClose, encodeShopOpen } from "../../../../net/protocol/Client
 import { PlayerSave } from "../../../entity/impl/player/persistence/PlayerSave";
 import { Inventory } from "../impl/Inventory";
 import { examineItem } from "../../../content/ExaminePrice";
+import { UNLIMITED_STOCK, hasUnlimitedStock, notedDelivery } from "./ShopStockRules";
 import { CacheDefinitions } from "../../../cache/CacheDefinitions";
 import { GameConstants } from "../../../GameConstants";
 import * as fs from "fs";
@@ -155,6 +156,7 @@ export class ShopManager {
     }
 
     public static reload(): number {
+        this.lowestUnlimitedPrices = null;
         this.shopsById.clear();
         for (const definition of ShopDefinition.all()) {
             this.shopsById.set(definition.getId(), this.createRuntimeShop(definition));
@@ -179,6 +181,7 @@ export class ShopManager {
      */
     public static registerShop(definition: ShopDefinition): void {
         ShopDefinition.register(definition);
+        this.lowestUnlimitedPrices = null;
         this.shopsById.set(definition.getId(), this.createRuntimeShop(definition));
         this.linkStock();
     }
@@ -388,6 +391,8 @@ export class ShopManager {
         const amount = this.actionAmount(packet.buttonNum, option) ??
             (packet.groupId === this.MAIN_INTERFACE_ID && packet.buttonNum === 1 && !option && selected > 0 ? selected : null);
         const examine = packet.buttonNum === 10 || option === "examine";
+        // "Buy X" / "Sell X": the cache's shop ops 6 (stock) ask for an amount.
+        const enterAmount = !examine && (packet.buttonNum === 6 || /^(buy|sell)[ -]x$/i.test(option));
 
         if (packet.groupId === this.MAIN_INTERFACE_ID && packet.childId === 16) {
             const slot = packet.slot - 1;
@@ -400,7 +405,7 @@ export class ShopManager {
                 examineItem(player, item.itemId, item.amount);
             } else {
                 this.handleItemContainerAction(player, {
-                    kind: amount != null ? "buy_sell" : "value",
+                    kind: enterAmount ? "x" : amount != null ? "buy_sell" : "value",
                     containerId: this.ITEMS_INTERFACE_ID,
                     slot,
                     itemId: item.itemId,
@@ -487,11 +492,14 @@ export class ShopManager {
         const seen = new Set<number>();
 
         for (const entry of definition.getOriginalStock()) {
+            // Unlimited stock (ShopStockRules): the shop's own stock is raised once, so it never runs down.
+            const amount = entry.amount > 0 && entry.amount < UNLIMITED_STOCK
+                && hasUnlimitedStock(definition.getId(), entry.id) ? UNLIMITED_STOCK : entry.amount;
             originalAmounts.set(
                 entry.id,
-                (originalAmounts.get(entry.id) ?? 0) + entry.amount
+                (originalAmounts.get(entry.id) ?? 0) + amount
             );
-            stock.set(entry.id, (stock.get(entry.id) ?? 0) + entry.amount);
+            stock.set(entry.id, (stock.get(entry.id) ?? 0) + amount);
             if (entry.restockTicks != null) {
                 itemRestockTicks.set(entry.id, entry.restockTicks);
             }
@@ -787,8 +795,13 @@ export class ShopManager {
         }
 
         // Content may change the delivered item or bundle size; capacity upgrades opt into a delivery receipt.
-        const delivery = { player, shopId: shop.definition.getId(), currency: shop.definition.getCurrency(), itemId, deliverId: itemId, amount: 1, captureDelivery: false };
+        const delivery = { player, shopId: shop.definition.getId(), currency: shop.definition.getCurrency(), itemId, deliverId: itemId, amount: 1, captureDelivery: false, quantity };
         PluginManager.emitCustomEvent("shop:delivery", delivery);
+        // Food, potions and unstackable ammo bought more than one at a time come as notes (ShopStockRules).
+        if (delivery.deliverId === itemId && quantity > 1) {
+            const noteId = notedDelivery(itemId);
+            if (noteId > 0) delivery.deliverId = noteId;
+        }
         const deliverId = Number.isInteger(delivery.deliverId) && delivery.deliverId > 0 ? delivery.deliverId : itemId;
         const perPurchase = Number.isInteger(delivery.amount) && delivery.amount > 0 ? delivery.amount : 1;
         const delivered = ItemDefinition.forId(deliverId);
@@ -1041,12 +1054,26 @@ export class ShopManager {
     private static takeStock(player: any, shop: RuntimeShop, itemId: number, amount: number): number {
         const request = { player, shopId: shop.definition.getId(), itemId, amount, keep: false };
         PluginManager.emitCustomEvent("shop:keep-stock", request);
+        if (!request.keep && this.unlimitedOwnStock(shop, itemId)) {
+            // Unlimited stock: the shop's own stock stays; only what players sold it goes.
+            const current = shop.stock.get(itemId) ?? 0;
+            const taken = Math.min(current, this.normalizeAmount(amount));
+            const surplus = Math.max(0, current - (shop.originalAmounts.get(itemId) ?? 0));
+            if (Math.min(taken, surplus) > 0) this.removeStock(shop, itemId, Math.min(taken, surplus));
+            return taken;
+        }
         if (!request.keep) return this.removeStock(shop, itemId, amount);
         const current = shop.stock.get(itemId) ?? 0;
         const taken = Math.min(current, this.normalizeAmount(amount));
         const surplus = Math.max(0, current - (shop.originalAmounts.get(itemId) ?? 0));
         if (Math.min(taken, surplus) > 0) this.removeStock(shop, itemId, Math.min(taken, surplus));
         return taken;
+    }
+
+    /** Whether this item is part of the shop's own stock and stocked without limit (ShopStockRules). */
+    private static unlimitedOwnStock(shop: RuntimeShop, itemId: number): boolean {
+        const original = shop.originalAmounts.get(itemId) ?? 0;
+        return original >= UNLIMITED_STOCK && hasUnlimitedStock(shop.definition.getId(), itemId);
     }
 
     private static removeStock(shop: RuntimeShop, itemId: number, amount: number): number {
@@ -1236,6 +1263,47 @@ export class ShopManager {
 
     /** What this player is paid for one; `additionalStock` is how many of it this sale has already handed over. */
     private static sellPrice(shop: RuntimeShop, definition: ItemDefinition, player: any = null, additionalStock = 0): number {
+        const price = this.uncappedSellPrice(shop, definition, player, additionalStock);
+        return this.capUnlimitedResale(shop, definition, price);
+    }
+
+    /** The lowest price, in each currency, any shop charges for an item it stocks without limit (built on first use). */
+    private static lowestUnlimitedPrices: Map<string, Map<number, number>> | null = null;
+
+    /**
+     * Unlimited stock would make a cheaper shop an endless source: an item bought there for less than another
+     * shop pays for it could be sold on forever. A coin shop therefore pays no more for an item than the
+     * lowest price any coin shop charges for it without limit, less one coin. Items no shop stocks without
+     * limit keep their price.
+     */
+    private static capUnlimitedResale(shop: RuntimeShop, definition: ItemDefinition, price: number): number {
+        if (price <= 0 || String(shop.definition.getCurrency()).toUpperCase() !== "COINS") return price;
+        if (!this.lowestUnlimitedPrices) {
+            const lowest = new Map<string, Map<number, number>>();
+            for (const other of this.shopsById.values()) {
+                const currency = String(other.definition.getCurrency()).toUpperCase();
+                for (const [itemId, original] of other.originalAmounts) {
+                    if (original < UNLIMITED_STOCK || !hasUnlimitedStock(other.definition.getId(), itemId)) continue;
+                    const charged = this.shopCharge(other, ItemDefinition.forId(itemId));
+                    if (!(charged > 0)) continue;
+                    const byItem = lowest.get(currency) ?? new Map<number, number>();
+                    byItem.set(itemId, Math.min(byItem.get(itemId) ?? Number.MAX_SAFE_INTEGER, charged));
+                    lowest.set(currency, byItem);
+                }
+            }
+            this.lowestUnlimitedPrices = lowest;
+        }
+        const lowest = this.lowestUnlimitedPrices.get("COINS")?.get(definition.unNote());
+        return lowest === undefined ? price : Math.min(price, Math.max(0, lowest - 1));
+    }
+
+    /** What a shop charges for one of its stock at its normal stock, before per-player price hooks. */
+    private static shopCharge(shop: RuntimeShop, definition: ItemDefinition): number {
+        return this.ratedBuyPrice(shop, definition, 0) ?? this.itemPrice(shop, definition);
+    }
+
+
+    private static uncappedSellPrice(shop: RuntimeShop, definition: ItemDefinition, player: any = null, additionalStock = 0): number {
         const buyPrice = this.itemPrice(shop, definition);
         const buyback = this.specialistBuyback(shop);
         const price = this.ratedSellPrice(shop, definition, additionalStock) ?? (buyback > 0

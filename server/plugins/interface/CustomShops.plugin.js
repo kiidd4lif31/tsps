@@ -4,6 +4,7 @@ const { GameConstants } = require("../../src/main/typescript/elvarg/game/GameCon
 const { ShopDefinition } = require("../../src/main/typescript/elvarg/game/definition/ShopDefinition");
 const { Wilderness } = require("../../src/main/typescript/elvarg/game/content/wilderness/Wilderness");
 const { ShopManager } = require("../../src/main/typescript/elvarg/game/model/container/shop/ShopManager");
+const { shopStockRule } = require("../../src/main/typescript/elvarg/game/model/container/shop/ShopStockRules");
 const { FLAG_OP1, TYPE_GRAPHIC, TYPE_RECTANGLE, TYPE_TEXT, createWidgetGroup } = require("./widgetGroup");
 
 const GROUP_ID = 30009;
@@ -176,6 +177,8 @@ function deliverNoted(request) {
       selectedShopIds.get(request.player) !== request.shopId || request.deliverId !== request.itemId) return;
   const definition = ItemDefinition.forId(request.deliverId);
   if (definition.isStackable()) return;
+  // Armour is bought as regular items, never notes.
+  if (shopStockRule(request.deliverId)?.category === "armour") return;
   const noteId = definition.getNoteId();
   if (!Number.isInteger(noteId) || noteId <= 0) return;
   const note = ItemDefinition.forId(noteId);
