@@ -314,6 +314,126 @@ function levelForXp(xp, skillIndex) {
     return level;
 }
 
+/**
+ * Boss kill counts come from the Combat Achievements count saved per player
+ * (attributes["combat-achievements:kills"], keyed by the boss-page name; older saves keyed it by number,
+ * read through the keys of the cache they were written on). Raids are counted by completions there.
+ * Copied from server/plugins/achievements/combatachievements/data/bosses.json and legacy-monster-keys.json,
+ * because this script also runs from a copied client folder. "Other" is left out: it is not a boss.
+ */
+const BOSS_KC_ATTRIBUTE = "combat-achievements:kills";
+const BOSSES = [
+    { key: "aberrant-spectres", stored: "Aberrant Spectres", name: "Aberrant Spectres" },
+    { key: "abyssal-sire", stored: "Abyssal Sire", name: "Abyssal Sire" },
+    { key: "alchemical-hydra", stored: "Alchemical Hydra", name: "Alchemical Hydra" },
+    { key: "amoxliatl", stored: "Amoxliatl", name: "Amoxliatl" },
+    { key: "araxxor", stored: "Araxxor", name: "Araxxor" },
+    { key: "barrows", stored: "Barrows", name: "Barrows" },
+    { key: "basilisk-knights", stored: "Basilisk Knights", name: "Basilisk Knights" },
+    { key: "black-dragons", stored: "Black Dragons", name: "Black Dragons" },
+    { key: "bloodvelds", stored: "Bloodvelds", name: "Bloodvelds" },
+    { key: "brutal-black-dragons", stored: "Brutal Black Dragons", name: "Brutal Black Dragons" },
+    { key: "brutus", stored: "Brutus", name: "Brutus" },
+    { key: "bryophyta", stored: "Bryophyta", name: "Bryophyta" },
+    { key: "callisto", stored: "Callisto", name: "Callisto" },
+    { key: "cerberus", stored: "Cerberus", name: "Cerberus" },
+    { key: "chambers-of-xeric", stored: "Chambers of Xeric", name: "Chambers of Xeric" },
+    { key: "chaos-elemental", stored: "Chaos Elemental", name: "Chaos Elemental" },
+    { key: "chaos-fanatic", stored: "Chaos Fanatic", name: "Chaos Fanatic" },
+    { key: "cm-chambers-of-xeric", stored: "CM: Chambers of Xeric", name: "CM: Chambers of Xeric" },
+    { key: "commander-zilyana", stored: "Commander Zilyana", name: "Commander Zilyana" },
+    { key: "corporeal-beast", stored: "Corporeal Beast", name: "Corporeal Beast" },
+    { key: "corrupted-hunllef", stored: "Corrupted Hunllef", name: "Corrupted Hunllef" },
+    { key: "crazy-archaeologist", stored: "Crazy Archaeologist", name: "Crazy Archaeologist" },
+    { key: "crystalline-hunllef", stored: "Crystalline Hunllef", name: "Crystalline Hunllef" },
+    { key: "dk-prime", stored: "DK: Prime", name: "Dagannoth Prime" },
+    { key: "dk-rex", stored: "DK: Rex", name: "Dagannoth Rex" },
+    { key: "dk-supreme", stored: "DK: Supreme", name: "Dagannoth Supreme" },
+    { key: "demonic-gorillas", stored: "Demonic Gorillas", name: "Demonic Gorillas" },
+    { key: "deranged-archaeologist", stored: "Deranged Archaeologist", name: "Deranged Archaeologist" },
+    { key: "doom-of-mokhaiotl", stored: "Doom of Mokhaiotl", name: "Doom of Mokhaiotl" },
+    { key: "duke-sucellus", stored: "Duke Sucellus", name: "Duke Sucellus" },
+    { key: "em-theatre-of-blood", stored: "EM: Theatre of Blood", name: "EM: Theatre of Blood" },
+    { key: "em-tombs-of-amascut", stored: "EM: Tombs of Amascut", name: "EM: Tombs of Amascut" },
+    { key: "fire-giants", stored: "Fire Giants", name: "Fire Giants" },
+    { key: "fortis-colosseum", stored: "Fortis Colosseum", name: "Fortis Colosseum" },
+    { key: "fragment-of-seren", stored: "Fragment of Seren", name: "Fragment of Seren" },
+    { key: "galvek", stored: "Galvek", name: "Galvek" },
+    { key: "gargoyles", stored: "Gargoyles", name: "Gargoyles" },
+    { key: "general-graardor", stored: "General Graardor", name: "General Graardor" },
+    { key: "giant-mole", stored: "Giant Mole", name: "Giant Mole" },
+    { key: "giants", stored: "Giants", name: "Giants" },
+    { key: "glough", stored: "Glough", name: "Glough" },
+    { key: "greater-demons", stored: "Greater Demons", name: "Greater Demons" },
+    { key: "grotesque-guardians", stored: "Grotesque Guardians", name: "Grotesque Guardians" },
+    { key: "hellhounds", stored: "Hellhounds", name: "Hellhounds" },
+    { key: "hespori", stored: "Hespori", name: "Hespori" },
+    { key: "hm-theatre-of-blood", stored: "HM: Theatre of Blood", name: "HM: Theatre of Blood" },
+    { key: "k-ril-tsutsaroth", stored: "K'ril Tsutsaroth", name: "K'ril Tsutsaroth" },
+    { key: "kalphite-queen", stored: "Kalphite Queen", name: "Kalphite Queen" },
+    { key: "king-black-dragon", stored: "King Black Dragon", name: "King Black Dragon" },
+    { key: "kraken", stored: "Kraken", name: "Kraken" },
+    { key: "kree-arra", stored: "Kree'arra", name: "Kree'arra" },
+    { key: "kurasks", stored: "Kurasks", name: "Kurasks" },
+    { key: "lizardman-shamans", stored: "Lizardman Shamans", name: "Lizardman Shamans" },
+    { key: "maggot-king", stored: "Maggot King", name: "Maggot King" },
+    { key: "moons-of-peril", stored: "Moons of Peril", name: "Moons of Peril" },
+    { key: "nex", stored: "Nex", name: "Nex" },
+    { key: "obor", stored: "Obor", name: "Obor" },
+    { key: "phantom-muspah", stored: "Phantom Muspah", name: "Phantom Muspah" },
+    { key: "phosani-s-nightmare", stored: "Phosani's Nightmare", name: "Phosani's Nightmare" },
+    { key: "royal-titans", stored: "Royal Titans", name: "Royal Titans" },
+    { key: "sarachnis", stored: "Sarachnis", name: "Sarachnis" },
+    { key: "scorpia", stored: "Scorpia", name: "Scorpia" },
+    { key: "scurrius", stored: "Scurrius", name: "Scurrius" },
+    { key: "shellbane-gryphon", stored: "Shellbane Gryphon", name: "Shellbane Gryphon" },
+    { key: "skeletal-wyverns", stored: "Skeletal Wyverns", name: "Skeletal Wyverns" },
+    { key: "skotizo", stored: "Skotizo", name: "Skotizo" },
+    { key: "tempoross", stored: "Tempoross", name: "Tempoross" },
+    { key: "fractured-archive-the", stored: "Fractured Archive, The", name: "The Fractured Archive" },
+    { key: "hueycoatl-the", stored: "Hueycoatl, The", name: "The Hueycoatl" },
+    { key: "leviathan-the", stored: "Leviathan, The", name: "The Leviathan" },
+    { key: "mad-angel-the", stored: "Mad Angel, The", name: "The Mad Angel" },
+    { key: "mimic-the", stored: "Mimic, The", name: "The Mimic" },
+    { key: "nightmare-the", stored: "Nightmare, The", name: "The Nightmare" },
+    { key: "whisperer-the", stored: "Whisperer, The", name: "The Whisperer" },
+    { key: "theatre-of-blood", stored: "Theatre of Blood", name: "Theatre of Blood" },
+    { key: "thermonuclear-smoke-devil", stored: "Thermonuclear Smoke Devil", name: "Thermonuclear Smoke Devil" },
+    { key: "tombs-of-amascut", stored: "Tombs of Amascut", name: "Tombs of Amascut" },
+    { key: "tormented-demons", stored: "Tormented Demons", name: "Tormented Demons" },
+    { key: "tzhaar-ket-rak", stored: "TzHaar-Ket-Rak", name: "TzHaar-Ket-Rak" },
+    { key: "tzkal-zuk", stored: "TzKal-Zuk", name: "TzKal-Zuk" },
+    { key: "tztok-jad", stored: "TzTok-Jad", name: "TzTok-Jad" },
+    { key: "vardorvis", stored: "Vardorvis", name: "Vardorvis" },
+    { key: "venenatis", stored: "Venenatis", name: "Venenatis" },
+    { key: "vet-ion", stored: "Vet'ion", name: "Vet'ion" },
+    { key: "vorkath", stored: "Vorkath", name: "Vorkath" },
+    { key: "wintertodt", stored: "Wintertodt", name: "Wintertodt" },
+    { key: "wyrms", stored: "Wyrms", name: "Wyrms" },
+    { key: "xm-tombs-of-amascut", stored: "XM: Tombs of Amascut", name: "XM: Tombs of Amascut" },
+    { key: "yama", stored: "Yama", name: "Yama" },
+    { key: "zalcano", stored: "Zalcano", name: "Zalcano" },
+    { key: "zulrah", stored: "Zulrah", name: "Zulrah" },
+];
+const LEGACY_BOSS_KEYS = { "1": "Abyssal Sire", "2": "Alchemical Hydra", "3": "Amoxliatl", "4": "Araxxor", "5": "Barrows", "6": "Brutus", "7": "Bryophyta", "8": "Callisto", "9": "Cerberus", "10": "Chaos Elemental", "11": "Chaos Fanatic", "12": "Crazy Archaeologist", "13": "Chambers of Xeric", "14": "CM: Chambers of Xeric", "15": "Corporeal Beast", "16": "Commander Zilyana", "17": "Crystalline Hunllef", "18": "Corrupted Hunllef", "19": "DK: Prime", "20": "DK: Rex", "21": "DK: Supreme", "22": "Deranged Archaeologist", "23": "Doom of Mokhaiotl", "24": "Duke Sucellus", "25": "Fortis Colosseum", "26": "General Graardor", "27": "Giant Mole", "28": "Grotesque Guardians", "29": "Hespori", "30": "Hueycoatl, The", "31": "Kalphite Queen", "32": "King Black Dragon", "33": "Kraken", "34": "Kree'arra", "35": "K'ril Tsutsaroth", "36": "Leviathan, The", "37": "Mad Angel, The", "38": "Maggot King", "39": "Mimic, The", "40": "Moons of Peril", "41": "Nex", "42": "Nightmare, The", "43": "Phosani's Nightmare", "44": "Obor", "45": "Phantom Muspah", "46": "Royal Titans", "47": "Scurrius", "48": "Sarachnis", "49": "Scorpia", "50": "Shellbane Gryphon", "51": "Skotizo", "52": "Tempoross", "53": "EM: Theatre of Blood", "54": "Theatre of Blood", "55": "HM: Theatre of Blood", "56": "Thermonuclear Smoke Devil", "57": "EM: Tombs of Amascut", "58": "Tombs of Amascut", "59": "XM: Tombs of Amascut", "60": "TzHaar-Ket-Rak", "61": "TzKal-Zuk", "62": "TzTok-Jad", "63": "Vardorvis", "64": "Venenatis", "65": "Vet'ion", "66": "Vorkath", "67": "Whisperer, The", "68": "Wintertodt", "69": "Yama", "70": "Zalcano", "71": "Zulrah", "72": "Fragment of Seren", "73": "Glough", "74": "Galvek", "75": "Other", "76": "Greater Demons", "77": "Lizardman Shamans", "78": "Wyrms", "79": "Black Dragons", "80": "Fire Giants", "81": "Hellhounds", "82": "Bloodvelds", "83": "Aberrant Spectres", "84": "Demonic Gorillas", "85": "Basilisk Knights", "86": "Gargoyles", "87": "Skeletal Wyverns", "88": "Kurasks", "89": "Brutal Black Dragons", "90": "Giants", "91": "Tormented Demons" };
+const BOSS_BY_STORED = new Map(BOSSES.map((boss) => [boss.stored, boss]));
+
+/** { bossKey: kc } for one save, keeping only known bosses with a count above 0. */
+function bossKillsFromSave(save) {
+    const attributes = save.attributes && typeof save.attributes === "object" ? save.attributes : {};
+    const raw = attributes[BOSS_KC_ATTRIBUTE];
+    const kills = {};
+    if (!raw || typeof raw !== "object") return kills;
+    for (const [key, value] of Object.entries(raw)) {
+        const stored = /^\d+$/.test(key) ? LEGACY_BOSS_KEYS[key] : key;
+        const boss = stored ? BOSS_BY_STORED.get(stored) : undefined;
+        if (!boss) continue;
+        const kc = Math.floor(numberOr(value, 0));
+        if (kc > 0) kills[boss.key] = Math.max(kills[boss.key] ?? 0, kc);
+    }
+    return kills;
+}
+
 function numberOr(value, fallback) {
     const n = Number(value);
     return Number.isFinite(n) ? n : fallback;
@@ -359,6 +479,7 @@ function entryFromSave(username, save) {
         xp,
         totalLevel: levels.reduce((a, b) => a + b, 0),
         totalXp: xp.reduce((a, b) => a + b, 0),
+        bossKills: bossKillsFromSave(save),
     };
 }
 
@@ -493,7 +614,88 @@ function createHiscores({ dbPath, cacheMs = 30_000, now = () => Date.now() }) {
         };
     }
 
-    return { query, invalidate: () => (cache = null) };
+    /** Builds the JSON body for a boss KC query (URLSearchParams). Returns { status, body }. */
+    function bossQuery(params) {
+        const bossParam = String(params.get("boss") ?? "").trim().toLowerCase();
+        const boss = bossParam
+            ? BOSSES.find((b) => b.key === bossParam || b.stored.toLowerCase() === bossParam)
+            : BOSSES[0];
+        if (!boss) {
+            return { status: 400, body: { error: "Unknown boss", bosses: BOSSES.map(({ key, name }) => ({ key, name })) } };
+        }
+        const limit = clampInt(params.get("limit"), DEFAULT_LIMIT, 1, MAX_LIMIT);
+        const offset = clampInt(params.get("offset"), 0, 0, 1_000_000);
+        const search = normaliseSearch(params.get("name"));
+        const mode = findMode(params.get("mode"));
+        if (mode === undefined) {
+            return { status: 400, body: { error: "Unknown mode", modes: MODES.map((m) => m.key) } };
+        }
+        let data;
+        try {
+            data = load();
+        } catch (error) {
+            console.error("[hiscores] could not read player saves:", error?.message ?? error);
+            return { status: 503, body: { error: "Hiscores are unavailable right now" } };
+        }
+        // Same pool as the skills: ranked accounts in the chosen mode, staff included.
+        const pool = mode === "all" ? data.entries : data.entries.filter((entry) => entry.modeKey === mode);
+        const kcOf = (entry, key) => entry.bossKills[key] ?? 0;
+        // Highest KC first, ties by name; players with no kills of this boss are not listed.
+        const rankedFor = (key) =>
+            pool
+                .filter((entry) => kcOf(entry, key) > 0)
+                .sort((a, b) => kcOf(b, key) - kcOf(a, key) || byName(a, b))
+                .map((entry, i) => ({ entry, rank: i + 1, kc: kcOf(entry, key) }));
+        const ranked = rankedFor(boss.key);
+        const row = (r) => ({
+            rank: r.rank,
+            name: r.entry.name,
+            mode: r.entry.mode,
+            modeKey: r.entry.modeKey,
+            kc: r.kc,
+        });
+        let player = undefined;
+        let entries;
+        if (search) {
+            // Player lookup: every boss they have a KC for, with their rank on each (within the mode).
+            const hit = pool.find((entry) => entry.name.toLowerCase() === search);
+            if (hit) {
+                const kills = BOSSES.filter((b) => kcOf(hit, b.key) > 0).map((b) => {
+                    const r = rankedFor(b.key).find((x) => x.entry === hit);
+                    return { key: b.key, name: b.name, kc: r.kc, rank: r.rank };
+                });
+                player = { name: hit.name, mode: hit.mode, modeKey: hit.modeKey, kills };
+                const own = ranked.find((x) => x.entry === hit);
+                entries = own ? [row(own)] : [];
+            } else {
+                player = null;
+                entries = [];
+            }
+        } else {
+            entries = ranked.slice(offset, offset + limit).map(row);
+        }
+        return {
+            status: 200,
+            body: {
+                boss: boss.key,
+                bossName: boss.name,
+                mode,
+                modeName: MODES.find((m) => m.key === mode).name,
+                modes: MODES,
+                total: ranked.length,
+                offset: search ? 0 : offset,
+                limit,
+                entries,
+                ...(search ? { search, player, found: player !== null } : {}),
+                bosses: BOSSES.map(({ key, name }) => ({ key, name })),
+                staffHidden: false,
+                latestSave: data.latestSave,
+                generatedAt: new Date(cachedAt).toISOString(),
+            },
+        };
+    }
+
+    return { query, bossQuery, invalidate: () => (cache = null) };
 }
 
 const PAGE_FILES = {
@@ -518,15 +720,16 @@ function createHiscoresHandler({ pageDir, dbPath, cacheMs }) {
             return false;
         }
         // The client build lives under /play (homepage), so accept that prefix too.
-        if (pathname.startsWith("/play/hiscores") || pathname === "/play/api/hiscores") pathname = pathname.slice("/play".length);
+        if (pathname.startsWith("/play/hiscores") || pathname === "/play/api/hiscores" || pathname === "/play/api/hiscores/bosses") pathname = pathname.slice("/play".length);
 
-        if (pathname === "/api/hiscores") {
+        if (pathname === "/api/hiscores" || pathname === "/api/hiscores/bosses") {
+            const bossesApi = pathname === "/api/hiscores/bosses";
             if (req.method !== "GET" && req.method !== "HEAD") {
                 res.writeHead(405, { Allow: "GET, HEAD" });
                 res.end();
                 return true;
             }
-            const { status, body } = hiscores.query(url.searchParams);
+            const { status, body } = bossesApi ? hiscores.bossQuery(url.searchParams) : hiscores.query(url.searchParams);
             const json = JSON.stringify(body);
             res.writeHead(status, {
                 "Content-Type": "application/json; charset=utf-8",

@@ -21,6 +21,13 @@
     <select id="mode-select" class="mode-select" aria-label="Game mode"></select>
   </div>
 
+  <div class="modes sections" role="tablist" aria-label="Hiscores section">
+    <div id="section-tabs" class="mode-tabs">
+      <button type="button" role="tab" data-view="skills" aria-selected="true">Skills</button>
+      <button type="button" role="tab" data-view="bosses" aria-selected="false">Bosses</button>
+    </div>
+  </div>
+
   <main class="layout">
     <nav class="skills" aria-label="Skills">
       <label class="skills-label" for="skill-select">Skill</label>
@@ -43,7 +50,7 @@
             <th class="col-rank">Rank</th>
             <th class="col-name">Name</th>
             <th class="col-level" id="level-heading">Level</th>
-            <th class="col-xp">XP</th>
+            <th class="col-xp" id="xp-heading">XP</th>
           </tr>
         </thead>
         <tbody id="rows">

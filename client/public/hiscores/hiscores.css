@@ -264,3 +264,10 @@ td.col-rank { color: var(--muted); }
     font: inherit;
   }
 }
+
+/* Skills / Bosses section switch, styled like the mode tabs. */
+.sections { margin-top: 8px; }
+.table.boss-table th.col-level, .table.boss-table td.col-level { width: 130px; }
+@media (max-width: 700px) {
+  .table.boss-table th.col-level, .table.boss-table td.col-level { width: 90px; }
+}
