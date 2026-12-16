@@ -129,6 +129,37 @@ export class SkillManager {
      * the cap. A reward the player uses up (a tome, a book, a hand-in) asks first, so a refusal
      * keeps it.
      */
+    /** Depth of SkillManager.asFixedReward scopes: while above 0, every gain is a fixed reward. */
+    private static fixedRewardDepth = 0;
+
+    /**
+     * Runs `fn` with every experience gain in it marked as a fixed reward (SkillManager.isFixedRewardScope()): the
+     * reward pays its stated XP and a world's rate plugin (XpRates) does not multiply it. For lamps,
+     * tomes and set hand-in amounts; XP from actions never goes through here. Synchronous only.
+     */
+    static asFixedReward<T>(fn: () => T): T {
+        SkillManager.fixedRewardDepth++;
+        try {
+            return fn();
+        } finally {
+            SkillManager.fixedRewardDepth--;
+        }
+    }
+
+    static isFixedRewardScope(): boolean {
+        return SkillManager.fixedRewardDepth > 0;
+    }
+
+    /** addExperience for a fixed reward (see asFixedReward): the stated amount, not multiplied by a world's rates. */
+    addFixedExperience(skill: Skill, experience: number): SkillManager {
+        return SkillManager.asFixedReward(() => this.addExperience(skill, experience, true));
+    }
+
+    /** canGainExperience for a fixed reward (see asFixedReward). */
+    canGainFixedExperience(skill: Skill, experience: number = 1): boolean {
+        return SkillManager.asFixedReward(() => this.canGainExperience(skill, experience, true));
+    }
+
     canGainExperience(skill: Skill, experience: number = 1, multipliers: boolean = true): boolean {
         if (!skill || typeof skill.getIndex !== "function" || !Number.isFinite(experience) || experience <= 0) {
             return false;

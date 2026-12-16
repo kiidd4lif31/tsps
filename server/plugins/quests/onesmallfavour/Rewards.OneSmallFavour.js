@@ -10,6 +10,7 @@
  *     Glider"). Each lamp (t8520-8529) is 10,000 XP in a skill of level 30 or more; reward_lamps_used (varbit 257)
  *     counts them and the second sets 285.
  */
+const FixedXp = require("../../modes/xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
 module.exports = function attachRewards(api, osf) {
   const { STAGE, BIT, ITEM, NPC, state, has, add, take, amount } = osf;
   const { Item, Location, Animation, Skill, ObjectDefinition } = api.core;
@@ -203,7 +204,7 @@ module.exports = function attachRewards(api, osf) {
     if (state.field(player, BIT.LAMPS_USED, 2) >= 2) return null;
     const manager = player.getSkillManager();
     const before = manager.getExperience(skill);
-    manager.addExperience(skill, LAMP_XP, true);
+    FixedXp.addFixedXp(manager, skill, LAMP_XP);
     if (manager.getExperience(skill) === before) return null;
     inventory.deleteAtSlot(slot, 1);
     const used = Math.min(3, state.field(player, BIT.LAMPS_USED, 2) + 1);

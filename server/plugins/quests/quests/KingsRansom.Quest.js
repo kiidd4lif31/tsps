@@ -56,6 +56,7 @@
  *    Chivalry and Piety follow the eight knights. Telekinetic Grab, the Mastermind
  *    interface, and the trial witnesses are still not here.
  */
+const FixedXp = require("../../modes/xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
 module.exports = function registerKingsRansomQuest(api) {
   const {
     CacheDefinitions,
@@ -1305,7 +1306,7 @@ module.exports = function registerKingsRansomQuest(api) {
           // Spent only when the XP lands: an XP lock or an area's gate keeps the lamp.
           const skills = player.getSkillManager();
           const before = skills.getExperience(skill);
-          skills.addExperience(skill, LAMP_XP, true);
+          FixedXp.addFixedXp(skills, skill, LAMP_XP);
           if (skills.getExperience(skill) === before) return null;
           inventory.deleteAtSlot(slot, 1);
           return `You rub the lamp and feel your ${name} skill advance.`;

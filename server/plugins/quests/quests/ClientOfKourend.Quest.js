@@ -61,6 +61,7 @@
  * - the general store owners' quest variants have no trade steps in the dump, so
  *   their "Let's trade" options close the chat while the quest dialogue is active.
  */
+const FixedXp = require("../../modes/xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
 module.exports = function registerClientOfKourendQuest(api) {
   const { Animation, CountdownTask, Graphic, ItemIdentifiers, Location, NpcIdentifiers, TaskManager } = api.core;
   const { registerQuest, refreshQuestList, startTranscript } = require("../QuestRuntime");
@@ -530,7 +531,7 @@ module.exports = function registerClientOfKourendQuest(api) {
     if (inventory.get(slot) !== item) return null;
     const manager = player.getSkillManager();
     const before = manager.getExperience(skill);
-    manager.addExperience(skill, LAMP_XP, true);
+    FixedXp.addFixedXp(manager, skill, LAMP_XP);
     if (manager.getExperience(skill) === before) return null;
     inventory.deleteAtSlot(slot, 1);
     // Each lamp used moves veos_progress on: 7, 8, 9 (local 1001998 ticks 2140, 2150).

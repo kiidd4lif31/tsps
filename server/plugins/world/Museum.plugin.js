@@ -41,6 +41,7 @@
  *     (minigames/camdozaal/Relics.Camdozaal.js): 1 Kudos and 200 coins the first time,
  *     100 coins for a later copy.
  */
+const FixedXp = require("../modes/xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
 "use strict";
 
 const runtime = require("../quests/QuestRuntime");
@@ -945,7 +946,7 @@ function grantLampExperience(player, request, skill, name = skill.getName()) {
   }
   const before = manager.getExperience(skill);
   // The world's and the account's rates apply, as they do to the genie lamp; the message keeps the base.
-  manager.addExperience(skill, request.lamp.xp, true);
+  FixedXp.addFixedXp(manager, skill, request.lamp.xp);
   if (manager.getExperience(skill) === before) {
     player.sendMessage("You cannot gain experience in that skill right now.");
     return null;

@@ -60,6 +60,7 @@
  * Source: https://oldschool.runescape.wiki/w/Contact! and
  * https://oldschool.runescape.wiki/w/Transcript:Contact!
  */
+const FixedXp = require("../../modes/xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
 module.exports = function registerContactQuest(api) {
   const {
     Animation,
@@ -1070,7 +1071,7 @@ module.exports = function registerContactQuest(api) {
     }
     const manager = player.getSkillManager();
     const before = manager.getExperience(skill);
-    manager.addExperience(skill, LAMP_XP, true);
+    FixedXp.addFixedXp(manager, skill, LAMP_XP);
     if (manager.getExperience(skill) === before) {
       lampSessions.delete(player);
       player.getPacketSender().sendInterfaceRemoval();

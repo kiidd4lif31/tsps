@@ -27,6 +27,7 @@
  * vegetables; the capture only feeds manta rays), reading a tome with pages missing (it says
  * what Check says), searching a shelf before starting, the refusal and sale messages.
  */
+const FixedXp = require("../../modes/xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
 module.exports = function registerInSearchOfKnowledgeQuest(api) {
   const {
     Animation, DialogueChainBuilder, NpcDialogue,
@@ -744,7 +745,7 @@ module.exports = function registerInSearchOfKnowledgeQuest(api) {
         if (!player.getInventory().contains(itemId)) return null;
         const manager = player.getSkillManager();
         const before = manager.getExperience(skill);
-        manager.addExperience(skill, LAMP_XP, true);
+        FixedXp.addFixedXp(manager, skill, LAMP_XP);
         if (manager.getExperience(skill) === before) {
           player.sendMessage("You cannot gain experience in that skill right now.");
           return null;

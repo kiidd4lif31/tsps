@@ -10,6 +10,7 @@
  * { player, itemId, allowed }) and hear of each lamp used ("quest-lamps:used" { player, itemId }). The line is
  * Shield of Arrav's recorded one (revision 243 capture ShieldOfArrav-BlackArmGang tick 1474).
  */
+const FixedXp = require("../modes/xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
 const LAMP_IDS = Object.freeze({
   BLACK_KNIGHTS_FORTRESS: 34748,
   DEMON_SLAYER: 34749,
@@ -63,7 +64,7 @@ function grant(player, request, skill, name = skill.getName()) {
   if (inventory.get(request.slot) !== request.item) return null;
   const manager = player.getSkillManager();
   const before = manager.getExperience(skill);
-  manager.addExperience(skill, request.lamp.xp, true);
+  FixedXp.addFixedXp(manager, skill, request.lamp.xp);
   if (manager.getExperience(skill) === before) {
     player.sendMessage("You cannot gain experience in that skill right now.");
     return null;

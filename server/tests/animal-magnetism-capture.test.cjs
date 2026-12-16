@@ -609,7 +609,8 @@ test("the blessed axe cuts twigs, more than one (3426-3435)", async (t) => {
   await chop(f);
   await chop(f);
   assert.equal(count(f, I.UNDEAD_TWIGS), 2);
-  assert.equal(xp(f, Skill.WOODCUTTING) - before, 10);
+  // Val's world: cutting is action XP, so 5 a twig at the 15x skilling rate.
+  assert.equal(xp(f, Skill.WOODCUTTING) - before, 2 * 5 * 15);
   assert.deepEqual(f.animations.map((a) => a.id), [5383, 5383]);
   const cut = f.messages.filter((message) => message.text === "You cut some undead twigs.");
   assert.equal(cut.length, 2);
@@ -797,7 +798,8 @@ test("the pattern, the container (3577) and the reward (3580-3582)", async (t) =
   assert.equal(count(f, I.A_CONTAINER), 1);
   assert.equal(count(f, I.A_PATTERN) + count(f, I.HARD_LEATHER) + count(f, I.POLISHED_BUTTONS), 0);
   assert.deepEqual(sounds(f).slice(-1), [3278]);
-  assert.equal(xp(f, Skill.CRAFTING) - crafting, 50);
+  // Val's world: building the container is a Crafting action, so its 50 XP takes the 15x skilling rate.
+  assert.equal(xp(f, Skill.CRAFTING) - crafting, 50 * 15);
   assert.equal(f.messages.length, from, "no message");
   assert.equal(f.animations.length, 0, "no animation");
   assert.equal(h.stage(f), 230);
@@ -813,10 +815,12 @@ test("the pattern, the container (3577) and the reward (3580-3582)", async (t) =
   assert.equal(h.stage(f), 240);
   assert.equal(count(f, I.A_CONTAINER), 0);
   assert.equal(count(f, I.AVAS_ACCUMULATOR), 1);
-  assert.deepEqual([Skill.CRAFTING, Skill.FLETCHING, Skill.SLAYER, Skill.WOODCUTTING].map((skill, index) => xp(f, skill) - skills[index]), [1000, 1000, 1000, 2500]);
+  assert.deepEqual([Skill.CRAFTING, Skill.FLETCHING, Skill.SLAYER, Skill.WOODCUTTING].map((skill, index) => xp(f, skill) - skills[index]), [0, 0, 0, 0], "Val's world: no quest completion XP");
   // The scroll's lines in the recorded order (3582).
   const scroll = f.calls.filter((call) => call.name === "sendString" && (call.args[1] >> 16) === 153).map((call) => call.args[0]).filter(Boolean);
-  assert.deepEqual(scroll.slice(-6), ["1 Quest Point", "2,500 Woodcutting XP", "1,000 Crafting XP", "1,000 Fletching XP", "1,000 Slayer XP", "An Ava's Device"]);
+  // Val's world: the scroll lists no quest XP.
+  assert.deepEqual(scroll.slice(-2), ["1 Quest Point", "An Ava's Device"]);
+  assert.ok(!scroll.some((line) => /\bXP\b/.test(line)), "no XP lines on the scroll");
   assert.ok(texts(f).some((text) => /Congratulations, you've completed a quest/.test(text)));
 });
 

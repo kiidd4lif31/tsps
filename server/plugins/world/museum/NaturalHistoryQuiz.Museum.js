@@ -21,6 +21,7 @@
  * (13-16) model components got no rotate-speed packet in that capture, so they are left
  * still rather than spun by guess. The vm_kudos HUD is mounted by the museum plugin.
  */
+const FixedXp = require("../../modes/xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
 "use strict";
 
 const runtime = require("../../quests/QuestRuntime");
@@ -265,8 +266,8 @@ function grantPendingXp(player) {
   if (!stateOf(player).xpPending) return;
   writeState(player, { xpPending: false });
   const skills = player.getSkillManager();
-  skills.addExperience(core.Skill.SLAYER, REWARD_XP, true);
-  skills.addExperience(core.Skill.HUNTER, REWARD_XP, true);
+  FixedXp.addFixedXp(skills, core.Skill.SLAYER, REWARD_XP);
+  FixedXp.addFixedXp(skills, core.Skill.HUNTER, REWARD_XP);
 }
 
 function rewardXpTask(player) {

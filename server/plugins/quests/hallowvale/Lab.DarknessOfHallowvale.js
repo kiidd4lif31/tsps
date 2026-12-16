@@ -28,6 +28,7 @@
  *   "...here's a little something..." the quest completes, the tome takes the message's slot and
  *   ramble_npcs_visible 3412 = 1 (t7755).
  */
+const FixedXp = require("../../modes/xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
 module.exports = function attachLab(context) {
   const { api, state, common, STAGE, VARBIT, PAGE } = context;
   const { ItemIdentifiers: I, Location, Item, HitDamage, HitMask } = api.core;
@@ -752,7 +753,7 @@ module.exports = function attachLab(context) {
     }
     const skills = player.getSkillManager();
     const before = skills.getExperience(skill);
-    skills.addExperience(skill, TOME_CHAPTER_XP, true);
+    FixedXp.addFixedXp(skills, skill, TOME_CHAPTER_XP);
     if (skills.getExperience(skill) === before) return null;
     player.setAttribute(TOME_CHAPTERS_ATTRIBUTE, read + 1);
     const next = TOMES[read + 1];

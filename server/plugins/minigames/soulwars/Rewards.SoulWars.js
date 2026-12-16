@@ -13,6 +13,7 @@
  * His Trade option shows once the player has seen his demonstration (varbit
  * soul_wars_finished_tutorial; Tutorial.SoulWars).
  */
+const FixedXp = require("../../modes/xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
 const Common = require("./Common.SoulWars");
 
 const SHOP_ID = 1464;
@@ -152,7 +153,7 @@ function buyXp({ player, slot }) {
     return true;
   }
   Common.addVarp(player, "zeal_tokens", -cost);
-  player.getSkillManager().addExperience(Common.core.Skill[skill], xp, true);
+  FixedXp.addFixedXp(player.getSkillManager(), Common.core.Skill[skill], xp);
   const name = skill.charAt(0) + skill.slice(1).toLowerCase();
   player.sendMessage(message("xp", { xp: xp.toLocaleString("en-GB"), skill: name }));
   synth(player, "bought");

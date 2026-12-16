@@ -7,6 +7,7 @@
  *
  * The tome is a random skill's, in the token's colour; reading it gives that colour's XP.
  */
+const FixedXp = require("../../modes/xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
 const Common = require("./Common.TempleTrekking");
 
 const CHOSEN = new Map();
@@ -151,7 +152,7 @@ function readTome(event) {
     if (inventory.getItems()[slot]?.getId?.() === itemId) inventory.setItem(slot, new Common.core.Item(-1, 0));
     else inventory.deleteNumber(itemId, 1);
     inventory.refreshItems();
-    player.getSkillManager().addExperience(Common.core.Skill[skill], Common.randomInt(...tomes.xp[tier]), true);
+    FixedXp.addFixedXp(player.getSkillManager(), Common.core.Skill[skill], Common.randomInt(...tomes.xp[tier]));
     const name = skill.charAt(0) + skill.slice(1).toLowerCase();
     Common.itemStatement(player, itemId, `After reading the magical tome, you gain some experience in ${name}. The book magically disappears.`);
     return true;

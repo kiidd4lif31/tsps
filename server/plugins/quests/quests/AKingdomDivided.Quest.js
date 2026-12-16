@@ -89,6 +89,7 @@
  *  - The Architectural Alliance miniquest does not exist here, so both lamps
  *    are always claimable (the wiki's one-lamp exception cannot trigger).
  */
+const FixedXp = require("../../modes/xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
 module.exports = function registerAKingdomDividedQuest(api) {
   const {
     Location,
@@ -2253,7 +2254,7 @@ module.exports = function registerAKingdomDividedQuest(api) {
         onConfirm: (skill, name) => {
           if (countAttribute(player, LAMPS_ATTRIBUTE) >= LAMP_CLAIMS) return null;
           const before = player.getSkillManager().getExperience(skill);
-          player.getSkillManager().addExperience(skill, LAMP_XP, true);
+          FixedXp.addFixedXp(player.getSkillManager(), skill, LAMP_XP);
           if (player.getSkillManager().getExperience(skill) === before) {
             player.sendMessage("You cannot gain experience in that skill right now.");
             return null;

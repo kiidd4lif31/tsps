@@ -1,6 +1,7 @@
 /** The Ides of Milk: OSRS capture 4153 (revision 238); cache revision 241 ids.
  * Capture facts and verification: docs/ides-of-milk.md.
  */
+const FixedXp = require("../../modes/xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
 const { sendBossKillCount } = require("../../interface/BossKillCount.plugin");
 module.exports = function registerIdesOfMilkQuest(api) {
   const {
@@ -977,7 +978,7 @@ module.exports = function registerIdesOfMilkQuest(api) {
     if (inventory.get(slot) !== item) return null;
     const manager = player.getSkillManager();
     const before = manager.getExperience(skill);
-    manager.addExperience(skill, LAMP_XP, true);
+    FixedXp.addFixedXp(manager, skill, LAMP_XP);
     if (manager.getExperience(skill) === before) return null;
     inventory.deleteAtSlot(slot, 1);
     player.setAttribute(LAMP_USED_ATTRIBUTE, 1);

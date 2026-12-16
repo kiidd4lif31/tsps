@@ -5,6 +5,7 @@
  * its reward's (Wiki "Event lamp": 25,000 or 100,000 in any skill, before multipliers); the two
  * share one item, so an unrubbed lamp is worth the largest claimed amount not yet taken.
  */
+const FixedXp = require("../xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
 const Common = require("./Common.GridMaster");
 const Grid = require("./Grid.GridMaster");
 
@@ -60,7 +61,7 @@ function grant(player, request, skill, name = skill.getName()) {
   if (inventory.get(request.slot) !== request.item) return null;
   const manager = player.getSkillManager();
   const before = manager.getExperience(skill);
-  manager.addExperience(skill, request.amount, true);
+  FixedXp.addFixedXp(manager, skill, request.amount);
   if (manager.getExperience(skill) === before) return null;
   inventory.deleteAtSlot(request.slot, 1);
   player.setAttribute(RUBBED_ATTRIBUTE, [...(player.getAttribute(RUBBED_ATTRIBUTE) ?? []), request.amount]);

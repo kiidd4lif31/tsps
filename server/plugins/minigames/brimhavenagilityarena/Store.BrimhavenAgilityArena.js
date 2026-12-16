@@ -20,6 +20,7 @@
  *   the transcript names one [number] for both, so this converts 1:1.
  */
 
+const FixedXp = require("../../modes/xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
 const Shared = require("./Shared.BrimhavenAgilityArena");
 
 const JACKIE = "Pirate Jackie the Fruit";
@@ -100,7 +101,7 @@ function describe(request) {
 function canBuy(request) {
   if (request.shop !== STORE || request.stock !== STOCK.XP) return;
   request.unlock = true;
-  if (!request.player.getSkillManager().canGainExperience(Shared.core().Skill.AGILITY, TICKET_XP)) {
+  if (!FixedXp.canGainFixedXp(request.player.getSkillManager(), Shared.core().Skill.AGILITY, TICKET_XP)) {
     request.player.sendMessage("You cannot gain experience in that skill right now.");
     request.cancel = true;
   }
@@ -121,7 +122,8 @@ function purchase(request) {
   if (request.shop !== STORE) return;
   if (request.stock === STOCK.XP) {
     request.handled = true;
-    Shared.addXp(request.player, Shared.wearsBonusGloves(request.player) ? TICKET_XP * Shared.GLOVES_XP_BONUS : TICKET_XP);
+    // A ticket buys a set amount of Agility XP: a fixed reward, not multiplied by the rates.
+    FixedXp.asFixedReward(() => Shared.addXp(request.player, Shared.wearsBonusGloves(request.player) ? TICKET_XP * Shared.GLOVES_XP_BONUS : TICKET_XP));
   } else if (request.stock === STOCK.RECOLOUR) {
     request.handled = true;
     recolour(request.player);

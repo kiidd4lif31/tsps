@@ -23,6 +23,7 @@
  * inventory message; a player at stage 210 without the translated notes gets the research notes again; the
  * second chicken's hand-in joins Ava's lines from "Amazing! Success!" on.
  */
+const FixedXp = require("../../modes/xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
 const LINES = require("./data/lines.json").lines;
 
 const P = "the-alive-undead-chickens-";
@@ -530,7 +531,7 @@ function createTalk(api, common, { scene, devices }) {
     if (who === "ava" && event.text === magnet && common.stage(player) === STAGE.MAGNET && has(player, ITEM.MAGNET)) {
       // The magnet, its XP and the stage all go with the message (2803).
       take(player, ITEM.MAGNET);
-      player.getSkillManager().addExperiences(Skill.CRAFTING, 50);
+      FixedXp.addFixedXp(player.getSkillManager(), Skill.CRAFTING, 50);
       common.advance(player, STAGE.TREE);
     }
   }

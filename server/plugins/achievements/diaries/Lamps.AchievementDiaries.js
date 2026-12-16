@@ -3,6 +3,7 @@
  * rub, choose a skill on the xpreward interface (plugins/interface/XpReward.plugin.js) - which
  * offers only skills at the lamp's level - and gain the lamp's experience.
  */
+const FixedXp = require("../../modes/xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
 const { LAMPS } = require("./Data.AchievementDiaries");
 
 const pending = new WeakMap();
@@ -29,7 +30,7 @@ function grant(player, request, skill, name = skill.getName()) {
   const manager = player.getSkillManager();
   if (manager.getMaxLevel(skill) < request.lamp.minLevel) return null;
   const before = manager.getExperience(skill);
-  manager.addExperience(skill, request.lamp.xp, true);
+  FixedXp.addFixedXp(manager, skill, request.lamp.xp);
   if (manager.getExperience(skill) === before) {
     player.sendMessage("You cannot gain experience in that skill right now.");
     return null;

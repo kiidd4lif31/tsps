@@ -28,6 +28,7 @@
  * Rewards per the capture: 1 Quest point, 4,500 Hunter, 800 Construction and 500 Herblore
  * XP, and access to Master Tier Hunters' Rumours.
  */
+const FixedXp = require("../../modes/xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
 module.exports = function registerAtFirstLightQuest(api) {
   const {
     Animation, CountdownTask, DialogueChainBuilder, Equipment, ItemStatementDialogue, NpcDefinition, ObjectDefinition,
@@ -531,7 +532,7 @@ module.exports = function registerAtFirstLightQuest(api) {
         take(player, JERBOA_TAIL_ITEM_ID);
         player.performAnimation(new Animation(REPAIR_ANIMATION));
         player.getPacketSender().sendSound(REPAIR_SOUND, 1, 0);
-        player.getSkillManager().addExperiences(Skill.CRAFTING, REPAIR_CRAFTING_XP);
+        FixedXp.addFixedXp(player.getSkillManager(), Skill.CRAFTING, REPAIR_CRAFTING_XP);
         return;
       default:
         return;

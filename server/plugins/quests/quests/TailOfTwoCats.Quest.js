@@ -54,6 +54,7 @@
  *  - Object prompts the transcript lacks (needing 4 seeds/a dibber, no logs in the
  *    fireplace, not holding a vial) use plain game messages.
  */
+const FixedXp = require("../../modes/xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
 module.exports = function registerTailOfTwoCatsQuest(api) {
   const {
     Equipment,
@@ -1173,7 +1174,7 @@ module.exports = function registerTailOfTwoCatsQuest(api) {
     if (player.getInventory().get(slot) !== item) return null;
     const manager = player.getSkillManager();
     const before = manager.getExperience(skill);
-    manager.addExperience(skill, LAMP_EXPERIENCE, true);
+    FixedXp.addFixedXp(manager, skill, LAMP_EXPERIENCE);
     if (manager.getExperience(skill) === before) return null;
     player.getInventory().deleteAtSlot(slot, 1);
     return `You have been awarded ${LAMP_EXPERIENCE} ${name ?? skill.getName()} XP!`;

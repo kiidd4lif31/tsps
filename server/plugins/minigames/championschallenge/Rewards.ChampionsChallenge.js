@@ -1,4 +1,5 @@
 "use strict";
+const FixedXp = require("../../modes/xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
 
 /**
  * What a champion is worth, as captured for the Giant (rsprox recording 2180) and from the Wiki:
@@ -55,8 +56,8 @@ function speak(player, npcId, text, then = null) {
 function giveXp(player, xp) {
   const { Skill } = Common.core;
   const skills = player.getSkillManager();
-  skills.addExperience(Skill.HITPOINTS, xp, true);
-  skills.addExperience(Skill.SLAYER, xp, true);
+  FixedXp.addFixedXp(skills, Skill.HITPOINTS, xp);
+  FixedXp.addFixedXp(skills, Skill.SLAYER, xp);
 }
 
 /** The champions_scroll reward interface, as captured. */

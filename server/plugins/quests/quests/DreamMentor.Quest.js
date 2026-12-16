@@ -52,6 +52,7 @@
  *  - "Our lives" has no Read text, the vial/potion handovers use plain game
  *    messages.
  */
+const FixedXp = require("../../modes/xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
 module.exports = function registerDreamMentorQuest(api) {
   const {
     CacheDefinitions,
@@ -1194,7 +1195,7 @@ module.exports = function registerDreamMentorQuest(api) {
         // XP can be refused (an XP lock, a minigame, max XP): the lamp is kept, as A Kingdom Divided's lamps do.
         const skills = player.getSkillManager();
         const before = skills.getExperience(skill);
-        skills.addExperience(skill, DREAMY_LAMP_XP, true);
+        FixedXp.addFixedXp(skills, skill, DREAMY_LAMP_XP);
         if (skills.getExperience(skill) === before) {
           player.sendMessage("You cannot gain experience in that skill right now.");
           return null;

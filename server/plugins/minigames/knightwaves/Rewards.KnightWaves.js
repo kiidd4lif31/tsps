@@ -1,4 +1,5 @@
 "use strict";
+const FixedXp = require("../../modes/xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
 
 /**
  * Completion rewards (Wiki, Knight Waves Training Ground): 20,000 XP in Attack, Strength,
@@ -15,7 +16,7 @@ function complete({ player }) {
   if (skills) {
     for (const name of ["ATTACK", "STRENGTH", "DEFENCE", "HITPOINTS"]) {
       const skill = Common.core.Skill?.[name];
-      if (skill !== undefined) skills.addExperiences(skill, Common.REWARD_XP);
+      if (skill !== undefined) FixedXp.addFixedXp(skills, skill, Common.REWARD_XP);
     }
   }
   player.sendMessage?.(Common.MESSAGES.reward);

@@ -1,4 +1,5 @@
 "use strict";
+const FixedXp = require("../../modes/xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
 const C = require("./Context.Hunter"), { H } = C;
 const tasks = require("../data/rumour-data.json"), loot = require("../data/sack-loot.json");
 // The league areas (their ids by key), so a league character only gets a rumour whose creature lives in an area they unlocked.
@@ -97,7 +98,7 @@ function assign(player, index, npcId = masters()[index][0]) {
     // Content may change the rumour's XP ("hunter:rumour-reward" { player, tier, xp }, a league relic's double).
     const reward = { player, tier: master[2], xp: (player.getSkillManager().getMaxLevel(H.core.Skill.HUNTER)+5)*master[3] };
     H.api?.emitCustomEvent?.("hunter:rumour-reward", reward);
-    player.getSkillManager().addExperiences(H.core.Skill.HUNTER,reward.xp);
+    FixedXp.addFixedXp(player.getSkillManager(), H.core.Skill.HUNTER, reward.xp);
     s.completed++; s.previous = current.task; delete s.assignments[index];
     player.sendMessage(`You have completed <col=ff3045>${s.completed}</col> rumours for the Hunter Guild.`);
     // "hunter:rumour-completed" { player, completed }: one more (a league's "Complete 10 Hunter Rumours").

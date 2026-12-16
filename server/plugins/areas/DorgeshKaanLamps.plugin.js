@@ -1,4 +1,5 @@
 "use strict";
+const FixedXp = require("../modes/xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
 
 // Dorgesh-Kaan's broken lamps (Wiki: Lamp (Dorgesh-Kaan), Light orb). Ten of the city's 64 lamps are
 // broken for each player; using a light orb on one (or its Fix option) needs 52 Firemaking and 52
@@ -128,16 +129,16 @@ function fix(player, objectId) {
   const manager = player.getSkillManager();
   const fixed = (Number(player.getAttribute(FIXED_ATTRIBUTE)) || 0) + 1;
   player.setAttribute(FIXED_ATTRIBUTE, fixed);
-  manager.addExperiences(core.Skill.FIREMAKING, XP);
-  manager.addExperiences(core.Skill.CRAFTING, XP);
+  FixedXp.addFixedXp(manager, core.Skill.FIREMAKING, XP);
+  FixedXp.addFixedXp(manager, core.Skill.CRAFTING, XP);
   const next = brokenNames.filter(name => name !== lamp.name);
   next.push(pickWorking(next, lamp.name));
   player.setAttribute(BROKEN_ATTRIBUTE, next);
   // The Wiki: "a filtered chatbox message will appear after every lamp fixed".
   player.getPacketSender().sendTypedMessage(core.ChatType.SPAM, `You replace the orb. Total lights fixed: ${fixed.toLocaleString("en-GB")}`);
   if (fixed % BATCH === 0) {
-    manager.addExperiences(core.Skill.FIREMAKING, BATCH_XP);
-    manager.addExperiences(core.Skill.CRAFTING, BATCH_XP);
+    FixedXp.addFixedXp(manager, core.Skill.FIREMAKING, BATCH_XP);
+    FixedXp.addFixedXp(manager, core.Skill.CRAFTING, BATCH_XP);
     player.sendMessage(BATCH_MESSAGE);
   }
   sync(player, currentPart(player) ?? lamp.part);

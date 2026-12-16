@@ -3,6 +3,7 @@
  * docs/f2p-coastal-parity.md (rsprox 20260815T221841 rev 240, 20261016T092607 and
  * 20261022T184907 rev 241).
  */
+const FixedXp = require("../../modes/xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
 module.exports = function registerXMarksTheSpotQuest(api) {
   const { giveReward } = require("../QuestRuntime");
   const { Animation, ItemIdentifiers, NpcIdentifiers, WorldDefinition, ItemStatementDialogue, DialogueChainBuilder, Sound, Sounds } = api.core;
@@ -652,7 +653,7 @@ module.exports = function registerXMarksTheSpotQuest(api) {
     if (inventory.get(slot) !== item) return null;
     const manager = player.getSkillManager();
     const before = manager.getExperience(skill);
-    manager.addExperience(skill, LAMP_XP, true);
+    FixedXp.addFixedXp(manager, skill, LAMP_XP);
     if (manager.getExperience(skill) === before) return null;
     inventory.deleteAtSlot(slot, 1);
     player.setAttribute(LAMP_USED_ATTRIBUTE, 1);

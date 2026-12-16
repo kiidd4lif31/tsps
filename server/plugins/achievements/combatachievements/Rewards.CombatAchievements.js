@@ -18,6 +18,7 @@
  * chosen skill's experience comes with "<col=0000ff>Your wish has been granted!</col><br>You have
  * been awarded 5,000 Runecraft experience!". Experience and level per tier from the Wiki.
  */
+const FixedXp = require("../../modes/xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
 const Data = require("./Data.CombatAchievements");
 const Progress = require("./Progress.CombatAchievements");
 
@@ -303,7 +304,7 @@ function grantLamp(player, request, skill, name = skill.getName()) {
   const manager = player.getSkillManager();
   if (manager.getMaxLevel(skill) < request.minLevel) return null;
   const before = manager.getExperience(skill);
-  manager.addExperience(skill, request.experience, true);
+  FixedXp.addFixedXp(manager, skill, request.experience);
   if (manager.getExperience(skill) === before) {
     player.sendMessage("You cannot gain experience in that skill right now.");
     return null;

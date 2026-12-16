@@ -1,3 +1,4 @@
+const FixedXp = require("../../modes/xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
 // Void Knights' Reward Options (cache interface 243). Client scripts 2771/2776 draw every row
 // from the cache: enum 2285 names the 32 options, enum 2286 their point costs, varp 261 the
 // points. Picking a row then Confirm creates a dynamic child of 243:6 whose slot is the option,
@@ -150,7 +151,7 @@ function claimReward(player, option) {
     const skill = statSkill(reward.stat);
     const xp = xpPerPoint(reward.stat, player.getSkillManager().getMaxLevel(skill)) * reward.points * reward.bonus;
     setPoints(player, getPoints(player) - reward.points);
-    player.getSkillManager().addExperience(skill, xp, true);
+    FixedXp.addFixedXp(player.getSkillManager(), skill, xp);
     sendExperienceRewards(player);
     return true;
   }

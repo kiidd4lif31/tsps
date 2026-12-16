@@ -19,6 +19,7 @@
  */
 const { CacheDefinitions } = require("../../src/main/typescript/elvarg/game/cache/CacheDefinitions");
 const { Skill } = require("../../src/main/typescript/elvarg/game/model/Skill");
+const { SkillManager } = require("../../src/main/typescript/elvarg/game/content/skill/SkillManager");
 const { Sound } = require("../../src/main/typescript/elvarg/game/Sound");
 const { Sounds } = require("../../src/main/typescript/elvarg/game/Sounds");
 const { DialogueChainBuilder } = require("../../src/main/typescript/elvarg/game/model/dialogues/builders/DialogueChainBuilder");
@@ -107,7 +108,8 @@ function confirm(event) {
   }
   pending.delete(player);
   const sender = player.getPacketSender();
-  const text = request.onConfirm(skill, statName(skill));
+  // A lamp, tome or book pays its stated XP: a fixed reward that a world's rates do not multiply.
+  const text = SkillManager.asFixedReward(() => request.onConfirm(skill, statName(skill)));
   sender.sendInterfaceRemoval();
   if (!text) {
     sender.sendVarbit(BUSY_VARBIT, 0);

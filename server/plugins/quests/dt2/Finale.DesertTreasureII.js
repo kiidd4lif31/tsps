@@ -6,6 +6,7 @@
  * ancient lamps. The main quest file keeps the shared state and calls in through the returned
  * functions.
  */
+const FixedXp = require("../../modes/xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
 module.exports = function registerDesertTreasureIIFinale(api, dt2) {
   const { createQuestLockpicking } = require("../QuestLockpicking");
   const { setCutsceneInterface } = require("../QuestScenes");
@@ -1005,7 +1006,7 @@ module.exports = function registerDesertTreasureIIFinale(api, dt2) {
       return;
     }
     const before = skills.getExperience(skill);
-    skills.addExperience(skill, LAMP_XP, true);
+    FixedXp.addFixedXp(skills, skill, LAMP_XP);
     if (skills.getExperience(skill) === before) return;
     inventory.deleteAtSlot(slot, 1);
     const used = lampsUsed(p);

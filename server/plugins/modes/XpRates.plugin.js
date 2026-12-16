@@ -97,30 +97,16 @@ function post99(player, skill, mode, combat) {
 }
 
 /**
- * Fixed-amount rewards pay their stated XP, as in OSRS: lamps, tomes and books chosen through the
- * XP reward window, quest completion rewards (onReward), and NPC hand-ins that pay a set amount
- * (Barlak's bones and shells). They are told apart by the call that granted the XP.
+ * Fixed-amount rewards pay their stated XP, as in OSRS: lamps and tomes chosen through the XP reward
+ * window, diary and random-event lamps, and set hand-in amounts (Ava's magnet, the Mahogany Homes
+ * bonus, Agility Arena tickets...). Content grants them with SkillManager.addFixedExperience or inside
+ * SkillManager.asFixedReward, which XpRates sees as SkillManager.isFixedRewardScope(); only XP from actions takes the rates.
+ * Quest completion XP never reaches here: QuestRuntime drops it (Val's world gives quests no XP).
  */
-const FIXED_REWARD_FRAMES = [
-  /plugins\/interface\/XpReward\.plugin\.js/,
-  /QuestRuntime\.js:\d+/,
-  /plugins\/npcs\/Barlak\.plugin\.js/,
-  /confirmLamp/,
-];
-
-function isFixedReward() {
-  const stack = String(new Error().stack ?? "");
-  const frames = stack.split("\n").slice(2);
-  if (frames.some((frame) => /plugins\/interface\/XpReward\.plugin\.js/.test(frame) || /confirmLamp/.test(frame))) return true;
-  if (frames.some((frame) => /plugins\/npcs\/Barlak\.plugin\.js/.test(frame))) return true;
-  // A quest completion reward: QuestRuntime's complete() calling the quest's onReward.
-  const runtime = frames.findIndex((frame) => /QuestRuntime\.js/.test(frame) && /\.complete /.test(frame));
-  return runtime > 0 && frames.slice(0, runtime).some((frame) => /onReward/.test(frame));
-}
-
 function experience(event) {
   if (!event?.player) return;
-  if (isFixedReward()) return;
+  // A fixed reward (a lamp, a tome, a set hand-in) pays its stated XP: SkillManager.asFixedReward marks it.
+  if (api.core?.SkillManager?.isFixedRewardScope?.() === true) return;
   const mode = modeOf(event.player);
   const combat = isCombatSkill(event.skill);
   const kind = combat ? "combat" : "skilling";

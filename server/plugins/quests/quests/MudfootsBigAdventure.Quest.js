@@ -10,6 +10,7 @@
  * Cache: quest row 218 (dbrow 17230 quest_mudfootsbigadventure), stage varbit mba (16779) with live's values
  * 2-32 (Common.STAGE), completion 32.
  */
+const FixedXp = require("../../modes/xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
 module.exports = function registerMudfootsBigAdventureQuest(api) {
   const { Item, ItemIdentifiers, Skill } = api.core;
   const { registerQuest, refreshQuestList } = require("../QuestRuntime");
@@ -189,7 +190,7 @@ module.exports = function registerMudfootsBigAdventureQuest(api) {
     if (inventory.get(lamp.slot) !== lamp.item) return;
     const manager = player.getSkillManager();
     const before = manager.getExperience(skill);
-    manager.addExperience(skill, LAMP_XP, true);
+    FixedXp.addFixedXp(manager, skill, LAMP_XP);
     if (manager.getExperience(skill) === before) {
       // Ours: as the other lamps say it when experience cannot be gained.
       player.sendMessage("You cannot gain experience in that skill right now.");
