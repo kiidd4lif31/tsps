@@ -202,6 +202,8 @@ class TightropeRoom extends Raid.Room {
 }
 
 Raid.registerRoom("DEATHLY_ROOM", TightropeRoom);
+// Raids:bossOnly skips the room: the barrier's points.
+Raid.registerSkippedRoomPoints("DEATHLY_ROOM", () => BARRIER_POINTS);
 
 function roomOf(player) {
   const room = Raid.raidOf(player)?.roomAt(player.getLocation());

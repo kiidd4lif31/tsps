@@ -593,8 +593,15 @@ function displayName(player) {
   return player.getDisplayName();
 }
 
+/** World setting `Raids:bossOnly` (the Raids plugin): only combat rooms and the Olm. On unless set false. */
+const BOSS_ONLY_CONFIG = "Raids:bossOnly";
+
+function bossOnly() {
+  return api()?.getPluginConfig?.(BOSS_ONLY_CONFIG, true) !== false;
+}
+
 module.exports = {
-  bind, core, api,
+  bind, core, api, bossOnly, BOSS_ONLY_CONFIG,
   OUTSIDE, MOUNT_QUIDAMORTEM, OBJECT, NPC, INTERFACE, VARBIT, VARP, SCRIPT, BOARD_ROWS, MAX_RAIDERS,
   MAX_POINTS, PARTY_SKILLS, ATTR, OVERLAY_UID, MAIN_MODAL_UID, EVENT,
   LAYOUT_POOL, LAYOUT_NAMES, isRaidItem, restoreStats, loc, inBox, onMount, cycle, later, repeat, statement, options, raidNotice, raidMessage, fadeMove, sound,

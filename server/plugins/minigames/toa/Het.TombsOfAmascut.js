@@ -937,9 +937,16 @@ function sendStoredPickaxeOnLogin({ player }) {
   if (player.getAttribute(ATTR_STORED_PICKAXE)) sendStoredPickaxe(player);
 }
 
+/** Raids:bossOnly skips the room: the party's points for breaking a seal of its size. */
+function skippedPoints(raid) {
+  const size = Math.max(1, raid.original?.size ?? raid.players.length);
+  return SEAL_HITPOINTS[Math.min(size, SEAL_HITPOINTS.length) - 1] * SEAL_POINTS;
+}
+
 module.exports = function registerHetPuzzle(api) {
   Shared.bind(api);
   Raid.registerRoom("HET_PUZZLE", HetPuzzleRoom);
+  Raid.registerSkippedRoomPoints("HET_PUZZLE", skippedPoints);
   Raid.registerRaidItems(MIRROR_ITEM);
   for (const clickType of [1, 2, 3, 4]) api.onObjectClick([MIRROR, MIRROR_DIRTY], clickType, useMirrorObject);
   api.onObjectClick([BREAKABLE_RISING - 1, BREAKABLE_END_RISING - 1], 1, mineBarrier);

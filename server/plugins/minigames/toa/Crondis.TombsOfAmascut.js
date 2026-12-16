@@ -666,10 +666,17 @@ function describeEncounters({ npcIds }) {
   for (const id of [N.CROCODILE_5]) npcIds.add(id);
 }
 
+/** Raids:bossOnly skips the room: the party's points for filling a palm of its size (a point a water). */
+function skippedPoints(raid) {
+  const size = Math.max(1, raid.original?.size ?? raid.players.length);
+  return WATER_FIRST_PLAYER + (size - 1) * WATER_PER_EXTRA_PLAYER;
+}
+
 module.exports = function registerCrondisPuzzle(api) {
   Shared.bind(api);
   api.onCustomEvent("bestiary:encounters", describeEncounters);
   Raid.registerRoom("CRONDIS_PUZZLE", CrondisPuzzleRoom);
+  Raid.registerSkippedRoomPoints("CRONDIS_PUZZLE", skippedPoints);
   Raid.registerRaidItems(CONTAINER);
   Shared.onObject(api, "Waterfall", useWaterfall);
   api.onNpcInteraction("<col=00ffff>Palm of Resourcefulness</col>", { Water: waterPalm });

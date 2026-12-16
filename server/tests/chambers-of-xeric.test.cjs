@@ -48,9 +48,13 @@ function channelView(key) {
 /** A test's answer to "group-pvm:can-start" (Group Ironman's rules), or null for none. */
 let groupPvm = null;
 
+/** Raids:bossOnly for the raids these tests build: off (the OSRS layout) but where a test turns it on. */
+let bossOnlyRaids = false;
+
 function fakeApi() {
   return {
     core: PluginManager.getCoreApi(),
+    getPluginConfig: (key, fallback) => (key === Shared.BOSS_ONLY_CONFIG ? bossOnlyRaids : fallback),
     emitCustomEvent(name, payload) {
       if (name === 'side-channels:replace-chat-channel') {
         payload.player.sideChannelGroup = payload.group;
@@ -1223,4 +1227,81 @@ test('Tekton is never frozen or bound (Wiki: "immune to binding effects, should 
   assert.equal(spawned.hasFlag('combat:unfreezable'), true);
   core.CombatFactory.freezeTicks(spawned, 20, null, null, 'bind');
   assert.equal(spawned.getTimers().has(core.TimerKey.FREEZE), false);
+});
+
+
+test('boss-only layouts (Raids:bossOnly): start, the drawn combat rooms and the end on each floor, snaked in the grid', () => {
+  const check = (layout, label) => {
+    assert.equal(layout.bossOnly, true, label);
+    const { width, height } = Layout.sizeOf(layout);
+    assert.ok(width <= 16 && height <= 8, `${label}: fits the usual 16x8 chunks (${width}x${height})`);
+    layout.floors.forEach((floor, index) => {
+      const kinds = floor.map((chunk) => Layout.ROOMS[chunk.room].kind);
+      assert.equal(kinds[0], 'start', label);
+      assert.equal(kinds.at(-1), 'end', label);
+      assert.ok(kinds.slice(1, -1).every((kind) => kind === 'combat'), `${label}: only combat rooms between (${kinds})`);
+      const tiles = new Set(floor.map((chunk) => `${chunk.x},${chunk.y}`));
+      assert.equal(tiles.size, floor.length, `${label}: no two rooms on one spot`);
+      for (let i = 1; i < floor.length; i++) {
+        const [a, b] = [floor[i - 1], floor[i]];
+        assert.equal(Math.abs(a.x - b.x) + Math.abs(a.y - b.y), 1, `${label}: room ${i} of floor ${index} joins the one before`);
+      }
+    });
+    assert.ok(layout.skipped.every((room) => Layout.PUZZLE_ROOMS.includes(room)), label);
+  };
+  for (let i = 0; i < 300; i++) {
+    for (const pool of [Shared.LAYOUT_POOL.SMALL, Shared.LAYOUT_POOL.LARGE]) {
+      const layout = Layout.forPool(pool, false, Math.random, true);
+      check(layout, layout.pattern);
+      const pattern = Layout.PATTERNS.find((candidate) => candidate.code === layout.pattern);
+      const combat = pattern.rooms.filter((room) => room.kind === 'combat').length;
+      assert.equal(layout.floors.flat().filter((chunk) => Layout.ROOMS[chunk.room].kind === 'combat').length, combat, 'every combat room the pattern draws');
+      assert.equal(layout.skipped.length, pattern.rooms.filter((room) => room.kind === 'puzzle').length, 'the pattern\'s puzzles are recorded as skipped');
+    }
+  }
+  const challenge = Layout.forPool(Shared.LAYOUT_POOL.SMALL, true, Math.random, true);
+  check(challenge, 'Challenge Mode');
+  assert.equal(challenge.challenge, true);
+  assert.equal(challenge.floors.length, 3);
+  assert.equal(challenge.floors.flat().filter((chunk) => Layout.ROOMS[chunk.room].kind === 'combat').length, 8, 'CM keeps all eight combat rooms');
+  assert.deepEqual([...challenge.skipped].sort(), [...Layout.PUZZLE_ROOMS].sort(), 'CM skips all four puzzles');
+  check(Layout.forPool(Shared.LAYOUT_POOL.FULL, false, Math.random, true), 'full');
+  assert.equal(Layout.forPool(Shared.LAYOUT_POOL.SMALL, false).bossOnly, undefined, 'off, the OSRS layout');
+});
+
+test('a boss-only raid loads without errors and starts with the skipped puzzles\' points', () => {
+  bossOnlyRaids = true;
+  try {
+    Parties.clear();
+    const leader = fakePlayer('BossOnly');
+    channelWith('BossOnly', leader);
+    Lobby.makeParty(leader);
+    leader.setAttribute(Shared.ATTR.WARNED, true);
+    Lobby.enterChambers({ player: leader });
+    const raid = Parties.partyOf(leader).raid;
+    ticks(5);
+    assert.equal(raid.layout.bossOnly, true);
+    const kinds = raid.rooms.filter((room) => room.key !== 'OLM').map((room) => Layout.ROOMS[room.key].kind);
+    assert.ok(kinds.every((kind) => ['start', 'end', 'combat'].includes(kind)), `only combat rooms: ${kinds}`);
+    assert.ok(raid.olmRoom, 'the Great Olm is still at the bottom');
+    assert.equal(raid.roomAt(leader.location)?.key, 'RAID_START');
+    const warnings = [];
+    const warn = console.warn;
+    console.warn = (...args) => warnings.push(args.map(String).join(' '));
+    try {
+      RaidUnit.startRaid({ player: leader });
+      leader.prompts.at(-1).args[1]();
+    } finally {
+      console.warn = warn;
+    }
+    assert.deepEqual(warnings, []);
+    const expected = { ICE_DEMON: 6050, CREATURE_KEEPER: 4500, DEATHLY_ROOM: 2000, CRAB_PUZZLE: 1600 };
+    const total = raid.layout.skipped.reduce((sum, key) => sum + expected[key], 0);
+    assert.ok(total > 0);
+    assert.equal(raid.pointsOf(leader), total, 'a solo raider gets every skipped puzzle\'s points');
+    assert.equal(raid.totalPoints, total);
+    raid.destroy();
+  } finally {
+    bossOnlyRaids = false;
+  }
 });

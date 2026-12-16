@@ -96,7 +96,7 @@ class NexusRoom extends Raid.Room {
         Shared.statement(player, "You can't proceed as a different path has already been selected.");
         return;
       }
-      if (raid.enterRoom(player, path.first, { leaderOnly: true })) raid.setHudPath(player, path.hud);
+      if (raid.enterRoom(player, Shared.pathStart(path), { leaderOnly: true })) raid.setHudPath(player, path.hud);
       return;
     }
     if (!raid.isLeader(player)) {
@@ -107,7 +107,10 @@ class NexusRoom extends Raid.Room {
     const go = () => {
       forfeitSupplies(raid, this);
       this.selectPath(path.key);
-      raid.enterRoom(player, path.first, { leaderOnly: true });
+      const start = Shared.pathStart(path);
+      // Raids:bossOnly: the puzzle is skipped, and its points are given as if it had been done.
+      if (start !== path.first) raid.skipRoom(path.first);
+      raid.enterRoom(player, start, { leaderOnly: true });
       raid.setHudPath(player, path.hud);
       raid.broadcast(`${Shared.displayName(player)} has chosen to walk the Path of ${path.name}. Join ${Shared.pronoun(player)}...`, player);
     };
@@ -230,7 +233,7 @@ function followIntoPath(player, path) {
   const raid = Raid.raidOf(player);
   if (!raid || !Shared.inTombs(player.getLocation())) return false;
   if (raid.roomFor(player)) return false;
-  const key = path ? path.first : "WARDENS_P1";
+  const key = path ? Shared.pathStart(path) : "WARDENS_P1";
   if (raid.roomKey !== key) {
     Shared.statement(player, "You can't proceed as a different path has already been selected.");
     return true;

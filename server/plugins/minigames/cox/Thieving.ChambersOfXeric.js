@@ -275,6 +275,8 @@ class ThievingRoom extends Raid.Room {
 }
 
 Raid.registerRoom("CREATURE_KEEPER", ThievingRoom);
+// Raids:bossOnly skips the room: the trough's least points cap (Wiki: max(4500, Thieving / 6 x 150)).
+Raid.registerSkippedRoomPoints("CREATURE_KEEPER", () => 4500);
 
 function roomOf(player) {
   const room = Raid.raidOf(player)?.roomAt(player.getLocation());

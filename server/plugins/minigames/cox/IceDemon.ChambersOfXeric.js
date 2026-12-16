@@ -484,6 +484,8 @@ class IceDemonRoom extends Raid.Room {
 }
 
 Raid.registerRoom("ICE_DEMON", IceDemonRoom);
+// Raids:bossOnly skips the room: the kindling points' cap for the raid's mode.
+Raid.registerSkippedRoomPoints("ICE_DEMON", (raid) => (raid.challenge ? POINTS.challenge : POINTS.normal).CAP);
 
 /** Ice Burst's freeze: renewed by every burst that catches the player, with its message. */
 function freeze(player) {

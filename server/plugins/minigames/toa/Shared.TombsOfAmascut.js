@@ -252,6 +252,18 @@ const PATHS = [
   { key: "CRONDIS", name: "Crondis", first: "CRONDIS_PUZZLE", entrance: { x: 3541, y: 5155 }, back: { x: 3544, y: 5154 }, spread: 0, hud: 4, levelVarbit: 14376 },
 ];
 const PATH_BY_KEY = Object.fromEntries(PATHS.map((path, index) => [path.key, { ...path, index }]));
+
+/** World setting `Raids:bossOnly` (the Raids plugin): raids skip their puzzle rooms. On unless set false. */
+const BOSS_ONLY_CONFIG = "Raids:bossOnly";
+
+function bossOnly() {
+  return api()?.getPluginConfig?.(BOSS_ONLY_CONFIG, true) !== false;
+}
+
+/** The room a path starts in: its puzzle, or with Raids:bossOnly its boss straight away. */
+function pathStart(path) {
+  return bossOnly() ? ROOMS[path.first]?.next ?? path.first : path.first;
+}
 const WARDENS_ENTRANCE = { x: 3548, y: 5134 };
 
 function loc(tile, z) {
@@ -534,6 +546,9 @@ function isProtected(player, style) {
 }
 
 module.exports = {
+  bossOnly,
+  pathStart,
+  BOSS_ONLY_CONFIG,
   walkStraight,
   skipAttackDelay,
   bind,

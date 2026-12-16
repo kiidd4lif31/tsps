@@ -333,6 +333,8 @@ class CrabsRoom extends Raid.Room {
 }
 
 Raid.registerRoom("CRAB_PUZZLE", CrabsRoom);
+// Raids:bossOnly skips the room: every crystal lit.
+Raid.registerSkippedRoomPoints("CRAB_PUZZLE", () => NEEDS.length * POINTS_PER_CRYSTAL);
 
 function smashCrab(event) {
   const crab = event.npc;

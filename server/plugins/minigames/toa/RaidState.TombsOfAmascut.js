@@ -17,6 +17,8 @@ const ATTR_RAID = "toa:raid";
 
 /** Room key -> Room subclass, filled in by the room units. */
 const roomTypes = new Map();
+/** Room key -> (raid) => the party's room points a skipped room (Raids:bossOnly) is worth. */
+const skippedRoomPoints = new Map();
 const raids = new Set();
 /** Username -> the raid they logged out of, for rejoining it. */
 const absentees = new Map();
@@ -52,6 +54,15 @@ function firstVerdict(handlers, event) {
     if (event.allow !== null) return event.allow;
   }
   return null;
+}
+
+/**
+ * A puzzle's share of points when Raids:bossOnly skips it: `points(raid)` is what a party usually
+ * earns in the room (the Het seal's hitpoints, the Crondis palm's water), on top of its completion
+ * points.
+ */
+function registerSkippedRoomPoints(key, points) {
+  skippedRoomPoints.set(key, points);
 }
 
 function registerRoom(key, RoomClass) {
@@ -1251,6 +1262,24 @@ class Raid {
     }
   }
 
+  /**
+   * A room Raids:bossOnly leaves out (a path's puzzle): every player gets its completion points and an
+   * equal share of the room points a party usually earns there (registerSkippedRoomPoints), so the
+   * loot and the purple chance stay near a full raid's. Given once per room.
+   */
+  skipRoom(key) {
+    const def = ROOMS[key];
+    if (!def || this.skippedRooms?.has(key)) return;
+    (this.skippedRooms ??= new Set()).add(key);
+    const completion = def.puzzle ? (PUZZLE_POINTS[def.path] ?? 0) : 0;
+    const party = Math.max(0, Number(skippedRoomPoints.get(key)?.(this)) || 0);
+    const share = Math.min(ROOM_POINTS_CAP, Math.floor(party / Math.max(1, this.players.length)));
+    for (const player of this.players) {
+      const member = this.member(player);
+      member.points = Math.min(TOTAL_POINTS_CAP, member.points + share + completion);
+    }
+  }
+
   /** Room points for the room the player is in (Wiki: capped at 20,000), counted once it's completed. */
   addPoints(player, amount) {
     const member = this.members.get(player);
@@ -1524,6 +1553,8 @@ module.exports = {
   Room,
   Raid,
   registerRoom,
+  registerSkippedRoomPoints,
+  PUZZLE_POINTS,
   onRaidArea,
   raidOf,
   roomOf,

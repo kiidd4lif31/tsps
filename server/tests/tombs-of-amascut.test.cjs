@@ -1745,3 +1745,49 @@ test('On a Diet refuses food, all but the corrupted shark (Wiki)', (t) => {
   assert.equal(eats(CacheDefinitions.getObjId('shark')), false);
   assert.equal(eats(CacheDefinitions.getObjId('event_corrupted_shark')), true);
 });
+
+
+test('Raids:bossOnly: a path starts at its boss, and off it starts at its puzzle', () => {
+  const Shared = require('../plugins/minigames/toa/Shared.TombsOfAmascut');
+  const { PluginManager } = require('../dist/plugins/PluginManager');
+  const core = PluginManager.getCoreApi();
+  const bosses = { SCABARAS: 'SCABARAS_BOSS', HET: 'HET_BOSS', CRONDIS: 'CRONDIS_BOSS', APMEKEN: 'APMEKEN_BOSS' };
+  try {
+    for (const [setting, expected] of [[undefined, bosses], [true, bosses], [false, null]]) {
+      Shared.bind({ core, getPluginConfig: (key, fallback) => (key === Shared.BOSS_ONLY_CONFIG && setting !== undefined ? setting : fallback) });
+      for (const path of Shared.PATHS) {
+        assert.equal(Shared.pathStart(path), expected ? expected[path.key] : path.first, `${path.key} with bossOnly ${setting}`);
+      }
+    }
+    assert.deepEqual(Object.values(bosses).map((key) => Shared.ROOMS[key].boss), ['Kephri', 'Akkha', 'Zebak', 'Ba-Ba']);
+  } finally {
+    Shared.bind({ core });
+  }
+});
+
+test('a skipped puzzle gives its completion points and the party\'s usual room points, once', () => {
+  const RaidState = require('../plugins/minigames/toa/RaidState.TombsOfAmascut');
+  // The puzzles register what their room is worth when they load.
+  const Shared = require('../plugins/minigames/toa/Shared.TombsOfAmascut');
+  const { PluginManager } = require('../dist/plugins/PluginManager');
+  const noop = new Proxy({ core: PluginManager.getCoreApi() }, { get: (target, key) => (key in target ? target[key] : () => {}) });
+  require('../plugins/minigames/toa/Het.TombsOfAmascut')(noop);
+  require('../plugins/minigames/toa/Crondis.TombsOfAmascut')(noop);
+  Shared.bind({ core: PluginManager.getCoreApi() });
+  const a = { name: 'a' };
+  const b = { name: 'b' };
+  const members = new Map([[a, { points: RaidState.START_POINTS }], [b, { points: RaidState.START_POINTS }]]);
+  const raid = Object.assign(Object.create(RaidState.Raid.prototype), {
+    players: [a, b], original: new Set(['a', 'b']), members, member: (player) => members.get(player),
+  });
+  raid.skipRoom('CRONDIS_PUZZLE');
+  // Crondis: 400 completion points, and a duo's palm (175 + 125 water, a point each) shared.
+  assert.equal(members.get(a).points, RaidState.START_POINTS + 400 + 150);
+  raid.skipRoom('CRONDIS_PUZZLE');
+  assert.equal(members.get(a).points, RaidState.START_POINTS + 550, 'given once');
+  raid.skipRoom('HET_PUZZLE');
+  // Het: no completion points; a duo's seal is 225 hitpoints at 2.5 points each.
+  assert.equal(members.get(b).points, RaidState.START_POINTS + 550 + Math.floor(225 * 2.5 / 2));
+  raid.skipRoom('SCABARAS_PUZZLE');
+  assert.equal(members.get(b).points, RaidState.START_POINTS + 550 + 281 + 300, 'Scabaras: its 300 completion points');
+});

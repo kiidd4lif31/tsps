@@ -46,6 +46,13 @@ const BUILD_DELAY = 3;
 /** rsprox CM runs: raids_timer is sent at least every 7 ticks. */
 const TIMER_REFRESH = 7;
 
+/** Room key -> (raid) => the party's points for a room Raids:bossOnly leaves out (a puzzle). */
+const skippedRoomPoints = new Map();
+
+function registerSkippedRoomPoints(key, points) {
+  skippedRoomPoints.set(key, points);
+}
+
 function registerRoom(key, RoomClass) {
   roomTypes.set(key, RoomClass);
 }
@@ -299,7 +306,7 @@ class Raid {
   // ---------------------------------------------------------------- building and entering
 
   build() {
-    const layout = Layout.forPool(this.party.layout, this.challenge, this.random);
+    const layout = Layout.forPool(this.party.layout, this.challenge, this.random, Shared.bossOnly());
     this.layout = layout;
     this.map = CoxMap.createMap(layout, this.random);
     this.map.raid = this;
@@ -386,6 +393,7 @@ class Raid {
     this.startCycle = Shared.cycle();
     for (const player of this.players) this.original.add(player.getUsername());
     this.scaling = this.scalingInputs();
+    this.awardSkippedRooms();
     for (const room of this.rooms) {
       try {
         room.load();
@@ -509,6 +517,20 @@ class Raid {
     this.points.set(name, this.pointsOf(player) + gained);
     this.totalPoints += gained;
     for (const raider of this.players) this.refreshPoints(raider);
+  }
+
+  /**
+   * Raids:bossOnly left the layout's puzzle rooms out: the points a party usually earns in each
+   * (registerSkippedRoomPoints) are shared out equally as the raid starts, so the unique chance
+   * keeps up with a full raid's.
+   */
+  awardSkippedRooms() {
+    const skipped = this.layout?.skipped ?? [];
+    const raiders = [...this.players].filter((player) => this.original.has(player.getUsername()));
+    if (skipped.length === 0 || raiders.length === 0) return;
+    const total = skipped.reduce((sum, key) => sum + Math.max(0, Number(skippedRoomPoints.get(key)?.(this)) || 0), 0);
+    const share = Math.floor(total / raiders.length);
+    for (const player of raiders) this.addPoints(player, share);
   }
 
   /** Damage points, within what the player's room still has to give. */
@@ -707,4 +729,4 @@ function takeRejoin(username) {
   return raid && !raid.destroyed && raid.original.has(username) ? raid : null;
 }
 
-module.exports = { ATTR_RAID, STAGE, DEATH, POINTS_PER_DAMAGE, Room, EntranceRoom, Raid, registerRoom, onTick, onComplete, onLeave, onRaidArea: CoxMap.onRaidArea, raidOf, all, takeRejoin, roomTypes, _test: { rejoining } };
+module.exports = { ATTR_RAID, STAGE, DEATH, POINTS_PER_DAMAGE, Room, EntranceRoom, Raid, registerRoom, registerSkippedRoomPoints, onTick, onComplete, onLeave, onRaidArea: CoxMap.onRaidArea, raidOf, all, takeRejoin, roomTypes, _test: { rejoining } };

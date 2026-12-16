@@ -223,8 +223,52 @@ function challengeLayout() {
   return fullLayout(true);
 }
 
-/** The layout a party's map pool (Shared.LAYOUT_POOL: small, large, full) generates. */
-function forPool(pool, challenge, random = Math.random) {
+/**
+ * Boss-only raids (the world setting Raids:bossOnly, not OSRS): each floor keeps its start, its
+ * combat rooms in the order drawn and its end, and drops the puzzle, scavenger and farming rooms.
+ * The kept rooms are laid out as a snake in the usual 4x2-room grid (east along the bottom row,
+ * north, then west along the top), which fits up to eight rooms. `skipped` lists the puzzle rooms
+ * the raid would have had, so their points can still be given.
+ */
+const SNAKE = ["EAST", "EAST", "EAST", "NORTH", "WEST", "WEST", "WEST"];
+
+function snakeFloor(rooms, lastFloor) {
+  const palette = new Palette("EAST");
+  rooms.forEach((room, index) => palette.add(room, index < rooms.length - 1 ? SNAKE[index] : "SOUTH", lastFloor));
+  palette.crop();
+  return palette.chunks;
+}
+
+function bossOnly(floors) {
+  const kept = (room) => ["start", "end", "combat"].includes(ROOMS[room].kind);
+  const skipped = floors.flat().filter((room) => ROOMS[room].kind === "puzzle");
+  const laid = floors.map((rooms, floor) => snakeFloor(rooms.filter(kept), floor === floors.length - 1));
+  // As fullLayout: a three-floor raid's middle end room is the copy whose hole leads on (capture 3389).
+  if (laid.length === 3) laid[1].find((chunk) => chunk.room === "FLOOR_END_DOWNSTAIRS").sourceChunkY = MIDDLE_END_CHUNK_Y;
+  return { floors: laid, skipped };
+}
+
+/** A normal raid's rooms drawn as usual, then made boss-only. */
+function bossOnlyLayout(random = Math.random, patterns = SMALL_PATTERNS) {
+  const { pattern, floors } = generateRooms(random, patterns);
+  return { pattern, challenge: false, bossOnly: true, ...bossOnly(floors.map((rooms) => rooms.map((entry) => entry.room))) };
+}
+
+/** Challenge Mode's (or the full layout's) fixed floors, made boss-only. */
+function bossOnlyFullLayout(challenge = false) {
+  return { pattern: null, challenge, bossOnly: true, ...bossOnly(CHALLENGE_FLOORS.map((rooms) => rooms.map(([room]) => room))) };
+}
+
+/**
+ * The layout a party's map pool (Shared.LAYOUT_POOL: small, large, full) generates; `bossOnly`
+ * (Raids:bossOnly) keeps only the combat rooms.
+ */
+function forPool(pool, challenge, random = Math.random, bossOnlyRaid = false) {
+  if (bossOnlyRaid) {
+    if (challenge) return bossOnlyFullLayout(true);
+    if (pool === 2) return bossOnlyFullLayout(false);
+    return bossOnlyLayout(random, pool === 1 ? LARGE_PATTERNS : SMALL_PATTERNS);
+  }
   if (challenge) return challengeLayout();
   if (pool === 2) return fullLayout(false);
   return normalLayout(random, pool === 1 ? LARGE_PATTERNS : SMALL_PATTERNS);
@@ -254,5 +298,5 @@ function sourceOf(chunk) {
 
 module.exports = {
   ROOMS, ROOM_CHUNKS, VARIANT_CHUNK_X, DIRECTIONS, PUZZLE_ROOMS, BOSS_ROTATIONS, LAYOUT_CODES, PATTERNS,
-  CHALLENGE_FLOORS, FLOOR_PLANES, SMALL_PATTERNS, LARGE_PATTERNS, parsePattern, generateRooms, normalLayout, fullLayout, challengeLayout, forPool, sizeOf, sourceOf,
+  CHALLENGE_FLOORS, FLOOR_PLANES, SMALL_PATTERNS, LARGE_PATTERNS, parsePattern, generateRooms, normalLayout, fullLayout, challengeLayout, bossOnlyLayout, bossOnlyFullLayout, forPool, sizeOf, sourceOf,
 };
