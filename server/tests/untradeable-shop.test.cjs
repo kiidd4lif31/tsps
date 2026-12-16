@@ -65,6 +65,10 @@ const STOCK = {
   "Ectophial": [4252, 4600], "Helm of Neitiznot": [10828, 60000], "Neitiznot faceguard": [24271, 100000000, true], "Holy wrench": [6714, 1000],
   "Ring of Charos(a)": [6465, 1000], "Lunar ring": [9104, 5000], "Drakan's medallion": [22400, 30000],
   "Crystal bow": [23983, 350000], "Cape of Legends": [1052, 1900], "Boots of lightness": [88, 1000],
+  // Val: the dwarf multicannon, 187,500 a part (750,000 a set, Nulodion's price), and steel cannonballs at 200.
+  "Cannon base": [6, 187500, true], "Cannon stand": [8, 187500, true],
+  "Cannon barrels": [10, 187500, true], "Cannon furnace": [12, 187500, true],
+  "Steel cannonball": [2, 200, true],
 };
 
 before(async () => {
@@ -387,4 +391,36 @@ test("the Imbued heart (20724) is in shop 45 at 100,000,000, buys for 100m, and 
   buy(poor, SHOP, 20724);
   assert.equal(poor.getInventory().getAmount(20724), 0, "refused below 100m");
   assert.equal(poor.getInventory().getAmount(COINS), 99999999);
+});
+
+test("the dwarf multicannon parts and cannonballs are in shop 45, buy at Val's prices, cannonballs in bulk, and are never bought back", () => {
+  const runtime = ShopDefinition.forId(SHOP).getOriginalStock();
+  for (const id of [6, 8, 10, 12, 2]) assert.equal(runtime.find((row) => row.id === id).amount, UNLIMITED, "unlimited " + id);
+  const set = player(750000);
+  ShopManager.open(set, SHOP, true);
+  for (const id of [6, 8, 10, 12]) buy(set, SHOP, id);
+  for (const id of [6, 8, 10, 12]) assert.equal(set.getInventory().getAmount(id), 1, "bought part " + id + ": " + set.messages.join(" | "));
+  assert.equal(set.getInventory().getAmount(COINS), 0, "a full set costs 750,000");
+  // Bulk cannonballs: one Buy X takes at most 5,000, so 10,000 takes two.
+  const balls = player(2_000_000);
+  const prompts = [];
+  const sender = new Proxy({}, { get: (_t, key) => key === "sendEnterAmountPrompt" ? (t) => { prompts.push(t); return sender; } : () => sender });
+  balls.getPacketSender = () => sender;
+  ShopManager.open(balls, SHOP, true);
+  for (let i = 0; i < 2; i++) {
+    const slot = ShopManager.getOpenShop(balls).stock.findIndex((entry) => entry.itemId === 2);
+    ShopManager.handleWidgetAction(balls, { groupId: ShopManager.MAIN_INTERFACE_ID, childId: 16, buttonNum: 6, option: "Buy X", slot: slot + 1, itemId: 2 });
+    balls.getEnteredAmountAction().execute(5_000);
+    assert.equal(ShopManager.shopsById.get(SHOP).stock.get(2), UNLIMITED, "cannonball stock stays unlimited");
+  }
+  assert.equal(balls.getInventory().getAmount(2), 10_000, "bought 10,000 cannonballs: " + balls.messages.join(" | "));
+  assert.equal(balls.getInventory().getAmount(COINS), 2_000_000 - 10_000 * 200, "paid 200 each");
+  for (const id of [6, 8, 10, 12, 2]) {
+    const p = player();
+    p.getInventory().add(new Item(id, 1), false);
+    ShopManager.open(p, SHOP, true);
+    sell(p, id);
+    assert.equal(p.getInventory().getAmount(id), 1, id + " stays");
+    assert.equal(p.getInventory().getAmount(COINS), 0, id + " pays nothing");
+  }
 });
