@@ -44,6 +44,7 @@ function clearItems(player) {
  * ItemIdentifiers name. Unset keeps the captured kit; an empty list gives no items.
  */
 const STARTER_KIT_CONFIG = "TutorialIsland:starterKit";
+const IRONMAN_STARTER_KIT_CONFIG = "TutorialIsland:ironmanStarterKit";
 /** The largest stack an item container, the floor or the client's obj packets hold. */
 const MAX_STACK_AMOUNT = 0x7fffffff;
 
@@ -84,9 +85,18 @@ function warnStarterKit(problem) {
   console.warn(`[TutorialIsland] world config pluginConfig "${STARTER_KIT_CONFIG}": ${problem}`);
 }
 
-/** The kit to give: the world's own when it sets one, otherwise the captured kit. */
-function starterKit() {
-  const configured = pluginApi.getPluginConfig(STARTER_KIT_CONFIG);
+/** An Ironman (any mode) gets TutorialIsland:ironmanStarterKit when the world sets one. */
+function isIronman(player) {
+  if (!player) return false;
+  const query = { player, mode: "none" };
+  pluginApi.emitCustomEvent("ironman:mode", query);
+  return Boolean(query.mode) && query.mode !== "none";
+}
+
+/** The kit to give: the world's own when it sets one (an Ironman's own, if set), otherwise the captured kit. */
+function starterKit(player = null) {
+  const ironman = isIronman(player) ? pluginApi.getPluginConfig(IRONMAN_STARTER_KIT_CONFIG) : null;
+  const configured = ironman ?? pluginApi.getPluginConfig(STARTER_KIT_CONFIG);
   if (configured === null || configured === undefined) return capturedStarterKit();
   if (!Array.isArray(configured)) {
     warnStarterKit("must be a list of { \"id\", \"amount\" } entries; the default kit is given");
@@ -120,7 +130,7 @@ function giveStarterKit(player) {
   const inv = player.getInventory();
   const banks = canUseBank(player);
   const toDrop = [];
-  for (const { id, amount } of starterKit()) {
+  for (const { id, amount } of starterKit(player)) {
     const carried = inv.getAddableAmount(new core.Item(id, amount));
     if (carried > 0) inv.adds(id, carried);
     if (carried >= amount) continue;

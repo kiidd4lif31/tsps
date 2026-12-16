@@ -28,6 +28,11 @@ function dropMultiplier() {
   return Number.isFinite(bonus) && bonus > 0 ? 1 + bonus / 100 : 1;
 }
 
+/** "realism:query" { player, realism }: whether the account is Realism, for other plugins. */
+function answerQuery(query) {
+  if (query) query.realism = isRealism(query.player);
+}
+
 function formatRate(rate) {
   return `${Number(rate.toFixed(2))}x`;
 }
@@ -50,6 +55,6 @@ function setRealism(player, enabled) {
 }
 
 module.exports = {
-  ATTRIBUTE, RARE_CHANCE, LABEL, init, isRealism, experienceRate, dropMultiplier, summary, setRealism,
+  ATTRIBUTE, RARE_CHANCE, LABEL, init, isRealism, answerQuery, experienceRate, dropMultiplier, summary, setRealism,
   get api() { return api; },
 };

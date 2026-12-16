@@ -27,6 +27,7 @@ module.exports = {
   },
   register(api) {
     Common.init(api);
+    api.onCustomEvent("realism:query", Common.answerQuery);
     require("./realism/Account.Realism")(api);
     require("./realism/Experience.Realism")(api);
     require("./realism/Drops.Realism")(api);

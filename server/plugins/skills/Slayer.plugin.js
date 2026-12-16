@@ -33,6 +33,12 @@ module.exports = {
   name: "Slayer",
   description: "Slayer: tasks, masters, points and rewards, the Slayer Kill Log, co-op partners, superiors, finishers, wall beasts' grab, and the slaughter and expeditious bracelets, built on the cache's Slayer tables.",
   members: true,
+  config: {
+    "Slayer:levelScaledMasters": {
+      type: "json", label: "Level-scaled Slayer masters", defaultText: "None (every master gives their own tasks)",
+      help: "Masters, by name, who give each player the tasks of the best master they qualify for (Turael below 20 combat, Mazchna 20+, Vannaka 40+, Chaeldar 70+, Nieve 85+, Duradel 100+ combat with 50 Slayer), e.g. [\"Vannaka\"] to make Vannaka the one master for every level.",
+    },
+  },
   register(api) {
     for (const unit of UNITS) unit.init?.(api);
     for (const unit of UNITS) unit.attach?.(api);

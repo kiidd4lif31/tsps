@@ -32,6 +32,10 @@ module.exports = {
       type: "json", label: "Starter kit", defaultText: "The OSRS starter kit (bronze tools and weapons, runes, food)",
       help: "The items new players get on finishing or skipping the island, replacing the OSRS kit, e.g. [{ \"id\": 1351, \"amount\": 1 }, { \"id\": \"COINS\", \"amount\": 5000 }]. An id is an item id or an item name such as BRONZE_AXE; amount defaults to 1, up to 2147483647. What doesn't fit the inventory goes to the bank, or to the floor (noted where it can be) for an Ultimate Ironman. An empty list gives nothing; the 25 bank coins are still given.",
     },
+    "TutorialIsland:ironmanStarterKit": {
+      type: "json", label: "Ironman starter kit", defaultText: "The same kit as everyone",
+      help: "The kit an Ironman (any mode) gets instead of the starter kit, in the same form, e.g. the same gear with fewer coins.",
+    },
   },
   register(api) {
     Common.init(api);

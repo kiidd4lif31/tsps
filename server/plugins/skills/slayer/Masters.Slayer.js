@@ -69,9 +69,32 @@ function init(pluginApi) {
   core = pluginApi.core;
 }
 
-function masterFor(definition) {
+/** Slayer:levelScaledMasters: masters (by name) who give each player the tasks of the ladder's best master they meet. */
+const SCALED_MASTERS_CONFIG = "Slayer:levelScaledMasters";
+/** Ours: the ladder by combat and Slayer requirement (Wiki, Slayer Master). */
+const SCALED_LADDER = ["Turael", "Mazchna", "Vannaka", "Chaeldar", "Nieve", "Duradel"];
+
+/**
+ * Ours (a world setting, not OSRS): a scaled master stands in for the highest master on the ladder
+ * whose combat and Slayer levels the player meets, so one master serves every level: Turael
+ * below 20 combat, Mazchna from 20, Vannaka from 40, Chaeldar from 70, Nieve from 85 and Duradel
+ * from 100 combat with 50 Slayer. Tasks, points and rewards are that master's.
+ */
+function scaledMaster(master, player) {
+  const names = api?.getPluginConfig?.(SCALED_MASTERS_CONFIG);
+  if (!player || !Array.isArray(names) || !master.names.some((name) => names.includes(name))) return master;
+  let best = null;
+  for (const name of SCALED_LADDER) {
+    const step = Data.masterForNpcName(name);
+    if (step && Tasks.meetsMaster(player, step)) best = step;
+  }
+  return best ?? master;
+}
+
+function masterFor(definition, player = null) {
   const name = definition?.getName?.();
-  return name ? Data.masterForNpcName(name) : null;
+  const master = name ? Data.masterForNpcName(name) : null;
+  return master ? scaledMaster(master, player) : null;
 }
 
 /** Whether the current task is on this master's list (Turael's replacement offer). */
@@ -149,7 +172,7 @@ function assignmentClick(event) {
   if (event.clickType !== 3) return;
   const label = event.definition?.getActions?.()?.[event.clickType - 1];
   if (label && label !== "Assignment") return;
-  const master = masterFor(event.definition);
+  const master = masterFor(event.definition, event.player);
   if (!master) return;
   event.handled = true;
   spokeTo(event.player, master);
@@ -341,7 +364,7 @@ function mortimerTasks(player) {
 }
 
 function answerCondition(event) {
-  const master = masterFor(event.definition);
+  const master = masterFor(event.definition, event.player);
   if (!master) return null;
   const context = { player: event.player, master, task: Tasks.current(event.player) };
   for (const [pattern, answer] of CONDITIONS) {
@@ -353,7 +376,7 @@ function answerCondition(event) {
 /** Fills the transcripts' blanks ("[amount]", "[task monster]", "[task streak amount]", Mortimer's "[X]"). */
 function fillLine(request) {
   if (!/\[(amount|number|task monster|monster|task streak amount|X|area)\]/.test(request.text ?? "")) return;
-  const master = masterFor(request.definition);
+  const master = masterFor(request.definition, request.player);
   if (!master) return;
   const task = Tasks.current(request.player);
   const streak = State.varbit(request.player, "slayer_tasks_completed");
@@ -398,7 +421,7 @@ function setCombatChecks(player, on) {
 }
 
 function action(request) {
-  const master = masterFor(request.definition);
+  const master = masterFor(request.definition, request.player);
   if (!master) return;
   const { player, step } = request;
   const text = String(request.text ?? "");
@@ -568,7 +591,7 @@ function spokeTo(player, master) {
 }
 
 function choice(event) {
-  const master = masterFor(event.definition);
+  const master = masterFor(event.definition, event.player);
   spokeTo(event.player, master);
   if (master?.id === MORTIMER) {
     // His introduction ends at the first menu; the next talk is the short greeting.
@@ -614,7 +637,7 @@ const EQUIPMENT_SHOP_ID = 1324;
 
 /** Trade (op4): the equipment shop, for forms the shops.json binding misses (Nieve 1455). */
 function trade(event) {
-  if (!masterFor(event.definition)) return false;
+  if (!masterFor(event.definition, event.player)) return false;
   const shop = core.ShopDefinition.all().find((definition) => definition.getId() === EQUIPMENT_SHOP_ID);
   if (!shop) return false;
   core.ShopManager.open(event.player, shop.getId(), true);
@@ -623,7 +646,7 @@ function trade(event) {
 
 /** Rewards (op5): the rewards interface (Rewards.Slayer.js). */
 function rewards(event) {
-  const master = masterFor(event.definition);
+  const master = masterFor(event.definition, event.player);
   if (!master) return false;
   api.emitCustomEvent("slayer:open-rewards", { player: event.player, master: master.id });
   return true;
@@ -645,6 +668,8 @@ function attach(pluginApi) {
 module.exports = {
   init,
   attach,
+  masterFor,
+  scaledMaster,
   assignmentLine,
   answerCondition,
   fillLine,
