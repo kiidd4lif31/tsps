@@ -1313,15 +1313,38 @@ function validDrop(drop) {
  * once per item with the NPC, the kill's key, the item and its amount, and RuneLite's loot
  * tracker counts NPC loot only from that script.
  */
-function reportLoot(player, npcId, drops) {
+/** player -> { cycle, entries: Map npcId -> { key, extra } }: this tick's loot tracker entries, for `sameKill` loot. */
+const tickLoot = new WeakMap();
+
+function lootCycle() {
+  return pluginApi?.core?.World?.getProcessCycle?.() ?? 0;
+}
+
+/**
+ * `extra`: loot placed beside a kill's (the boss coins). It takes the key of this player's entry for the same
+ * NPC this tick when there is one, and otherwise a new key, which the kill's own loot then joins if it is
+ * reported later this tick (BossCoinDrops runs before NpcDrops on a death).
+ */
+function reportLoot(player, npcId, drops, extra = false) {
   const sender = player.getPacketSender?.();
   if (!sender) return;
-  // The player's one loot tracker count, shared with pickpockets, stalls, laps and Forestry as live's is
-  // (241/1001683.txt: 7192 key 8531, then 7197 key 8536, then 7192 key 8594).
-  const request = { player, key: undefined };
-  pluginApi?.emitCustomEvent("loot-tracker:next-key", request);
-  if (!Number.isInteger(request.key)) return;
-  const key = request.key;
+  const cycle = lootCycle();
+  let tick = tickLoot.get(player);
+  if (!tick || tick.cycle !== cycle) tickLoot.set(player, (tick = { cycle, entries: new Map() }));
+  const earlier = tick.entries.get(npcId);
+  let key;
+  if (earlier && (extra || earlier.extra)) {
+    key = earlier.key;
+    earlier.extra = false;
+  } else {
+    // The player's one loot tracker count, shared with pickpockets, stalls, laps and Forestry as live's is
+    // (241/1001683.txt: 7192 key 8531, then 7197 key 8536, then 7192 key 8594).
+    const request = { player, key: undefined };
+    pluginApi?.emitCustomEvent("loot-tracker:next-key", request);
+    if (!Number.isInteger(request.key)) return;
+    key = request.key;
+    tick.entries.set(npcId, { key, extra });
+  }
   for (const drop of drops) {
     if (!validDrop(drop)) continue;
     sender.sendClientScript(LOOT_TRACKER_SCRIPT, npcId, key, droppedItemId(drop), drop.amount);
@@ -1396,13 +1419,14 @@ function groundOptions(event) {
 }
 
 /**
- * "npc-drops:place" { player, drops, location, npcId? }: drops rolled elsewhere, put down as a kill's. With `npcId`
+ * "npc-drops:place" { player, drops, location, npcId?, sameKill? }: drops rolled elsewhere, put down as a kill's. With `npcId`
  * (the kill a share or a separate roll belongs to: a Wilderness boss's share, Dusk, Zalcano) the loot tracker hears
- * it as that kill's, as it does every NPC kill's.
+ * it as that kill's, as it does every NPC kill's. With `sameKill` (the boss coin drops, placed beside the kill's loot)
+ * it joins the kill's loot tracker entry from the same tick instead of counting as another kill.
  */
-function placeRolled({ player, drops, location, npcId }) {
+function placeRolled({ player, drops, location, npcId, sameKill }) {
   placeDrops(player, drops, location);
-  if (Number.isInteger(npcId)) reportLoot(player, npcId, drops);
+  if (Number.isInteger(npcId)) reportLoot(player, npcId, drops, sameKill === true);
 }
 
 /**

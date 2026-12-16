@@ -141,7 +141,8 @@ function recipientsForDeath(npc, killer, damagers) {
 /** Puts the coins on the ground for the player, as a kill's loot (the loot tracker hears it). */
 function placeCoins(player, amount, location, npcId) {
   if (!(amount > 0) || !location) return false;
-  const request = { player, drops: [{ itemId: COINS, amount, noted: false }], location, npcId };
+  // sameKill: the coins join the kill's loot tracker entry rather than counting as a second kill.
+  const request = { player, drops: [{ itemId: COINS, amount, noted: false }], location, npcId, sameKill: true };
   api.emitCustomEvent("npc-drops:place", request);
   return true;
 }
