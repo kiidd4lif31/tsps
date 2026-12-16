@@ -21,14 +21,14 @@ goes there and it is the default respawn.
 | Ornate pool of Rejuvenation | 3083, 3505 (outside, against the general store's south wall) | Restores everything, free |
 | Altar | 3081, 3506 (outside, against the general store's south wall) | Prayer |
 | Altar of the Occult | 3097, 3512 (barn, north wall) | Spellbook switch (its unlocks still apply) |
-| Bank booth | 3098, 3494 (inside the bank's east wall) | Bank |
 
 The pool and both altars were moved from the open plaza into the barn north of the bank (the
 building with the Men and hay bales, inside walls x 3091-3100, y 3507-3513). To fit them against the
 walls, these cache objects were removed with `remove` entries: hay bales 298 at (3091, 3510), barrels
 362 at (3091, 3513) and (3092, 3513), shelves 1015 at (3096, 3513) and 1016 at (3097, 3513), and crates
 356 at (3098, 3513) and 357 at (3099, 3513). The extra bank booth used to stand at (3099, 3494), on the
-wall tile just outside the bank's east wall and on the plant there.
+wall tile just outside the bank's east wall and on the plant there. Val later asked for that extra booth to go ("this shouldn't be here as well"), so the hub no longer
+spawns it; the bank keeps its original booths.
 
 Later the pool (29241) and the prayer altar (409) were moved back outside, side by side against the
 south wall of the general store (west of the bank), east of its door and west of the Wilderness sign

@@ -10,7 +10,6 @@
   {"id":29241,"position":{"x":3083,"y":3505,"z":0},"type":10,"face":3},
   {"id":409,"position":{"x":3081,"y":3506,"z":0},"type":10,"face":0},
   {"id":31858,"position":{"x":3097,"y":3512,"z":0},"type":10,"face":0},
-  {"id":10355,"position":{"x":3098,"y":3494,"z":0},"type":10,"face":3},
   {"id":1391,"position":{"x":3099,"y":3493,"z":0},"type":10,"face":1,"remove":true},
   {"id":1123,"position":{"x":3099,"y":3491,"z":0},"type":10,"face":2,"remove":true},
   {"id":1393,"position":{"x":3099,"y":3490,"z":0},"type":11,"face":1,"remove":true},

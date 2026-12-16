@@ -85,10 +85,10 @@ test("the home's NPCs and objects stand where the plan puts them", () => {
   assert.deepEqual([at("Mac").x, at("Mac").y], [3092, 3498]);
   assert.deepEqual([at("Wise Old Man").x, at("Wise Old Man").y], [3086, 3498]);
   const objects = read("object-spawns.json").map((object) => object.id);
-  for (const id of [29241, 409, 31858, 10355]) assert.ok(objects.includes(id), "object " + id);
+  for (const id of [29241, 409, 31858]) assert.ok(objects.includes(id), "object " + id);
 });
 
-test("the home pool, altars and extra bank booth stand in their new places", () => {
+test("the home pool and altars stand in their new places", () => {
   const objects = read("object-spawns.json");
   const placed = (id) => objects.filter((object) => object.id === id && !object.remove)
     .map((object) => [object.position.x, object.position.y, object.position.z, object.face]);
@@ -96,8 +96,9 @@ test("the home pool, altars and extra bank booth stand in their new places", () 
   assert.deepEqual(placed(29241), [[3083, 3505, 0, 3]], "ornate pool against the general store's south wall");
   assert.deepEqual(placed(409), [[3081, 3506, 0, 0]], "altar against the general store's south wall");
   assert.deepEqual(placed(31858), [[3097, 3512, 0, 0]], "Altar of the Occult against the barn's north wall, opening south into the barn");
-  // The extra booth is inside the bank's east wall, facing west, not on the wall tile outside it.
-  assert.deepEqual(placed(10355), [[3098, 3494, 0, 3]]);
+  // Val: the extra booth beside the bank's east door "shouldn't be here". The hub spawns no bank booth;
+  // the bank keeps its original booths (3096 and 3098 at 3493, 3095 at 3491 and 3489).
+  assert.deepEqual(placed(10355), [], "no extra bank booth spawned by the hub");
   const removed = objects.filter((object) => object.remove).map((object) => [object.id, object.position.x, object.position.y]);
   assert.deepEqual(removed, [[298, 3091, 3510], [362, 3091, 3513], [362, 3092, 3513], [1015, 3096, 3513],
     [1016, 3097, 3513], [356, 3098, 3513], [357, 3099, 3513],
