@@ -34,7 +34,7 @@ const NPC = 50002;
 const INFERNAL_CAPE = 21295;
 const DIZANAS_QUIVER = 28951;
 const FIRE_CAPE = 6570;
-const FIRM_PRICE = 1500000000;
+const FIRM_PRICE = 2147483647; // Val: max cash
 const UNLIMITED = 2000000000;
 
 /** The shop's stock: id, price, and whether the price is Val's firm price. */
@@ -101,7 +101,7 @@ function sell(p, id) {
   });
 }
 
-test("shop 45 stocks the Infernal cape and Dizana's quiver at 1,500,000,000, and the quest rewards, all unlimited", () => {
+test("shop 45 stocks the Infernal cape and Dizana's quiver at max cash (2,147,483,647), and the quest rewards, all unlimited", () => {
   const shop = read("custom-shops.json").find((entry) => entry.id === SHOP);
   assert.ok(shop, "shop 45");
   assert.equal(shop.name, "Edgeville Untradeables Shop");
@@ -183,21 +183,21 @@ test("the Untradeables NPC is defined with Trade and spawned at (3096, 3506), cl
   }
 });
 
-test("the shop opens, and a fresh account buys the Infernal cape and Dizana's quiver for 1.5B each", () => {
+test("the shop opens, and a fresh account buys the Infernal cape and Dizana's quiver for max cash each", () => {
   // One coin stack holds at most 2,147,483,647, so each 1.5B purchase gets its own player.
   for (const id of [INFERNAL_CAPE, DIZANAS_QUIVER]) {
-    const p = player(FIRM_PRICE + 1000);
+    const p = player(FIRM_PRICE); // exactly max cash
     assert.equal(ShopManager.open(p, SHOP, true), true, "shop 45 opens");
     buy(p, SHOP, id);
     assert.equal(p.getInventory().getAmount(id), 1, `bought ${id}: ` + p.messages.join(" | "));
-    assert.equal(p.getInventory().getAmount(COINS), 1000, `paid 1.5B for ${id}`);
+    assert.equal(p.getInventory().getAmount(COINS), 0, `paid max cash for ${id}`);
   }
   // Unlimited: the stock stays full after the sales.
   const runtime = ShopDefinition.forId(SHOP).getOriginalStock();
   for (const id of [INFERNAL_CAPE, DIZANAS_QUIVER]) assert.equal(runtime.find((row) => row.id === id).amount, UNLIMITED);
 });
 
-test("a player without 1.5B cannot buy the cape, and Barrows gloves sell for the placeholder price", () => {
+test("a player without max cash cannot buy the cape, and Barrows gloves sell for the placeholder price", () => {
   const p = player(FIRM_PRICE - 1);
   ShopManager.open(p, SHOP, true);
   for (const id of [INFERNAL_CAPE, DIZANAS_QUIVER]) {
@@ -206,10 +206,12 @@ test("a player without 1.5B cannot buy the cape, and Barrows gloves sell for the
     assert.match(p.messages.at(-1) ?? "", /enough coins/, p.messages.join(" | "));
   }
   assert.equal(p.getInventory().getAmount(COINS), FIRM_PRICE - 1, "no coins taken");
-  p.getInventory().add(new Item(COINS, 150000), false);
-  buy(p, SHOP, 7462);
-  assert.equal(p.getInventory().getAmount(7462), 1, p.messages.join(" | "));
-  assert.equal(p.getInventory().getAmount(COINS), FIRM_PRICE - 1);
+  // A coin stack holds at most max cash, so the Barrows gloves buyer is a separate player.
+  const g = player(150000);
+  ShopManager.open(g, SHOP, true);
+  buy(g, SHOP, 7462);
+  assert.equal(g.getInventory().getAmount(7462), 1, g.messages.join(" | "));
+  assert.equal(g.getInventory().getAmount(COINS), 0);
 });
 
 test("the shop buys none of its untradeables back, and its tradeable stock only at 85% of the price", () => {
