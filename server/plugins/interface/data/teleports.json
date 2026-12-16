@@ -4507,12 +4507,12 @@
       "tab": "skilling",
       "group": "Fishing",
       "tile": [
-        2809,
-        3435,
+        2836,
+        3433,
         0
       ],
       "icon": "lobster",
-      "description": "Lobsters, swordfish and sharks, with a bank nearby.",
+      "description": "On the beach by the lobster, swordfish and shark spots; Catherby bank is a short walk west.",
       "terms": "fishing"
     },
     {
@@ -4558,17 +4558,17 @@
       "terms": "thieving"
     },
     {
-      "key": "skilling-varrock-square-stalls",
-      "name": "Varrock square stalls",
+      "key": "skilling-hosidius-fruit-stalls",
+      "name": "Hosidius fruit stalls",
       "tab": "skilling",
       "group": "Thieving",
       "tile": [
-        3217,
-        3415,
+        1798,
+        3605,
         0
       ],
       "icon": "lockpick",
-      "description": "Stalls in Varrock square.",
+      "description": "Fruit stalls in Hosidius square (Thieving 25).",
       "terms": "thieving"
     },
     {
