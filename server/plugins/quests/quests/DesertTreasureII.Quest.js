@@ -13,6 +13,7 @@ module.exports = function registerDesertTreasureII(api) {
   const { findBestPickaxe } = require("../../skills/Mining.plugin");
   const { createJournal } = require("../dt2/Journal.DesertTreasureII");
   const { setCutsceneInterface } = require("../QuestScenes");
+  const CameraShake = require("../../interface/CameraShake.plugin");
   const WAR_ROOM_GOLEM_LOC = 49511; // Cache multiloc bases are the actual map objects.
   const WAR_ROOM_ALTAR_LOC = 49512;
   const DIGSITE_CREVICE_LOC = 49510; // Cache dt2_digsite_crevice multiloc has no generated constant.
@@ -2071,7 +2072,7 @@ module.exports = function registerDesertTreasureII(api) {
     boss.__dt2KasondeShockwaves = { waves, due: 4, x: b.x, y: b.y };
     // rsprox 1703 t17808: the slam shakes the camera (types 0-2, amplitude 5) for three ticks.
     const camera = player.getPacketSender();
-    for (const slot of [0, 1, 2]) camera.sendCameraShake?.(slot, 5, 0, 0);
+    for (const slot of [0, 1, 2]) CameraShake.send(camera, "combat", slot, 5, 0, 0);
     nextTicks(player, 3, () => camera.sendCameraReset?.());
     finalWightGraphic(player, 2315, finalWightTile(area, b.x, b.y)); // DT2_WIGHT_SLAM_IMPACT
   }

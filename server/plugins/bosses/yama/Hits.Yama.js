@@ -5,6 +5,7 @@
  * the attacks show.
  */
 const Common = require("./Common.Yama");
+const CameraShake = require("../../interface/CameraShake.plugin");
 
 const BURN_VARBIT = 10964;
 const BURN_HITSPLAT_VARBIT = 10965;
@@ -246,7 +247,8 @@ function sound(player, spec) {
 /** The cavern shaking: the camera on its three axes, reset `resetTicks` on (captured). */
 function shake(fight, { random = [5, 8], resetTicks }) {
   const sender = fight.player.getPacketSender();
-  for (let axis = 0; axis < 3; axis++) sender.sendCameraShake(axis, randomInt(...random), 0, 0);
+  // A combat shake: "Toggle all combat camera shake effects" (setting 425) turns it off.
+  for (let axis = 0; axis < 3; axis++) CameraShake.send(sender, "combat", axis, randomInt(...random), 0, 0);
   fight.at(resetTicks, () => sender.sendCameraReset());
 }
 
