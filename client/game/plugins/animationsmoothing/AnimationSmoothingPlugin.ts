@@ -1,8 +1,23 @@
 import { inject } from "@runelite/client/plugins/PluginInjector";
 import { AnimationSmoothingConfig } from "./AnimationSmoothingConfig";
 import { Plugin, type PluginDescriptor } from "@runelite/client/plugins/Plugin";
+import { CLIENT_TOKEN } from "@runelite/client/plugins/PluginInjector";
+import { ConfigManager } from "@runelite/client/config/ConfigManager";
+import { PluginManager } from "@runelite/client/plugins/PluginManager";
+import type { OsrsClient } from "../../OsrsClient";
+import type { ClientPlugin } from "../ClientPluginManager";
+import { SettingsSideTab, type SettingsSideClient } from "./SettingsSideTab";
 
 import { EXCLUDED_NPC_IDLES, EXCLUDED_SEQUENCES } from "./exclusions";
+
+/** A service that may be missing when the plugin is built on its own (tests). */
+function optional<T>(get: () => T): T | undefined {
+    try {
+        return get();
+    } catch {
+        return undefined;
+    }
+}
 
 /**
  * Animation smoothing, as in RuneLite: keyframe animations of players, NPCs, graphics and
@@ -11,7 +26,7 @@ import { EXCLUDED_NPC_IDLES, EXCLUDED_SEQUENCES } from "./exclusions";
  * animation; scenery is baked a frame per client cycle when its map square loads
  * (smoothsObjects), skipping EXCLUDED_SEQUENCES there.
  */
-export class AnimationSmoothingPlugin extends Plugin {
+export class AnimationSmoothingPlugin extends Plugin implements ClientPlugin {
     static descriptor: PluginDescriptor = {
         name: "Animation Smoothing",
         description: "Blends player, NPC, graphic and object animations between their frames.",
@@ -22,6 +37,31 @@ export class AnimationSmoothingPlugin extends Plugin {
 
     static config = AnimationSmoothingConfig;
     private readonly config = inject(AnimationSmoothingConfig);
+
+    /** Settings side panel > the "Animation Smoothing" tab (client-only, kept in rl.config like the plugin list). */
+    readonly settingsTab?: SettingsSideTab;
+
+    constructor(deps?: { client?: SettingsSideClient; plugins?: Pick<PluginManager, "setPluginEnabled">; configManager?: ConfigManager }) {
+        super();
+        const client = deps?.client ?? optional(() => inject<OsrsClient>(CLIENT_TOKEN));
+        const plugins = deps?.plugins ?? optional(() => inject(PluginManager));
+        const configs = deps?.configManager ?? optional(() => inject(ConfigManager));
+        // Built outside the client (tests) there is no settings panel to add the tab to.
+        if (!client || !plugins || !configs) return;
+        this.settingsTab = new SettingsSideTab(client, {
+            isEnabled: () => this.isEnabled(),
+            setEnabled: (enabled) => void plugins.setPluginEnabled(AnimationSmoothingPlugin, enabled),
+            get: (key) => !!this.config[key](),
+            set: (key, value) => configs.setConfigValue(AnimationSmoothingConfig, key, value),
+            quality: () => this.config.sceneryQuality(),
+            setQuality: (value) => configs.setConfigValue(AnimationSmoothingConfig, "sceneryQuality", value),
+        });
+    }
+
+    /** Keeps the settings side panel's Animation Smoothing tab in place while the panel is open. */
+    afterFrame(): void {
+        this.settingsTab?.sync();
+    }
 
     objectSettings(): { smoothLocAnimations: boolean; smoothLocAnimationSteps: number } {
         const quality = this.config.sceneryQuality();
