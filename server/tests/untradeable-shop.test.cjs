@@ -39,7 +39,7 @@ const STOCK = {
   "Dizana's quiver": [DIZANAS_QUIVER, FIRM_PRICE, true],
   "Bronze gloves": [7454, 1000], "Iron gloves": [7455, 1000], "Steel gloves": [7456, 1000],
   "Black gloves": [7457, 1000], "Mithril gloves": [7458, 2000], "Adamant gloves": [7459, 3000],
-  "Rune gloves": [7460, 5000], "Dragon gloves": [7461, 100000], "Barrows gloves": [7462, 130000],
+  "Rune gloves": [7460, 5000], "Dragon gloves": [7461, 100000], "Barrows gloves": [7462, 150000],
   "Ava's attractor": [10498, 7000], "Ava's accumulator": [10499, 7000], "Ava's assembler": [22109, 65000],
   "Ghostspeak amulet": [552, 1000], "Salve amulet": [4081, 1000], "Salve amulet (e)": [10588, 5000],
   "Dramen staff": [772, 1000], "Mythical cape": [22114, 15000], "Ancient staff": [4675, 100000],
@@ -186,7 +186,7 @@ test("a player without 1.5B cannot buy the cape, and Barrows gloves sell for the
     assert.match(p.messages.at(-1) ?? "", /enough coins/, p.messages.join(" | "));
   }
   assert.equal(p.getInventory().getAmount(COINS), FIRM_PRICE - 1, "no coins taken");
-  p.getInventory().add(new Item(COINS, 130000), false);
+  p.getInventory().add(new Item(COINS, 150000), false);
   buy(p, SHOP, 7462);
   assert.equal(p.getInventory().getAmount(7462), 1, p.messages.join(" | "));
   assert.equal(p.getInventory().getAmount(COINS), FIRM_PRICE - 1);
