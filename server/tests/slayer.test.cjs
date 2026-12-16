@@ -1966,8 +1966,9 @@ test("native superior deaths keep three normal rolls and 550 XP; CoX scavengers 
     const result = nativeKill(hand, onTask);
     assert.deepEqual(result.drops, [
       [core.ItemIdentifiers.BONES, 1],
-      ...Array.from({ length: 3 }, () => [core.ItemIdentifiers.LEATHER_GLOVES, 1]),
-    ], "one guaranteed bones drop and three independent normal loot rolls");
+      // Val's server: superiors add one extra roll on the normal monster's table (Gold.Slayer.js).
+      ...Array.from({ length: 4 }, () => [core.ItemIdentifiers.LEATHER_GLOVES, 1]),
+    ], "one guaranteed bones drop, three independent normal loot rolls and the server's extra roll");
     assert.deepEqual(result.xp, [[Skill.SLAYER, 550]], "superior XP is given once, on or off task");
     if (onTask) assert.equal(varp(result.player, "slayer_count"), 9);
   }
