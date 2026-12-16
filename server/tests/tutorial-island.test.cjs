@@ -490,15 +490,16 @@ test("arriving in Lumbridge clears the worn items completely: the weapon interfa
 
 test("arriving in Lumbridge gives the OSRS starter kit unless the world sets its own", (t) => {
   const BRONZE_AXE = 1351, SHORTBOW = 841, COINS = 995, ABYSSAL_WHIP = 4151;
+  // This world ships its own kits (world.json); the OSRS kit is what a world without one gives.
+  let kit;
+  const readConfig = PluginManager.getPluginConfig.bind(PluginManager);
+  t.mock.method(PluginManager, "getPluginConfig", (key, fallback) =>
+    key === "TutorialIsland:starterKit" || key === "TutorialIsland:ironmanStarterKit" ? kit : readConfig(key, fallback));
   const { player: osrs } = tutorialPlayer(680, 3222, 3218);
   PluginManager.emitPlayerProcess({ player: osrs });
   assert.equal(amount(osrs, BRONZE_AXE), 1, "the captured kit by default");
   assert.equal(amount(osrs, SHORTBOW), 1);
   assert.equal(amount(osrs, 882), 25, "25 bronze arrows");
-
-  let kit;
-  const readConfig = PluginManager.getPluginConfig.bind(PluginManager);
-  t.mock.method(PluginManager, "getPluginConfig", (key, fallback) => key === "TutorialIsland:starterKit" ? kit : readConfig(key, fallback));
 
   kit = [
     { id: ABYSSAL_WHIP }, { id: "coins", amount: 5000 }, { id: 99999999 }, { id: "NOT_AN_ITEM" }, { id: BRONZE_AXE, amount: 0 },
@@ -667,13 +668,13 @@ test("a new league or Grid Master character never starts the tutorial", () => {
 });
 
 // OSRS starts every new account on Tutorial Island and has Lumbridge as the first respawn point.
-test("the shipped world.json runs Tutorial Island and spawns in Lumbridge", () => {
+test("the shipped world.json runs Tutorial Island and spawns at the Edgeville home", () => {
   const { resolvePluginEnabled } = require("../dist/plugins/PluginManager");
   const shipped = JSON.parse(require("node:fs").readFileSync(path.join(ROOT, "data/definitions/world.json"), "utf8"));
   const { switches, defaultEnabled } = PluginManager.parsePluginSwitches(shipped);
   const plugin = require("../plugins/areas/TutorialIsland.plugin");
   assert.equal(resolvePluginEnabled(switches, defaultEnabled, plugin.name, "TutorialIsland", plugin.enabled), true, "the island is on");
-  assert.deepEqual(shipped.spawn, { x: 3222, y: 3218, z: 0 }, "Lumbridge, where the tutorial's Home Teleport lands");
+  assert.deepEqual(shipped.spawn, { x: 3089, y: 3502, z: 0 }, "Edgeville, this world's home: the tutorial ends there");
 });
 
 test("a test account's onboarding skip ends an unstarted tutorial at the world's spawn, with nothing", () => {

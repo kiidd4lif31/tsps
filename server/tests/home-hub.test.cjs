@@ -1,0 +1,173 @@
+// Run after `yarn build`: node --test tests/home-hub.test.cjs
+// The Edgeville home hub (docs/home-hub.md): its shops, spawns, training cash drops, rare drop
+// announcements, double XP, the home Wizard and Wise Old Man, and the scaled Slayer master setting.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { test, before } = require("node:test");
+
+const { Server } = require("../dist/Server");
+Server.installProductionPathResolver();
+const { CachePipeline } = require("../dist/game/cache/CachePipeline");
+const { PluginManager } = require("../dist/plugins/PluginManager");
+
+const DEFINITIONS = path.join(__dirname, "..", "data", "definitions");
+const read = (file) => JSON.parse(fs.readFileSync(path.join(DEFINITIONS, file), "utf8"));
+const world = read("world.json");
+const shops = read("custom-shops.json");
+const shop = (id) => shops.find((entry) => entry.id === id);
+
+let core;
+const config = {};
+const custom = {};
+const sent = [];
+const players = [];
+
+function stubApi() {
+  return {
+    core,
+    getPluginConfig: (key, fallback) => (key in config ? config[key] : fallback),
+    onCustomEvent: (name, handler) => (custom[name] ??= []).push(handler),
+    emitCustomEvent: (name, payload) => (custom[name] ?? []).forEach((handler) => handler(payload)),
+  };
+}
+
+function fakePlayer(name = "val") {
+  const messages = [];
+  const attributes = new Map();
+  return {
+    messages,
+    getUsername: () => name,
+    sendMessage: (text) => messages.push(text),
+    getAttribute: (key) => attributes.get(key),
+    setAttribute: (key, value) => attributes.set(key, value),
+  };
+}
+
+before(async () => {
+  await CachePipeline.initialize(path.resolve(__dirname, ".."));
+  core = PluginManager.getCoreApi();
+  core.World.getPlayers = () => players;
+});
+
+test("players spawn, respawn and ::home at Edgeville", () => {
+  assert.deepEqual(world.spawn, { x: 3089, y: 3502, z: 0 });
+});
+
+test("the four home shops: no bronze at Vannaka, ranger boots at 5m, nothing from raids or the mega rares", () => {
+  const melee = shop(40), magic = shop(41), ranged = shop(42), supplies = shop(43);
+  for (const entry of [melee, magic, ranged, supplies]) assert.ok(entry && entry.originalStock.length > 0);
+  const bronze = new Set([1291, 1321, 1205, 1117, 1075, 1087, 1155, 1139, 1189, 1173, 1103, 4119]);
+  assert.deepEqual(melee.originalStock.filter((row) => bronze.has(row.id)).map((row) => row.id), [], "bronze is out");
+  assert.ok(melee.originalStock.some((row) => row.id === 1153), "iron stays (iron full helm)");
+  assert.equal(ranged.originalStock.find((row) => row.id === 2577)?.price, 5000000, "ranger boots");
+  const banned = [20997, 22325, 27275, 21003, 21006, 21018, 21021, 21024, 11802, 11804, 11806, 11808, 12926, 13652,
+    11785, 26374, 22322, 21902, 6585, 19553, 12002, 13235, 13237, 13239, 21892, 6914, 11998, 12000, 4716, 4718, 4720, 4722];
+  for (const entry of [melee, magic, ranged, supplies]) {
+    const found = entry.originalStock.filter((row) => banned.includes(row.id)).map((row) => row.id);
+    assert.deepEqual(found, [], entry.name + " sells a boss or raid drop");
+    for (const row of entry.originalStock) assert.ok(Number.isInteger(row.price) && row.price > 0, entry.name + ": " + row.id + " has a price");
+  }
+  assert.deepEqual([melee, magic, ranged, supplies].map((entry) => entry.npcInteractions[0].npcIds[0]), [403, 3247, 2883, 775]);
+  assert.equal(world.plugins.CustomShops, false, "::shops (its PK and godsword shops) is off");
+});
+
+test("the home's NPCs and objects stand where the plan puts them", () => {
+  const spawns = read("npc-spawns-custom.json");
+  const at = (name) => spawns.find((spawn) => spawn.name === name);
+  assert.deepEqual([at("Vannaka").x, at("Vannaka").y], [3088, 3504]);
+  assert.deepEqual([at("Wizard").x, at("Wizard").y], [3086, 3501]);
+  assert.deepEqual([at("Mac").x, at("Mac").y], [3092, 3498]);
+  assert.deepEqual([at("Wise Old Man").x, at("Wise Old Man").y], [3086, 3498]);
+  const objects = read("object-spawns.json").map((object) => object.id);
+  for (const id of [29241, 409, 31858, 10355]) assert.ok(objects.includes(id), "object " + id);
+});
+
+test("training cash drops: 45% for a coin stack sized by tier, 10k to 75k in 5k steps", () => {
+  const Cash = require("../plugins/npcs/TrainingCashDrops.plugin");
+  const data = require("../plugins/npcs/data/training-cash-drops.json");
+  Cash._test.init(stubApi());
+  assert.equal(Object.keys(data.tiers).length, 14);
+  Object.entries(data.tiers).forEach(([tier, amount]) => assert.equal(amount, 5000 + 5000 * Number(tier)));
+  assert.equal(Cash._test.amountFor("rock_crab"), 10000);
+  assert.equal(Cash._test.amountFor("rune_dragon"), 75000);
+  assert.equal(Cash._test.amountFor("zulrah"), 0, "bosses are not training monsters");
+  assert.equal(Cash._test.chance(), 0.45);
+  const lucky = { drops: [], table: { table_id: "rock_crab" } };
+  Cash._test.addCash(lucky, () => 0.44);
+  assert.deepEqual(lucky.drops, [{ itemId: core.ItemIdentifiers.COINS, amount: 10000, noted: false }]);
+  const unlucky = { drops: [], table: { table_id: "rock_crab" } };
+  Cash._test.addCash(unlucky, () => 0.45);
+  assert.deepEqual(unlucky.drops, []);
+  config["TrainingCashDrops:enabled"] = false;
+  Cash._test.addCash(unlucky, () => 0);
+  assert.deepEqual(unlucky.drops, [], "switched off");
+  delete config["TrainingCashDrops:enabled"];
+});
+
+test("rare drops and pets are announced to everyone, and the switch turns it off", () => {
+  const Announce = require("../plugins/world/DropAnnouncements.plugin");
+  Announce._test.init(stubApi());
+  const killer = fakePlayer("Val"), other = fakePlayer("friend");
+  players.splice(0, players.length, killer, other);
+  const table = { entries: [{ item_id: 4151, rarity: 1 / 512 }, { item_id: 995, rarity: 0.5 }] };
+  const lines = Announce._test.dropLines({ player: killer, npcId: 415, drops: [{ itemId: 4151, amount: 1 }, { itemId: 995, amount: 300 }], table });
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /Val received a rare drop: Abyssal whip/);
+  Announce._test.announcePet({ player: killer, itemId: 12921 });
+  assert.match(other.messages.at(-1), /Val has a funny feeling like they're being followed/);
+  config["DropAnnouncements:enabled"] = false;
+  const before = other.messages.length;
+  Announce._test.announcePet({ player: killer, itemId: 12921 });
+  assert.equal(other.messages.length, before);
+  delete config["DropAnnouncements:enabled"];
+});
+
+test("::doublexp doubles XP for everyone but Realism accounts, and announces it", () => {
+  const DoubleXp = require("../plugins/commands/DoubleXp.plugin");
+  const api = stubApi();
+  DoubleXp._test.init(api);
+  const realism = fakePlayer("realist");
+  realism.setAttribute("realism:enabled", true);
+  api.onCustomEvent("realism:query", (query) => { query.realism = query.player.getAttribute("realism:enabled") === true; });
+  const normal = fakePlayer("normal");
+  players.splice(0, players.length, normal, realism);
+  const gain = (player) => { const event = { player, multiplier: 1 }; DoubleXp._test.experience(event); return event.multiplier; };
+  assert.equal(gain(normal), 1, "off by default");
+  DoubleXp._test.toggle({ player: normal, parts: ["doublexp", "on"] });
+  assert.match(normal.messages.at(-1), /Double XP has started/);
+  assert.equal(gain(normal), 2);
+  assert.equal(gain(realism), 1, "Realism stays at its own rate");
+  DoubleXp._test.toggle({ player: normal, parts: ["doublexp", "off"] });
+  assert.equal(gain(normal), 1);
+});
+
+test("the home Wizard opens ::teleports; a Wizard elsewhere keeps his talk", () => {
+  const Common = require("../plugins/world/homehub/Common.HomeHub");
+  const Teleporter = require("../plugins/world/homehub/Teleporter.HomeHub");
+  const api = stubApi();
+  Common.init(api);
+  const opened = [];
+  api.onCustomEvent("teleports:open", ({ player }) => opened.push(player));
+  const spawn = core.WorldDefinition.WORLD_SPAWN;
+  const npcAt = (x, y) => ({ getLocation: () => new core.Location(x, y, 0) });
+  const player = fakePlayer();
+  assert.equal(Teleporter._test.talk({ player, npc: npcAt(spawn.getX() - 3, spawn.getY() - 1) }), true);
+  assert.deepEqual(opened, [player]);
+  assert.equal(Teleporter._test.talk({ player, npc: npcAt(3109, 3162) }), false, "the Wizards' Tower keeps its wizards");
+});
+
+test("Slayer:levelScaledMasters is on for Vannaka in this world", () => {
+  assert.deepEqual(world.pluginConfig["Slayer:levelScaledMasters"], ["Vannaka"]);
+  const Masters = require("../plugins/skills/slayer/Masters.Slayer");
+  assert.equal(typeof Masters.scaledMaster, "function");
+});
+
+test("starter kits: everyone's, and the Ironman one with 10,000 coins instead of 25,000", () => {
+  const kit = world.pluginConfig["TutorialIsland:starterKit"];
+  const ironman = world.pluginConfig["TutorialIsland:ironmanStarterKit"];
+  assert.ok(kit.length <= 28 && ironman.length <= 28);
+  assert.equal(kit.find((entry) => entry.id === 995).amount, 25000);
+  assert.equal(ironman.find((entry) => entry.id === 995).amount, 10000);
+  assert.deepEqual(kit.map((entry) => entry.id), ironman.map((entry) => entry.id));
+});

@@ -1,18 +1,27 @@
 {
   "name": "Old School RuneScape",
-  "plugins": { "PvpMode": false },
+  "plugins": { "PvpMode": false, "CustomShops": false },
   "pluginConfig": {
     "Bots:allowedActivities": ["bounty-hunter", "last-man-standing", "castle-wars", "soul-wars", "pest-control", "developer"],
     "Raids:bossOnly": true,
     "Realism:experienceRate": 1,
     "Realism:dropRateBonus": 15,
-    "NpcDrops:bossRareMultiplier": 1.5
+    "NpcDrops:bossRareMultiplier": 1.5,
+    "TutorialIsland:starterKit": [{"id": 1139, "amount": 1}, {"id": 1115, "amount": 1}, {"id": 1067, "amount": 1}, {"id": 1291, "amount": 1}, {"id": 1321, "amount": 1}, {"id": 1173, "amount": 1}, {"id": 841, "amount": 1}, {"id": 882, "amount": 100}, {"id": 1381, "amount": 1}, {"id": 558, "amount": 100}, {"id": 556, "amount": 200}, {"id": 555, "amount": 100}, {"id": 379, "amount": 20}, {"id": 995, "amount": 25000}, {"id": 1351, "amount": 1}, {"id": 1265, "amount": 1}, {"id": 590, "amount": 1}, {"id": 303, "amount": 1}],
+    "TutorialIsland:ironmanStarterKit": [{"id": 1139, "amount": 1}, {"id": 1115, "amount": 1}, {"id": 1067, "amount": 1}, {"id": 1291, "amount": 1}, {"id": 1321, "amount": 1}, {"id": 1173, "amount": 1}, {"id": 841, "amount": 1}, {"id": 882, "amount": 100}, {"id": 1381, "amount": 1}, {"id": 558, "amount": 100}, {"id": 556, "amount": 200}, {"id": 555, "amount": 100}, {"id": 379, "amount": 20}, {"id": 995, "amount": 10000}, {"id": 1351, "amount": 1}, {"id": 1265, "amount": 1}, {"id": 590, "amount": 1}, {"id": 303, "amount": 1}],
+    "Slayer:levelScaledMasters": ["Vannaka"],
+    "TrainingCashDrops:enabled": true,
+    "TrainingCashDrops:chance": 45,
+    "DropAnnouncements:enabled": true,
+    "DropAnnouncements:rarity": 128,
+    "DoubleXp:enabled": false,
+    "DoubleXp:multiplier": 2
   },
   "description": "",
   "experienceMultiplier": 1,
   "spawn": {
-    "x": 3222,
-    "y": 3218,
+    "x": 3089,
+    "y": 3502,
     "z": 0
   },
   "zones": [

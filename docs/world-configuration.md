@@ -348,6 +348,7 @@ After changing a plugin's `description` or `config`, run `yarn --cwd server worl
 | --- | --- | --- | --- |
 | `RevenantCaves:entryFee` | number (integer, >= 0, <= 2147483647) | `100000` | **Revenant Caves entry fee.** Coins paid once to enter, lost on a death in the caves or to a player in the Wilderness. 100,000 as in OSRS; 0 lets everyone in for free. |
 | `TutorialIsland:allowSkip` | boolean | `true` | **Allow skipping Tutorial Island.** The Gielinor Guide offers new players to skip the island, which misses some starter items and steps. Turn off to make everyone complete it. |
+| `TutorialIsland:ironmanStarterKit` | json | *The same kit as everyone* | **Ironman starter kit.** The kit an Ironman (any mode) gets instead of the starter kit, in the same form, e.g. the same gear with fewer coins. |
 | `TutorialIsland:starterKit` | json | *The OSRS starter kit (bronze tools and weapons, runes, food)* | **Starter kit.** The items new players get on finishing or skipping the island, replacing the OSRS kit, e.g. [{ "id": 1351, "amount": 1 }, { "id": "COINS", "amount": 5000 }]. An id is an item id or an item name such as BRONZE_AXE; amount defaults to 1, up to 2147483647. What doesn't fit the inventory goes to the bank, or to the floor (noted where it can be) for an Ultimate Ironman. An empty list gives nothing; the 25 bank coins are still given. |
 | `Wilderness:pvpWorldLevelDifference` | number (integer, >= 0) | `15` | **Unlevelled PvP combat level difference.** Maximum combat level difference on unlevelled PvP ground on PvP worlds. Levelled Wilderness tiles keep their usual range. |
 
@@ -379,6 +380,8 @@ After changing a plugin's `description` or `config`, run `yarn --cwd server worl
 | `DisplayName:cooldownDays` | number (>= 0) | `28` | **Display name change cooldown (days).** Days a player waits between display name changes. 0 lets them change at any time. |
 | `DisplayName:holdDays` | number (>= 0) | `35` | **Old display name hold (days).** Days a name a player gave up stays held for its old owner. |
 | `DisplayName:sessionMinutes` | number (>= 1) | `10` | **Name changer session (minutes).** How long a Name Changer session lasts after Look up names, before it has to be started again. |
+| `DoubleXp:enabled` | boolean | `false` | **Double XP at startup.** Whether double XP is on when the server starts. Admins switch it with ::doublexp on\|off until the next restart. |
+| `DoubleXp:multiplier` | number (>= 1, <= 10) | `2` | **Double XP multiplier.** The XP multiplier while double XP is on, on top of the world's experienceMultiplier. |
 
 #### Plugin area `events` (`pluginConfig`)
 
@@ -425,6 +428,8 @@ After changing a plugin's `description` or `config`, run `yarn --cwd server worl
 | --- | --- | --- | --- |
 | `NpcDrops:bossRareMultiplier` | number (>= 1) | `1` | **Boss unique drop multiplier.** Makes bosses' unique drops this many times likelier. 1 is the normal rate; values of 1 or less change nothing. |
 | `Pets:skillingPetMultiplier` | number (>= 1) | `1` | **Skilling pet multiplier.** Makes every skilling pet roll this many times likelier. 1 is the normal rate; values of 1 or less change nothing. |
+| `TrainingCashDrops:chance` | number (>= 0, <= 100) | `45` | **Training cash drop chance (%).** The chance per kill of the coin stack. The amount per tier is in training-cash-drops.json. |
+| `TrainingCashDrops:enabled` | boolean | `true` | **Training cash drops.** Training monsters (the drop tables in plugins/npcs/data/training-cash-drops.json) can drop a coin stack on top of their drops. |
 | `random-events:enabled` | boolean | `true` | **Random events.** Turn off to stop random events from appearing. |
 
 #### Plugin area `quests` (`pluginConfig`)
@@ -441,6 +446,7 @@ After changing a plugin's `description` or `config`, run `yarn --cwd server worl
 | `Prayer:sequentialBurying` | boolean | `false` | **Bury all bones with one click.** By default Bury buries one bone per click, as in OSRS. On, one click continues through the eligible unnoted bones in the inventory. |
 | `ShootingStars:announce` | boolean | `false` | **Announce landings.** Tells everyone online where a star landed. Useful on small worlds; OSRS has no such message. |
 | `ShootingStars:intervalMinutes` | number (> 0) | *90* | **Minutes between shooting stars.** Time between stars; a random 15 minutes either way is added on top. |
+| `Slayer:levelScaledMasters` | json | *None (every master gives their own tasks)* | **Level-scaled Slayer masters.** Masters, by name, who give each player the tasks of the best master they qualify for (Turael below 20 combat, Mazchna 20+, Vannaka 40+, Chaeldar 70+, Nieve 85+, Duradel 100+ combat with 50 Slayer), e.g. ["Vannaka"] to make Vannaka the one master for every level. |
 
 #### Plugin area `tools` (`pluginConfig`)
 
@@ -453,7 +459,10 @@ After changing a plugin's `description` or `config`, run `yarn --cwd server worl
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
 | `CrossFloor:combat` | boolean | *Off unless enabled by a legacy environment flag* | **Cross-floor combat.** Allows ranged and magic attacks between floors while CrossFloor is enabled. |
+| `DropAnnouncements:enabled` | boolean | `true` | **Rare drop and pet announcements.** Tells everyone online when a player gets a rare drop or a pet. |
+| `DropAnnouncements:rarity` | number (>= 2, <= 100000) | `128` | **Announce drops rarer than 1 in.** A drop is announced when its base drop rate is this rare or rarer. 128 announces 1/128 and rarer. |
 | `Gravestones:enabled` | boolean | `true` | **Gravestones.** Player deaths in PvM leave a gravestone. Turn off for the older behaviour where lost items drop where the player died. |
+| `HomeHub:radius` | number (>= 1, <= 200) | `20` | **Home radius (tiles).** How far from the world's spawn an NPC counts as the home's own: the Wizard there opens ::teleports and the Wise Old Man there sells skillcapes. The same NPCs elsewhere keep their usual talk. |
 
 ### Plugin switches
 
@@ -656,6 +665,7 @@ This table lists bundled plugins that have a description. The world config page 
 | `AdminCommands` | AdminCommands | commands | yes | Staff commands: teleporting, items and spawns, levels, kicks, mutes and bans, reloading data, and logging and debug tools. |
 | `ClickTeleport` | ClickTeleport | commands | yes | Lets staff teleport to a clicked tile with Ctrl+Shift click; for everyone else the click is a plain Ctrl-click walk. |
 | `DisplayName` | DisplayName | commands | yes | The ::displayname command, setting the name other players see within the 12-character, 28-day and 35-day reservation rules. |
+| `DoubleXp` | DoubleXp | commands | yes | An admin toggle (::doublexp on\|off) for world-wide double XP; Realism accounts are left at their own rate. |
 | `ExactMoveCommand` | ExactMoveCommand | commands | yes | Developer ::exactmove command that makes a spawned NPC glide across tiles, to test exact moves. |
 | `HeadbarColourCommands` | HeadbarColourCommands | commands | yes | Developer commands ::headbar and ::ifcolour, to try NPC headbars and recolour interface components. |
 | `MaxGear` | MaxGear | commands | yes | Developer ::maxgear command that banks worn gear and equips best-in-slot melee, ranged or magic sets for boss testing. |
@@ -1074,6 +1084,7 @@ This table lists bundled plugins that have a description. The world config page 
 | `Tanning` | Tanning | npcs | yes | Opens the tanning interface from Ellis, Tanner, Sbott, Chouani, Eodan and the Leatherworker, with per-tanner price overrides. |
 | `Taxidermist` | Taxidermist | npcs | yes | The Canifis Taxidermist stuffs monster heads and big fish for the coins her transcript names, and stuffed trophies can be unstuffed from the inventory. (members only) |
 | `TindelMarchant` | TindelMarchant | npcs | yes | Tindel Marchant in Port Khazard identifies rusted swords and scimitars for a fee, giving a random sword or scimitar and Ardougne Diary credit. (members only) |
+| `TrainingCashDrops` | TrainingCashDrops | npcs | yes | Training monsters have a chance of dropping a coin stack sized by their level tier (10k to 75k). |
 | `TrainingSkeleton` | TrainingSkeleton | npcs | yes | Respawns the Edgeville training skeleton at its post as soon as it dies, rather than after the normal delay. |
 | `Tutors` | Tutors | npcs | yes | Lumbridge combat and skill tutors: hands out training weapons, runes, tools and other starter gear, with a shared 30-minute claim for ranged and magic. |
 | `Tyss` | Tyss | npcs | yes | Tyss at the Dark Altar toggles the Arceuus spellbook from his Spellbook option and two dialogue choices. (members only) |
@@ -1193,6 +1204,7 @@ This table lists bundled plugins that have a description. The world config page 
 | `DesertTreasureScoreboards` | DesertTreasureScoreboards | world | yes | Unlocks the Desert Treasure II post-quest scoreboards for players who completed the quest, setting the shared scoreboard varbit on login and completion. (members only) |
 | `DistantWorld` | DistantWorld | world | yes | Public static spawn previews for the optional Distant World client plugin. Never widens NPC synchronization or simulation. |
 | `DorgeshKaanTrain` | DorgeshKaanTrain | world | yes | The Dorgesh-Kaan - Keldagrim train: after Another Slice of H.A.M., stepping into either station's train takes the player to the other city. (members only) |
+| `DropAnnouncements` | DropAnnouncements | world | yes | Announces rare drops and new pets to everyone on the server. |
 | `EagleTransport` | EagleTransport | world | yes | Eagle transport after Eagles' Peak: flights between the Eagles' Peak eyrie and the desert, jungle and polar eyries, and the routes in on foot. (members only) |
 | `EasterEvents` | EasterEvents | world | yes | The 2026 Easter event 'The brave chocolate egg': hunt Archibald around Varrock using the scribbled notes and egg box, within its calendar window. |
 | `EditModeApi` | EditModeApi | world | yes | Serves public loaded-map travel lookups and development-only map editor world data over the content API. |
@@ -1209,6 +1221,7 @@ This table lists bundled plugins that have a description. The world config page 
 | `GroundItemsEditor` | GroundItemsEditor | world | yes | Loads ground item placements saved by the map editor. |
 | `HalloweenEvents` | HalloweenEvents | world | yes | The 2025 Halloween Spook-a-thon Decoration Contest, with its dialogue and spooky chair items, running only in its calendar window. |
 | `HolidayRewards` | HolidayRewards | world | yes | Diango's Holiday-items interface to reclaim lost holiday items, tracking which rare holiday items and alternate styles a player has unlocked, and his Redeem-code prompt. |
+| `HomeHub` | HomeHub | world | yes | The home hub at the world's spawn: a Wizard who opens ::teleports and the Wise Old Man selling every skillcape. |
 | `IntelligenceGathering` | IntelligenceGathering | world | yes | Intelligence Gathering: the information board, Captain Ginea's hand-in and the timed gang meetings with a boss and gangsters. (members only) |
 | `KeldagrimMinecarts` | KeldagrimMinecarts | world | yes | Keldagrim minecarts: conductors sell tickets, with rides between Keldagrim, Ice Mountain, White Wolf Mountain and the Grand Exchange. (members only) |
 | `LadyOfTheWaves` | LadyOfTheWaves | world | yes | Captain Shanks on the Lady of the Waves sells a ship ticket after Shilo Village and sails you to Port Khazard or Port Sarim. (members only) |
