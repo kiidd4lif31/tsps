@@ -7,6 +7,8 @@
  * one hit for degradation however many targets it strikes (Wiki: Crystal
  * halberd (historical), Degrading).
  */
+const PermanentCrystalGear = require("./PermanentCrystalGear");
+
 const START_CHARGES = 2500;
 const MAX_CHARGES = 20000;
 const SHARD_CHARGES = 100;
@@ -82,6 +84,10 @@ function onHitResolved({ attacker, target, hit }) {
   if (!halberd) {
     return;
   }
+  // Val's world: the permanent crystal halberd never loses charges or goes inactive.
+  if (PermanentCrystalGear.isPermanent(halberd.getId())) {
+    return;
+  }
   // Sweep can resolve one hit per target; the wiki counts the whole special as
   // one hit, so charge at most once per game tick.
   // ponytail: tick throttle assumes every Sweep hit resolves in one cycle; if
@@ -139,6 +145,7 @@ function addShardCharges(event) {
 function attach(pluginApi) {
   core = pluginApi.core;
   api = pluginApi;
+  PermanentCrystalGear.build(core);
   inactiveByActive = buildIdMaps(core.ItemIdentifiers);
   activeByInactive = new Map();
   for (const [active, inactive] of inactiveByActive) {

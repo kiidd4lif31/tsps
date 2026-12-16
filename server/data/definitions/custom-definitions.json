@@ -2,6 +2,7 @@
   "version": 1,
   "rows": [
     {"kind":"npc","id":50002,"baseId":2821,"fields":{"name":"Untradeables","actions":["Talk-to",null,"Trade",null,null]}},
-    {"kind":"npc","id":50001,"baseId":2108,"fields":{"name":"Stat Reset Master","actions":["Talk-to",null,null,null,null]}}
+    {"kind":"npc","id":50001,"baseId":2108,"fields":{"name":"Stat Reset Master","actions":["Talk-to",null,null,null,null]}},
+    {"kind":"npc","id":50003,"baseId":8766,"fields":{"name":"Elven Crystal Merchant","actions":["Talk-to",null,"Trade",null,null]}}
   ]
 }
