@@ -35,7 +35,8 @@ export class Pen {
     readonly font: OverlayFont;
     readonly rects: Rect[] = [];
 
-    constructor(readonly context: WidgetOverlayDrawContext, fontType: FontType, readonly k: number) {
+    /** "size": the XP drop size setting as a factor (1 = normal), scaling the text and the icons. */
+    constructor(readonly context: WidgetOverlayDrawContext, fontType: FontType, readonly k: number, readonly size = 1) {
         this.font = resolveFontType(fontType);
     }
 
@@ -45,19 +46,19 @@ export class Pen {
 
     width(text: string): number {
         const font = this.bitmap();
-        return (font ? font.measure(text) : text.length * 7) * this.font.scale;
+        return (font ? font.measure(text) : text.length * 7) * this.font.scale * this.size;
     }
 
     /** FontMetrics.getMaxAscent. */
     get ascent(): number {
         const font = this.bitmap();
-        return (font ? font.maxAscent || font.ascent : 12) * this.font.scale;
+        return (font ? font.maxAscent || font.ascent : 12) * this.font.scale * this.size;
     }
 
     /** FontMetrics.getHeight. */
     get height(): number {
         const font = this.bitmap();
-        return font ? ((font.maxAscent || font.ascent) + (font.maxDescent || 0)) * this.font.scale : 16 * this.font.scale;
+        return font ? ((font.maxAscent || font.ascent) + (font.maxDescent || 0)) * this.font.scale * this.size : 16 * this.font.scale * this.size;
     }
 
     /** As Java's String.replaceAll("[0-9]", widest digit): numbers that don't jitter as they change. */
@@ -76,7 +77,7 @@ export class Pen {
      * its alpha the lower of the colour's and `alpha` (0-255), over a shadow or outline.
      */
     text(parts: TextPart[], x: number, y: number, alpha: number, background: TextBackground): number {
-        const scale = this.font.scale * this.k;
+        const scale = this.font.scale * this.k * this.size;
         const top = y - this.ascent * this.k;
         const h = this.height * this.k + 4;
         let cx = x;
@@ -131,17 +132,17 @@ type Icon = { sprite: number; w: number; h: number };
 
 /** The icons a drop's flags draw, right to left over the priority bits as drawIcons walks them. */
 function iconsOf(pen: Pen, icons: number, iconSizeOverride: number, self: boolean): Icon[] {
-    const iconSize = iconSizeOverride > 0 ? iconSizeOverride : pen.height;
+    const iconSize = (iconSizeOverride > 0 ? iconSizeOverride : pen.height / pen.size) * pen.size;
     const out: Icon[] = [];
     for (let i = SKILL_INDICES.length - 1; i >= 0; i--) {
         if (((icons >> i) & 1) !== 1) continue;
         const sprite = statIconSprite(pen, SKILL_INDICES[i]);
         const size = pen.spriteSize(sprite);
         if (!size) continue;
-        const s = Math.max(iconSize, 18);
+        const s = Math.max(iconSize, 18 * pen.size);
         out.push({ sprite, w: Math.trunc((size.w * s) / 25), h: Math.trunc((size.h * s) / 25) });
     }
-    const small = Math.max(iconSize - 4, 14);
+    const small = Math.max(iconSize - 4 * pen.size, 14 * pen.size);
     if (((icons >> FAKE_SKILL_ICON_INDEX) & 1) === 1) out.push({ sprite: FAKE_SKILL_ICON_SPRITE, w: small, h: small });
     if (((icons >> HITSPLAT_ICON_INDEX) & 1) === 1) {
         out.push({ sprite: self ? RED_HITSPLAT_SPRITE : DARK_RED_HITSPLAT_SPRITE, w: small, h: small });

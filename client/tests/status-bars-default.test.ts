@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 
 import { StatusBarsPlugin } from "../game/plugins/statusbars/StatusBarsPlugin";
 
-// RuneLite's Status Bars plugin is off by default; the tall HP and prayer bars beside the
-// inventory were on for every fresh profile here. A saved choice is kept either way.
-assert.equal(StatusBarsPlugin.descriptor.enabledByDefault, false, "off by default");
+// Status Bars is on by default on TSPS (Val, Dec 2026); RuneLite has it off. A saved choice is
+// kept either way.
+assert.equal(StatusBarsPlugin.descriptor.enabledByDefault, true, "on by default on TSPS");
 
 console.log("status-bars-default: ok");

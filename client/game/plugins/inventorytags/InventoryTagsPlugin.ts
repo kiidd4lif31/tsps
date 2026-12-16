@@ -46,7 +46,7 @@ export class InventoryTagsPlugin extends Plugin {
         name: "Inventory Tags",
         description: "Add the ability to tag items in your inventory",
         tags: ["highlight", "items", "overlay", "tagging"],
-        enabledByDefault: false,
+        enabledByDefault: true,
         configKey: "inventorytagsplugin",
     };
 

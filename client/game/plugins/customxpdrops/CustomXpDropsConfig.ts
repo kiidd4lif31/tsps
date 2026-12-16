@@ -208,6 +208,15 @@ export const CustomXpDropsConfig = ConfigGroup(
             enum: TextBackground,
             default: TextBackground.SHADOW,
         }),
+        xpDropSize: ConfigItem({
+            name: "XP drop size",
+            description: "Scales the XP drop text and skill icons, as a percentage of the normal size.",
+            position: 12,
+            section: FONT,
+            units: "%",
+            range: { min: 50, max: 300 },
+            default: 100,
+        }),
         iconSizeOverride: ConfigItem({
             name: "Icon size override",
             description: "When non zero indicates the size of the skill icons in the xp drop.",

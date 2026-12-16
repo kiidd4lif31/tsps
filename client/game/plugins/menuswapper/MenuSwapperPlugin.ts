@@ -62,8 +62,8 @@ export class MenuSwapperPlugin extends Plugin {
         description: "Choose the left-click and shift-click options of things.",
         tags: ["menu"],
         configKey: "menuentryswapper",
-        // Off until the player turns it on, as in RuneLite.
-        enabledByDefault: false,
+        // On by default for everyone on TSPS, built-in swaps included (Val, Dec 2026); a saved choice is kept.
+        enabledByDefault: true,
     };
     static config = MenuEntrySwapperConfig;
 

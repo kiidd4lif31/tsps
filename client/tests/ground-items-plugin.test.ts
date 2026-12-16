@@ -81,7 +81,7 @@ async function main(): Promise<void> {
     const config = inject(ConfigManager);
     const set = (key: string, value: unknown) => config.setConfigValue(GroundItemsConfig, key as any, value);
     const plugin = new GroundItemsPlugin(client);
-    assert.equal(plugin.isEnabled(), false, "Ground Items starts disabled on a fresh profile");
+    assert.equal(plugin.isEnabled(), true, "Ground Items starts enabled on a fresh profile (TSPS default)");
     plugin.setEnabledState(true);
     plugin.guidePrice = (id) => prices[id] ?? 0;
     const changed = () => plugin.onConfigChanged({ getGroup: () => "grounditems" } as any);
@@ -426,7 +426,11 @@ async function main(): Promise<void> {
     // --- Loot beams --------------------------------------------------------------------------------
     const beamAt = (x: number, y: number) => plugin.lootbeams.get(`${x}|${y}|0`);
     assert.equal(beamAt(3202, 3202)?.color, 0xffff9600, "1.5M whip stack over the HIGH tier: high colour beam");
-    assert.equal(beamAt(3201, 3201), undefined, "nothing valuable");
+    // "Highlighted item lootbeams" is on by default on TSPS: the highlighted scimitar already has its beam.
+    assert.equal(beamAt(3201, 3201)?.color, 0xffaa00ff, "a highlighted item's beam, on by default");
+    set("showLootbeamForHighlighted", false);
+    changed();
+    assert.equal(beamAt(3201, 3201), undefined, "nothing valuable, and highlighted beams switched off");
     assert.ok(spawned.length > 0 && spawned.every((e) => e.loop === true));
     set("showLootbeamForHighlighted", true);
     changed();

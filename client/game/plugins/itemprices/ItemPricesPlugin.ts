@@ -41,7 +41,7 @@ export class ItemPricesPlugin extends Plugin implements ClientPlugin {
         name: "Item Prices",
         description: "Show guide and alchemy values when you hover an item",
         tags: ["items", "prices", "alchemy"],
-        enabledByDefault: false,
+        enabledByDefault: true,
         configKey: "itempricesplugin",
     };
     static config = ItemPricesConfig;
