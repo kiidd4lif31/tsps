@@ -363,6 +363,7 @@ export async function initShaders(host: WebGLOsrsRendererHost, ): Promise<Progra
                 const hb = new HealthBarOverlay(host.hitsplatProgram, {
                     getCacheSystem: () => host.osrsClient.cacheSystem,
                     getLoadedCacheInfo: () => host.osrsClient.loadedCache?.info,
+                    getLocalPlayerId: () => host.getEffectiveControlledPlayerId(),
                 });
                 host.healthBarOverlay = hb;
                 // Init may fail if cache not ready - will be reinitialized in initOverlays()

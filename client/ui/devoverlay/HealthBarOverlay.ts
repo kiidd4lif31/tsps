@@ -17,6 +17,7 @@ import { ConfigType } from "../../rs/cache/ConfigType";
 import { IndexType } from "../../rs/cache/IndexType";
 import { HealthBarDefinition } from "../../rs/config/healthbar/HealthBarDefinition";
 import { ArchiveHealthBarDefinitionLoader } from "../../rs/config/healthbar/HealthBarDefinitionLoader";
+import { BitmapFont } from "../../rs/font/BitmapFont";
 import { IndexedSprite } from "../../rs/sprite/IndexedSprite";
 import { SpriteLoader } from "../../rs/sprite/SpriteLoader";
 import {
@@ -26,10 +27,14 @@ import {
     OverlayUpdateArgs,
     RenderPhase,
 } from "./Overlay";
+import { activeHealthBarRenderer, type HealthBarQuad } from "../../game/plugins/hdhealthbars/HealthBarRenderHook";
+import { FONT_PLAIN_11 } from "../fonts";
 
 export interface HealthBarContext {
     getCacheSystem: () => CacheSystem;
     getLoadedCacheInfo: () => CacheInfo | undefined;
+    /** The controlled player's server id, for the HD Health Bars plugin's "self" option. */
+    getLocalPlayerId?: () => number;
 }
 
 interface SpriteTexture {
@@ -63,6 +68,9 @@ export class HealthBarOverlay implements Overlay {
 
     private spriteTextures: Map<number, SpriteTexture> = new Map();
     private fallbackTexture?: SpriteTexture;
+    // HD Health Bars plugin: label textures, made only while that plugin draws.
+    private pluginFont?: BitmapFont;
+    private pluginTexts = new Map<string, SpriteTexture>();
 
     private screenSize: Float32Array = new Float32Array(2);
     private tint: Float32Array = new Float32Array([1, 1, 1, 1]);
@@ -294,6 +302,33 @@ export class HealthBarOverlay implements Overlay {
             const barWidth = Math.max(1, (definition?.width ?? 30) | 0);
             const displayDuration = (definition?.int5 ?? 70) | 0;
             const fadeOutStartCycle = (definition?.int3 ?? -1) | 0;
+
+            // HD Health Bars plugin (off by default): while it runs it may draw its own bar in
+            // this slot instead. With the plugin off this is one undefined check and nothing else.
+            const pluginBars = activeHealthBarRenderer();
+            if (pluginBars) {
+                try {
+                    const result = pluginBars.drawHealthBar({
+                        entry,
+                        gameCycle,
+                        visualScale,
+                        stack: var18,
+                        defWidth: barWidth,
+                        displayDuration,
+                        fadeOutStartCycle,
+                        localPlayerId: this.localPlayerId(),
+                        whiteTexture: () => this.ensureFallbackTexture().tex,
+                        textTexture: (text) => this.pluginTextTexture(text),
+                        quad: (q) => this.drawPluginQuad(q, center),
+                    });
+                    if (result.drawn) {
+                        if (groupKey !== undefined) stacks.set(groupKey, result.stack | 0);
+                        continue;
+                    }
+                } catch (err) {
+                    // A plugin failure falls back to the stock bar rather than losing the bar.
+                }
+            }
             const secondarySaturation = (definition?.stepIncrement ?? 1) | 0;
             const elapsed = gameCycle - (entry.cycle | 0);
             if (elapsed < 0) {
@@ -432,6 +467,72 @@ export class HealthBarOverlay implements Overlay {
             if (groupKey !== undefined) {
                 stacks.set(groupKey, var18 | 0);
             }
+        }
+    }
+
+    private localPlayerId(): number {
+        try {
+            return (this.ctx.getLocalPlayerId?.() ?? 0) | 0;
+        } catch {
+            return 0;
+        }
+    }
+
+    /** HD Health Bars: a tinted quad in the stock bar's own coordinates and shader. */
+    private drawPluginQuad(q: HealthBarQuad, center: vec3): void {
+        if (!this.drawCall || !this.positions || !this.uvs) return;
+        this.writeQuad(q.x, q.y, q.w, q.h);
+        if ((q.u1 ?? 1) !== 1 || (q.v1 ?? 1) !== 1) this.updateFillUvs(q.u1 ?? 1, q.v1 ?? 1);
+        else this.resetFullUvs();
+        this.tint[0] = q.r ?? 1;
+        this.tint[1] = q.g ?? 1;
+        this.tint[2] = q.b ?? 1;
+        this.tint[3] = q.a ?? 1;
+        this.positions.data(this.quadVerts);
+        this.uvs.data(this.quadUvs);
+        this.drawCall
+            .uniform("u_screenSize", this.screenSize)
+            .uniform("u_centerWorld", center)
+            .uniform("u_tint", this.tint)
+            .texture("u_sprite", q.texture as Texture)
+            .draw();
+        this.resetFullUvs();
+        this.tint[0] = this.tint[1] = this.tint[2] = 1;
+    }
+
+    /** HD Health Bars: a white label with a shadow, as a texture. */
+    private pluginTextTexture(text: string): { texture: unknown; w: number; h: number } | undefined {
+        const cached = this.pluginTexts.get(text);
+        if (cached) return { texture: cached.tex, w: cached.w, h: cached.h };
+        try {
+            if (!this.pluginFont) {
+                this.pluginFont = BitmapFont.tryLoad(this.ctx.getCacheSystem(), FONT_PLAIN_11) ?? undefined;
+            }
+            const bmp = this.pluginFont;
+            if (!bmp || !this.app) return undefined;
+            const w = Math.max(1, (bmp.measure(text) | 0) + 1);
+            const h = Math.max(1, ((bmp.maxAscent + bmp.maxDescent) | 0 || 12) + 1);
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            const c2d = canvas.getContext("2d");
+            if (!c2d) return undefined;
+            const baseline = bmp.maxAscent | 0;
+            bmp.draw(c2d, text, 1, baseline + 1, "#000000");
+            bmp.draw(c2d, text, 0, baseline, "#ffffff");
+            const tex = this.app.createTexture2D(canvas as any, {
+                flipY: false,
+                minFilter: PicoGL.NEAREST,
+                magFilter: PicoGL.NEAREST,
+                wrapS: PicoGL.CLAMP_TO_EDGE,
+                wrapT: PicoGL.CLAMP_TO_EDGE,
+            });
+            if (this.pluginTexts.size >= 128) this.pluginTexts.clear();
+            const sprite = { tex, w, h };
+            this.pluginTexts.set(text, sprite);
+            return { texture: tex, w, h };
+        } catch {
+            return undefined;
         }
     }
 
