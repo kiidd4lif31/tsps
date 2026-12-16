@@ -1,4 +1,6 @@
 {
   "version": 1,
-  "rows": []
+  "rows": [
+    {"kind":"npc","id":50002,"baseId":2821,"fields":{"name":"Untradeables","actions":["Talk-to",null,"Trade",null,null]}}
+  ]
 }

@@ -62,10 +62,15 @@ test("the four home shops: no bronze at Vannaka, ranger boots at 5m, nothing fro
   assert.ok(melee.originalStock.some((row) => row.id === 1153), "iron stays (iron full helm)");
   assert.equal(ranged.originalStock.find((row) => row.id === 2577)?.price, 5000000, "ranger boots");
   const banned = [20997, 22325, 27275, 21003, 21006, 21018, 21021, 21024, 11802, 11804, 11806, 11808, 12926, 13652,
-    11785, 26374, 22322, 21902, 6585, 19553, 12002, 13235, 13237, 13239, 21892, 6914, 11998, 12000, 4716, 4718, 4720, 4722];
+    11785, 26374, 22322, 21902, 13235, 13237, 13239, 21892, 6914, 11998, 12000, 4716, 4718, 4720, 4722];
   for (const entry of [melee, magic, ranged, supplies]) {
     const found = entry.originalStock.filter((row) => banned.includes(row.id)).map((row) => row.id);
     assert.deepEqual(found, [], entry.name + " sells a boss or raid drop");
+    // Val asked for these amulets in the home shops: fury and torture in melee (40), occult in magic (41),
+    // anguish in ranged (42). Each may appear only in its own shop.
+    const allowedAmulets = { 40: [6585, 19553], 41: [12002], 42: [19547] };
+    const amulets = entry.originalStock.filter((row) => [6585, 19553, 12002, 19547].includes(row.id)).map((row) => row.id);
+    assert.deepEqual(amulets.filter((id) => !(allowedAmulets[entry.id] ?? []).includes(id)), [], entry.name + " sells an amulet meant for another shop");
     for (const row of entry.originalStock) assert.ok(Number.isInteger(row.price) && row.price > 0, entry.name + ": " + row.id + " has a price");
   }
   assert.deepEqual([melee, magic, ranged, supplies].map((entry) => entry.npcInteractions[0].npcIds[0]), [403, 3247, 2883, 775]);
