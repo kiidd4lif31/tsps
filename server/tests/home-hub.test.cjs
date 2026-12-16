@@ -157,8 +157,8 @@ test("the home Wizard opens ::teleports; a Wizard elsewhere keeps his talk", () 
   assert.equal(Teleporter._test.talk({ player, npc: npcAt(3109, 3162) }), false, "the Wizards' Tower keeps its wizards");
 });
 
-test("Slayer:levelScaledMasters is on for Vannaka in this world", () => {
-  assert.deepEqual(world.pluginConfig["Slayer:levelScaledMasters"], ["Vannaka"]);
+test("Slayer:levelScaledMasters is on for Vannaka and the hub Nieve in this world", () => {
+  assert.deepEqual(world.pluginConfig["Slayer:levelScaledMasters"], ["Vannaka", "Nieve"]);
   const Masters = require("../plugins/skills/slayer/Masters.Slayer");
   assert.equal(typeof Masters.scaledMaster, "function");
 });

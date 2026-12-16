@@ -606,9 +606,9 @@ test("no points for the first four tasks, then the master's points and the strea
   assert.match(player.messages.at(-1), /You've completed <\/col>1 task<col=ef1020> and will need <\/col>4 more/);
   finish(3); finish(3); finish(3);
   assert.equal(varbit(player, "slayer_points"), 0);
-  assert.match(finish(3), /received <\/col>8 points<col=ef1020>, giving you a total of <\/col>8/);
+  assert.match(finish(3), /received <\/col>24 points<col=ef1020>, giving you a total of <\/col>24/);
   for (let streak = 6; streak < 10; streak++) finish(3);
-  assert.match(finish(3), /You've completed <\/col>10 tasks <col=ef1020>and received <\/col>40 points/, "10th task: x5");
+  assert.match(finish(3), /You've completed <\/col>10 tasks <col=ef1020>and received <\/col>120 points/, "10th task: x5");
   assert.equal(varbit(player, "slayer_tasks_completed"), 10);
   assert.match(player.messages.find((line) => line.startsWith("<col=ef1020>You have completed your task!")), /You killed<\/col> 1 Bloodveld<col=ef1020>\. You gained<\/col> \d+ xp/);
 });
@@ -627,8 +627,8 @@ for (const { standard, wilderness, masterId, expectedPoints, expectedStreak } of
   { standard: 4, wilderness: 0, masterId: 7, expectedPoints: 0, expectedStreak: 1 },
   { standard: 0, wilderness: 4, masterId: 3, expectedPoints: 0, expectedStreak: 1 },
   { standard: 20, wilderness: 3, masterId: 7, expectedPoints: 0, expectedStreak: 4 },
-  { standard: 0, wilderness: 4, masterId: 7, expectedPoints: 25, expectedStreak: 5 },
-  { standard: 0, wilderness: 9, masterId: 7, expectedPoints: 125, expectedStreak: 10 },
+  { standard: 0, wilderness: 4, masterId: 7, expectedPoints: 75, expectedStreak: 5 },
+  { standard: 0, wilderness: 9, masterId: 7, expectedPoints: 375, expectedStreak: 10 },
 ]) {
   test(`completion points use master ${masterId}'s own streak (${standard} standard, ${wilderness} Wilderness)`, () => {
     const player = createPlayer();
@@ -689,7 +689,7 @@ test("Nieve and Konar give more points with their elite diaries (Wiki, Slayer re
     if (request.diary === elite && request.tier === "elite") request.complete = true;
   }]);
   t.after(() => prior ? handlers.events.set("diary:is-complete", prior) : handlers.events.delete("diary:is-complete"));
-  for (const [masterId, diary, plain, boosted] of [[6, "western", 12, 15], [8, "kourend", 18, 20]]) {
+  for (const [masterId, diary, plain, boosted] of [[6, "western", 36, 45], [8, "kourend", 54, 60]]) {
     for (const [done, points] of [[null, plain], [diary, boosted]]) {
       elite = done;
       const player = createPlayer();
@@ -1441,7 +1441,7 @@ test("::completetask finishes the task with its points and streak", () => {
   commands.completetask({ player });
   assert.equal(Tasks.current(player), null);
   assert.equal(varbit(player, "slayer_tasks_completed"), 10);
-  assert.equal(varbit(player, "slayer_points"), 40, "the 10th task: Vannaka's 8 x 5");
+  assert.equal(varbit(player, "slayer_points"), 120, "the 10th task: Vannaka's 8 x 5, times the 3x points multiplier");
   commands.completetask({ player });
   assert.equal(player.messages.at(-1), "You don't have a Slayer task.");
 });
@@ -1680,11 +1680,11 @@ test("completing a Mortimer task: his own streak and the points modifier (captur
   kill(player, npcNamed("Cave crawler"));
   nextTick();
   assert.equal(varp(player, "slayer_mortimer_tasks_completed"), 2);
-  assert.equal(varbit(player, "slayer_points"), 195);
+  assert.equal(varbit(player, "slayer_points"), 205);
   assert.equal(varbit(player, "slayer_tasks_completed"), 0, "not the standard streak");
   assert.equal(varbit(player, "slayer_modifier_id"), 0, "cleared with the task");
   assert.equal(player.messages.at(-1),
-    "<col=ef1020>You've completed </col>2 Mortimer tasks<col=ef1020> and received </col>5 points<col=ef1020>, giving you a total of </col>195<col=ef1020>; return to a Slayer master.</col>");
+    "<col=ef1020>You've completed </col>2 Mortimer tasks<col=ef1020> and received </col>15 points<col=ef1020>, giving you a total of </col>205<col=ef1020>; return to a Slayer master.</col>");
 
   const plain = createPlayer({ points: 10 });
   giveTask(plain, MORTIMER, "Cave Crawlers", 1);
@@ -2407,18 +2407,20 @@ test("elite diaries raise Nieve's/Steve's points to 15 and Konar's to 20, milest
   }
   const NIEVE = 6, KONAR = 8, DURADEL = 5;
   const milestones = [[5, 1], [10, 5], [50, 15], [100, 25], [250, 35], [1000, 50]];
+  // The server's Slayer:pointsMultiplier (default 3) scales every completion, diary bonuses included.
+  const MULT = 3;
   for (const [streak, times] of milestones) {
-    assert.equal(points(NIEVE, streak), 12 * times, `Nieve, no diary, task ${streak}`);
-    assert.equal(points(NIEVE, streak, { western: "elite" }), 15 * times, `Nieve, elite Western, task ${streak}`);
-    assert.equal(points(KONAR, streak), 18 * times, `Konar, no diary, task ${streak}`);
-    assert.equal(points(KONAR, streak, { kourend: "elite" }), 20 * times, `Konar, elite Kourend, task ${streak}`);
+    assert.equal(points(NIEVE, streak), 12 * MULT * times, `Nieve, no diary, task ${streak}`);
+    assert.equal(points(NIEVE, streak, { western: "elite" }), 15 * MULT * times, `Nieve, elite Western, task ${streak}`);
+    assert.equal(points(KONAR, streak), 18 * MULT * times, `Konar, no diary, task ${streak}`);
+    assert.equal(points(KONAR, streak, { kourend: "elite" }), 20 * MULT * times, `Konar, elite Kourend, task ${streak}`);
   }
   // Only the elite tier of the master's own diary counts.
-  assert.equal(points(NIEVE, 5, { western: "hard" }), 12, "hard Western is not enough");
-  assert.equal(points(NIEVE, 5, { kourend: "elite" }), 12, "Kourend does not raise Nieve's");
-  assert.equal(points(KONAR, 5, { kourend: "hard" }), 18, "hard Kourend is not enough");
-  assert.equal(points(KONAR, 5, { western: "elite" }), 18, "Western does not raise Konar's");
-  assert.equal(points(DURADEL, 5, { western: "elite", kourend: "elite" }), 15, "Duradel has no diary bonus");
+  assert.equal(points(NIEVE, 5, { western: "hard" }), 36, "hard Western is not enough");
+  assert.equal(points(NIEVE, 5, { kourend: "elite" }), 36, "Kourend does not raise Nieve's");
+  assert.equal(points(KONAR, 5, { kourend: "hard" }), 54, "hard Kourend is not enough");
+  assert.equal(points(KONAR, 5, { western: "elite" }), 54, "Western does not raise Konar's");
+  assert.equal(points(DURADEL, 5, { western: "elite", kourend: "elite" }), 45, "Duradel has no diary bonus");
   // Steve is Nieve's master id (6), so he pays the same.
   assert.deepEqual(master(NIEVE).names, ["Nieve", "Steve"]);
 });
