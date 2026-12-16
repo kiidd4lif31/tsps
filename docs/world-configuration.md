@@ -480,6 +480,8 @@ After changing a plugin's `description` or `config`, run `yarn --cwd server worl
 | `DropAnnouncements:rarity` | number (>= 2, <= 100000) | `128` | **Announce drops rarer than 1 in.** A drop is announced when its base drop rate is this rare or rarer. 128 announces 1/128 and rarer. |
 | `Gravestones:enabled` | boolean | `true` | **Gravestones.** Player deaths in PvM leave a gravestone. Turn off for the older behaviour where lost items drop where the player died. |
 | `HomeHub:radius` | number (>= 1, <= 200) | `20` | **Home radius (tiles).** How far from the world's spawn an NPC counts as the home's own: the Wizard there opens ::teleports and the Wise Old Man there sells skillcapes. The same NPCs elsewhere keep their usual talk. |
+| `StatReset:premiumPrice` | number (integer, >= 0, <= 2147483647) | `15000000` | **Premium stat reset price (coins).** Coins to reset one skill down to a level the player chooses at the Stat Reset Master. |
+| `StatReset:price` | number (integer, >= 0, <= 2147483647) | `5000000` | **Stat reset price (coins).** Coins to reset one skill back to level 1 (Hitpoints to 10) at the Stat Reset Master. |
 
 ### Plugin switches
 
@@ -1263,6 +1265,7 @@ This table lists bundled plugins that have a description. The world config page 
 | `ShiloCart` | ShiloCart | world | yes | Shilo Village carts: board with Hajedy or Vigroy, or Pay-fare, between Brimhaven and Shilo Village, free after the elite Karamja Diary. (members only) |
 | `ShiloFurnace` | ShiloFurnace | world | yes | Yohnus' furnace in Shilo Village: 20 coins a use from a coffer of up to 40,000 coins, free after the elite Karamja Diary. (members only) |
 | `SpiritTrees` | SpiritTrees | world | yes | Spirit tree network: the location menu, travel, talk-to and last-destination, with trees you cannot use greyed out. (members only) |
+| `StatReset` | StatReset | world | yes | The Stat Reset Master at the Edgeville bank: paid single-skill resets, to level 1 or to a chosen level. |
 | `TableItems` | TableItems | world | yes | Using a tradeable item on a table places it there, visible to others after 60 seconds and despawning after 10 minutes. |
 | `TarSwampMushroom` | TarSwampMushroom | world | yes | Fossil Island's Tar Swamp rubber cap mushroom: Jump on throws the player to the mud pit, softened by 9 bittercaps (Fill). (members only) |
 | `Vineyard` | Vineyard | world | yes | Aldarin's vineyard: the foreman's grape barrel, picking four sparkling ripe grapevines into it, and the full barrel's payment. (members only) |

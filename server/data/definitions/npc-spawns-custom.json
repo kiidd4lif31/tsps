@@ -6,5 +6,6 @@
   {"level":0,"name":"Wizard","id":4399,"x":3086,"y":3501,"wanderRadius":0},
   {"level":0,"name":"Mac","id":1053,"x":3092,"y":3498,"wanderRadius":0},
   {"level":0,"name":"Wise Old Man","id":2108,"x":3086,"y":3498,"wanderRadius":0},
-  {"level":0,"name":"Farmer Bea","id":3218,"x":3104,"y":3503,"wanderRadius":0}
+  {"level":0,"name":"Farmer Bea","id":3218,"x":3104,"y":3503,"wanderRadius":0},
+  {"level":0,"name":"Stat Reset Master","id":50001,"x":3093,"y":3501,"wanderRadius":0,"direction":6}
 ]

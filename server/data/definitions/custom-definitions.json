@@ -1,4 +1,6 @@
 {
   "version": 1,
-  "rows": []
+  "rows": [
+    {"kind":"npc","id":50001,"baseId":2108,"fields":{"name":"Stat Reset Master","actions":["Talk-to",null,null,null,null]}}
+  ]
 }
