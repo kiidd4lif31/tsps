@@ -101,8 +101,11 @@ test("a real Chaeldar assignment credits the Lumbridge medium diary", async (t) 
   assign(player, chaeldar.npc); assert.deepEqual(Tasks.current(player), stored); assert.equal(events.filter((e) => e.player === player).length, 1);
   assert.deepEqual(snapshot(player), repeatBefore); assert.deepEqual([...Progress.doneTasks(player, diary)], doneBefore);
   const wrong = actor("wrongmaster", vannaka.standing, true), wrongBefore = snapshot(wrong);
-  assign(wrong, vannaka.npc); assert.equal(Tasks.current(wrong)?.masterId, 3);
-  const wrongEvents = events.filter((e) => e.player === wrong); assert.equal(wrongEvents.length, 1); assert.equal(wrongEvents[0].master, 3);
+  // The world scales Vannaka (Slayer's scaled-masters setting): a 99-combat player gets the highest master they
+  // meet (Nieve), never Chaeldar, so the diary task must stay undone.
+  assign(wrong, vannaka.npc); const wrongMaster = Tasks.current(wrong)?.masterId;
+  assert.ok(wrongMaster !== undefined && wrongMaster !== 4, "another master's task (" + wrongMaster + ")");
+  const wrongEvents = events.filter((e) => e.player === wrong); assert.equal(wrongEvents.length, 1); assert.equal(wrongEvents[0].master, wrongMaster);
   assert.equal(Progress.doneTasks(wrong, diary).has("get-a-slayer-task-from-chaeldar"), false); assert.deepEqual(snapshot(wrong), wrongBefore);
   const weak = actor("weakslayer", chaeldar.standing, false), weakBefore = snapshot(weak);
   assert.ok(weak.getSkillManager().getCombatLevel() < 70); assign(weak, chaeldar.npc);

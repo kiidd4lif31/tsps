@@ -271,6 +271,9 @@ test("a returning Sid-scene login can Play, finish the real scene and release it
   }
   assert.equal(quest.getStage(f.p), 20);
   assert.equal(area.scene, null);
+  // The scene's exit is staged (rsprox 1001334): the fade, the camera reset, then the player free two ticks later.
+  for (let i = 0; i < 10 && (area.leaving || f.p.getMovementQueue().isMovementBlocked()); i++) core.World.process();
+  assert.equal(area.leaving, null, "the staged exit finished");
   assert.equal(f.p.getMovementQueue().isMovementBlocked(), false);
   assert.equal(area.canTeleport(), true);
 });

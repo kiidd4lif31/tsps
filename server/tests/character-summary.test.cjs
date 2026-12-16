@@ -114,6 +114,8 @@ test("dismissing the real welcome screen restores the custom summary after its s
   sender.sendRootInterface = id => { root = id; return sender; };
   sender.sendInterfaceFlags = () => sender;
   p.getUsername = () => "Test Player";
+  // The welcome screen now redraws an open dialogue once the gameframe is back (DialogueManager.refreshCurrent).
+  p.getDialogueManager = () => ({ refreshCurrent() {} });
   p.getSession = () => ({
     sendClientPacket(packet) {
       p.mounts.push([packet.targetUid, packet.groupId]);

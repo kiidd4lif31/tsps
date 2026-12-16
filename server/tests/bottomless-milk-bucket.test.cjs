@@ -301,7 +301,10 @@ test("Cook's Assistant: a bucket of regular milk counts as the milk, and the han
   const handlers = hooks.events['npc-dialogue:line'];
   handlers[handlers.length - 1](line);
   assert.equal(line.skip, undefined, 'the milk line is said');
-  line.after();
+  // The ingredient now leaves on the tick its line opens (the quest's before hook, rsprox 105335 ticks 2452-2455),
+  // not when the player continues past it (the old after hook).
+  assert.equal(typeof line.before, 'function', 'the hand-over runs as the line opens');
+  line.before();
   assert.equal(uses(p), 2);
   assert.equal(p.getAttribute('cooks-assistant:delivered-ingredients') & 1, 1, 'the milk is delivered');
 });
