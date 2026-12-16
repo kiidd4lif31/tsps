@@ -109,19 +109,26 @@ test('Grand Exchange teleport list agrees with the ring of wealth landing on the
   assert.deepEqual([tile.getX(), tile.getY(), tile.getZ()], [3163, 3478, 0]);
 });
 
-test("Corp live destination falls back when unanswered and respects an explicit refusal", (t) => {
-  const p = player(), event = "corporeal:teleport-destination";
-  t.after(() => liveTiles.delete(event));
-  liveTiles.delete(event);
+test("Corp's teleport lands outside its cave in the Wilderness, never inside the lair", () => {
+  const p = player();
+  p.setAttribute("teleports:skip-wilderness-warning", true);
   teleports.length = 0;
   run(p);
   clickRow(p, "corporeal-beast", OP.TELEPORT);
-  assert.deepEqual([teleports[0].location.getX(), teleports[0].location.getY(), teleports[0].location.getZ()], [2966, 4252, 2]);
-  liveTiles.set(event, null);
-  run(p);
-  clickRow(p, "corporeal-beast", OP.TELEPORT);
-  assert.equal(teleports.length, 1);
-  assert.equal(p.messages.at(-1), "The Corporeal Beast's cave is unavailable.");
+  assert.deepEqual([teleports[0].location.getX(), teleports[0].location.getY(), teleports[0].location.getZ()], [3201, 3678, 0]);
+  assert.ok(Destinations.wildernessLevel(Destinations.byKey("corporeal-beast")) > 0, "flagged as Wilderness");
+});
+
+test("Training lists its spots by monster level, under their coin-drop tiers", () => {
+  const training = Destinations.layouts()[Destinations.TAB_ORDER.indexOf("training")];
+  const ids = training.filter((row) => !row.header);
+  assert.equal(ids.length, 64);
+  const orders = ids.map((id) => Destinations.byId(id).order);
+  assert.deepEqual(orders, [...orders].sort((a, b) => a - b));
+  assert.equal(Destinations.byId(ids[0]).name, "Chickens (cb 3+)");
+  assert.match(Destinations.byId(ids.at(-1)).name, /^Rune dragons/);
+  assert.equal(training[0].header, "Tier 1: 10k coin drops");
+  assert.equal(training.filter((row) => row.header).at(-1).header, "Tier 14: 75k coin drops");
 });
 
 test("the Entrana port asks Entrana's item rule: no weapons or armour by ::teleports either", () => {
@@ -172,7 +179,7 @@ test("every destination lands on a free tile, with a known icon, type and tab", 
   for (const entry of DESTINATIONS.filter((row) => row.tabs.includes(TAB.WILDERNESS))) {
     assert.ok(Destinations.wildernessLevel(entry) > 0, `${entry.key} is on the Wilderness tab but not in it`);
   }
-  assert.equal(Destinations.wildernessLevel(Destinations.byKey("corporeal-beast")), 0, "Corp's cave is not PvP ground");
+  assert.ok(Destinations.wildernessLevel(Destinations.byKey("corporeal-beast")) > 0, "Corp's teleport lands at its cave entrance, in the Wilderness");
 });
 
 test("one catalog and a layout per tab; the client switches tabs, the server remembers", () => {
@@ -188,12 +195,12 @@ test("one catalog and a layout per tab; the client switches tabs, the server rem
   assert.equal(layout(p).tabs.length, Destinations.TAB_ORDER.length);
   assert.equal(rows(p, TAB.ALL).filter((row) => !row.header).length, Destinations.DESTINATIONS.length, "All lists everything once");
   const bosses = rows(p, TAB.BOSSES);
-  assert.deepEqual(bosses.filter((row) => row.header).map((row) => row.name), ["Bosses", "God Wars Dungeon"]);
+  assert.deepEqual(bosses.filter((row) => row.header).map((row) => row.name), ["Bosses", "Wilderness bosses", "God Wars Dungeon"], "Wilderness bosses are listed with the others, flagged by their header");
   const firstSection = bosses.slice(1, bosses.findIndex((row, index) => index > 0 && row.header)).map((row) => row.name);
   assert.deepEqual(firstSection, [...firstSection].sort((a, b) => a.localeCompare(b)), "sections are sorted by name");
   assert.ok(bosses.some((row) => row.name === "Nex"));
   assert.deepEqual(rows(p, TAB.MINIGAMES).slice(0, 5).map((row) => row.name),
-    ["Raids", "Chambers of Xeric", "The Fractured Archive", "Theatre of Blood", "Tombs of Amascut"]);
+    ["Raids", "Chambers of Xeric", "Theatre of Blood", "Tombs of Amascut", "Minigames"]);
   const callisto = rows(p, TAB.WILDERNESS).find((row) => row.name === "Callisto");
   assert.match(callisto.detail, /^ Lvl \d+$/, "Wilderness rows carry their level");
   assert.ok(callisto.icon >= 0);

@@ -205,6 +205,12 @@ function capeOfSkill(skill) {
   return Capes.CAPES.find((cape) => cape.skillKey === skill) ?? null;
 }
 
+/** "skillcapes:mastered" { player, skills }: the skill keys this player has 99 in, in the capes' order. */
+function masteredSkills(query) {
+  if (!query?.player) return;
+  query.skills = Capes.CAPES.filter((cape) => mastered(query.player, cape)).map((cape) => cape.skillKey);
+}
+
 function buyCape(event) {
   const cape = capeOfSkill(event?.skill);
   if (!cape || !event.player || !mastered(event.player, cape)) return;
@@ -292,6 +298,7 @@ module.exports = function attachSellers(api) {
   api.onCustomEvent("npc-dialogue:action", sellerAction);
   api.onCustomEvent("npc-dialogue:line", sellerLine);
   api.onCustomEvent("skillcapes:buy", buyCape);
+  api.onCustomEvent("skillcapes:mastered", masteredSkills);
   api.onCustomEvent("skillcapes:hood", reissueHood);
   api.onCanShop(openSkillcapeShop);
   api.onCustomEvent("shop:buy-limit", limitCapePurchase);
@@ -299,4 +306,4 @@ module.exports = function attachSellers(api) {
   api.onPlayerLogin(syncSailingVarbit);
 };
 
-module.exports._test = { MASTERS, SHOP_MASTERS, SHOP_CAPES, CONDITIONS, sellerVariant, sellerCondition, sellerAction, sellerLine, buyCape, reissueHood, sell, hasRoom, capeFor, shopCopies, openSkillcapeShop, limitCapePurchase };
+module.exports._test = { MASTERS, SHOP_MASTERS, SHOP_CAPES, CONDITIONS, sellerVariant, sellerCondition, sellerAction, sellerLine, buyCape, masteredSkills, reissueHood, sell, hasRoom, capeFor, shopCopies, openSkillcapeShop, limitCapePurchase };

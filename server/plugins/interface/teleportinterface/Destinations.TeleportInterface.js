@@ -62,7 +62,15 @@ function catalog(panelOf = undefined) {
   return DESTINATIONS.map((entry) => row(entry, panelOf));
 }
 
-/** Row ids under headers, in the order each header first appears, each section sorted by name. */
+/**
+ * Row ids under headers, in the order each header first appears, each section sorted by name;
+ * destinations with an `order` (Training's, by monster level) keep that order instead.
+ */
+function byOrderThenName(a, b) {
+  const order = (a.order ?? Infinity) - (b.order ?? Infinity);
+  return Number.isNaN(order) || order === 0 ? a.name.localeCompare(b.name) : order;
+}
+
 function grouped(entries, headerOf) {
   const sections = new Map();
   for (const entry of entries) {
@@ -73,7 +81,7 @@ function grouped(entries, headerOf) {
   const layout = [];
   for (const [header, members] of sections) {
     layout.push({ header });
-    for (const entry of [...members].sort((a, b) => a.name.localeCompare(b.name))) layout.push(entry.id);
+    for (const entry of [...members].sort(byOrderThenName)) layout.push(entry.id);
   }
   return layout;
 }

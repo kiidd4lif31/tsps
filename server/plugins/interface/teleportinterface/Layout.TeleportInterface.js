@@ -18,9 +18,10 @@ const COMPONENT = {
 // The catalog goes out in parts, one per hidden text component (a text packet holds 64 KB).
 const DATA_PARTS = 3;
 const DATA_PART_COMPONENTS = [COMPONENT.DATA, ...Array.from({ length: DATA_PARTS - 1 }, (_, index) => COMPONENT.DATA_PART_START + index)];
-const TAB_COUNT = 7;
-const TAB_WIDTH = 60;
-const TAB_STEP = 64;
+// Eight tabs across the same 462px the frame always gave them (Saved ... Skilling, with Training).
+const TAB_COUNT = 8;
+const TAB_WIDTH = 52;
+const TAB_STEP = 56;
 const ROW_SLOTS = 10;
 const ROW_HEIGHT = 26;
 const LIST = { x: 18, y: 96, width: 258, height: 204 };

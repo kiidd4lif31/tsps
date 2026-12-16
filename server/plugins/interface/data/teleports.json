@@ -13,6 +13,10 @@
       "label": "Places"
     },
     {
+      "key": "training",
+      "label": "Training"
+    },
+    {
       "key": "bosses",
       "label": "Bosses"
     },
@@ -598,17 +602,18 @@
     {
       "key": "corporeal-beast",
       "name": "Corporeal Beast",
-      "tab": "bosses",
-      "group": "Bosses",
-      "live": "corporeal:teleport-destination",
-      "unavailable": "The Corporeal Beast's cave is unavailable.",
+      "tab": [
+        "bosses",
+        "wilderness"
+      ],
+      "group": "Wilderness bosses",
       "tile": [
-        2966,
-        4252,
-        2
+        3201,
+        3678,
+        0
       ],
       "icon": "spirit_shield",
-      "description": "The Corporeal Beast's cave.",
+      "description": "WILDERNESS: by the cave entrance to the Corporeal Beast.",
       "kc": "Corporeal Beast",
       "terms": "corp"
     },
@@ -663,12 +668,12 @@
       "tab": "bosses",
       "group": "Bosses",
       "tile": [
-        2852,
-        9637,
+        2834,
+        3258,
         0
       ],
       "icon": "antidragonbreathshield",
-      "description": "Elvarg's lair on Crandor.",
+      "description": "Crandor, by the rope down to Elvarg's lair.",
       "terms": "dragon slayer"
     },
     {
@@ -688,12 +693,12 @@
       "tab": "bosses",
       "group": "Bosses",
       "tile": [
-        1752,
-        5236,
+        3026,
+        3378,
         0
       ],
       "icon": "mole_claw",
-      "description": "Inside the Giant Mole's lair under Falador Park.",
+      "description": "Falador Park, by the mole hills: dig in one to drop into the lair.",
       "kc": "Giant Mole"
     },
     {
@@ -717,12 +722,12 @@
       "tab": "bosses",
       "group": "Bosses",
       "tile": [
-        3508,
-        9494,
+        3321,
+        3122,
         0
       ],
       "icon": "poh_trophydrop_kalphitequeen",
-      "description": "The Kalphite Lair's queen chamber.",
+      "description": "The Kalphite Cave's entrance south-west of Shantay Pass.",
       "kc": "Kalphite Queen",
       "terms": "kq"
     },
@@ -732,12 +737,12 @@
       "tab": "bosses",
       "group": "Bosses",
       "tile": [
-        2279,
-        10016,
+        2276,
+        3610,
         0
       ],
       "icon": "kraken_tentacle",
-      "description": "Kraken Cove.",
+      "description": "By the Kraken Cove entrance.",
       "kc": "Kraken",
       "terms": "slayer cove"
     },
@@ -754,21 +759,6 @@
       "icon": "blessedstar",
       "description": "Outside the broken pew in Ardeaglais cathedral.",
       "terms": "wyrmscraig"
-    },
-    {
-      "key": "the-mimic",
-      "name": "The Mimic",
-      "tab": "bosses",
-      "group": "Bosses",
-      "tile": [
-        1645,
-        3572,
-        1
-      ],
-      "icon": "casket",
-      "description": "The Mimic's chamber.",
-      "kc": "The Mimic",
-      "terms": "clue"
     },
     {
       "key": "moons-of-peril",
@@ -791,12 +781,12 @@
       "tab": "bosses",
       "group": "Bosses",
       "tile": [
-        3808,
-        9756,
-        1
+        3726,
+        3357,
+        0
       ],
       "icon": "nightmare_staff",
-      "description": "Beside the sleeping Nightmare in the Sisterhood Sanctuary.",
+      "description": "Slepe, by the manor basement trapdoor down to the Sisterhood Sanctuary.",
       "kc": "The Nightmare",
       "terms": "nightmare slepe"
     },
@@ -806,12 +796,12 @@
       "tab": "bosses",
       "group": "Bosses",
       "tile": [
-        3808,
-        9779,
-        1
+        3726,
+        3357,
+        0
       ],
       "icon": "nightmare_staff",
-      "description": "Beside the Pool of Nightmares.",
+      "description": "Slepe, by the manor basement trapdoor down to the Sisterhood Sanctuary.",
       "kc": "Phosani's Nightmare",
       "terms": "nightmare slepe"
     },
@@ -911,12 +901,12 @@
       "tab": "bosses",
       "group": "Bosses",
       "tile": [
-        2379,
-        9452,
+        2412,
+        3060,
         0
       ],
       "icon": "smoke_battlestaff",
-      "description": "The smoke devil boss room.",
+      "description": "By the Smoke Devil Dungeon's entrance south of Castle Wars.",
       "kc": "Thermonuclear Smoke Devil",
       "terms": "thermy slayer"
     },
@@ -992,6 +982,93 @@
       "description": "Zul-Andra, ready to board the boat to Zulrah's shrine.",
       "kc": "Zulrah",
       "terms": "snake"
+    },
+    {
+      "key": "grotesque-guardians",
+      "name": "Grotesque Guardians",
+      "tab": "bosses",
+      "group": "Bosses",
+      "tile": [
+        3426,
+        3541,
+        2
+      ],
+      "icon": "granite_hammer",
+      "description": "Slayer Tower roof, outside the roof entrance (needs a brittle key).",
+      "terms": "boss"
+    },
+    {
+      "key": "cerberus",
+      "name": "Cerberus",
+      "tab": "bosses",
+      "group": "Bosses",
+      "tile": [
+        2873,
+        9847,
+        0
+      ],
+      "icon": "primordial_crystal",
+      "description": "Taverley Dungeon, by the crawl into the hellhound cave.",
+      "terms": "boss",
+      "kc": "Cerberus"
+    },
+    {
+      "key": "alchemical-hydra",
+      "name": "Alchemical Hydra",
+      "tab": "bosses",
+      "group": "Bosses",
+      "tile": [
+        1311,
+        3808,
+        0
+      ],
+      "icon": "hydra_claw",
+      "description": "Mount Karuulm, by the elevator down to the Karuulm Slayer Dungeon.",
+      "terms": "boss",
+      "kc": "Alchemical Hydra"
+    },
+    {
+      "key": "zalcano",
+      "name": "Zalcano",
+      "tab": "bosses",
+      "group": "Bosses",
+      "tile": [
+        3283,
+        6058,
+        0
+      ],
+      "icon": "hammer",
+      "description": "Prifddinas, outside Zalcano's prison entrance.",
+      "terms": "boss",
+      "kc": "Zalcano"
+    },
+    {
+      "key": "shellbane-gryphon",
+      "name": "Shellbane Gryphon",
+      "tab": "bosses",
+      "group": "Bosses",
+      "tile": [
+        3176,
+        2476,
+        0
+      ],
+      "icon": "gryphon_feather",
+      "description": "Outside the gryphon's lair entrance.",
+      "terms": "boss"
+    },
+    {
+      "key": "maggot-king",
+      "name": "Maggot King",
+      "tab": "bosses",
+      "group": "Bosses",
+      "tile": [
+        2678,
+        7850,
+        0
+      ],
+      "icon": "dragon_scimitar",
+      "description": "By the lair entrance.",
+      "terms": "boss"
     },
     {
       "key": "gwd-entrance",
@@ -1113,20 +1190,6 @@
       "terms": "tob raids 2"
     },
     {
-      "key": "fractured-archive",
-      "name": "The Fractured Archive",
-      "tab": "minigames",
-      "group": "Raids",
-      "tile": [
-        4127,
-        5508,
-        0
-      ],
-      "icon": "guthixbook_complete",
-      "description": "The archive lobby.",
-      "terms": "tfa raids 4"
-    },
-    {
       "key": "tombs-of-amascut",
       "name": "Tombs of Amascut",
       "tab": "minigames",
@@ -1171,20 +1234,6 @@
       "terms": "brothers"
     },
     {
-      "key": "brimhaven-agility-arena",
-      "name": "Brimhaven Agility Arena",
-      "tab": "minigames",
-      "group": "Minigames",
-      "tile": [
-        2808,
-        3193,
-        0
-      ],
-      "icon": "agilityarena_ticket",
-      "description": "The arena entrance hut. Entry costs 200 coins.",
-      "terms": "agility"
-    },
-    {
       "key": "castle-wars",
       "name": "Castle Wars",
       "tab": "minigames",
@@ -1197,48 +1246,6 @@
       "icon": "castlewars_ticket",
       "description": "The Castle Wars lobby.",
       "terms": "cw"
-    },
-    {
-      "key": "creature-creation",
-      "name": "Creature Creation",
-      "tab": "minigames",
-      "group": "Minigames",
-      "tile": [
-        2649,
-        3213,
-        0
-      ],
-      "icon": "unicorn_horn",
-      "description": "Beside the Tower of Life trapdoor. Needs Tower of Life."
-    },
-    {
-      "key": "duel-arena",
-      "name": "Duel Arena",
-      "tab": "minigames",
-      "group": "Minigames",
-      "tile": [
-        3366,
-        3266,
-        0
-      ],
-      "icon": "coins",
-      "description": "The Duel Arena.",
-      "terms": "emir's arena"
-    },
-    {
-      "key": "fortis-colosseum",
-      "name": "Fortis Colosseum",
-      "tab": "minigames",
-      "group": "Minigames",
-      "tile": [
-        1799,
-        9506,
-        0
-      ],
-      "icon": "dizanas_quiver_charged",
-      "description": "The Colosseum lobby.",
-      "kc": "Sol Heredit",
-      "terms": "colosseum varlamore"
     },
     {
       "key": "gnome-ball",
@@ -1280,20 +1287,6 @@
       "icon": "hunting_butterfly_net",
       "description": "The Zanaris crop circle to Puro-Puro.",
       "terms": "puro implings"
-    },
-    {
-      "key": "mastering-mixology",
-      "name": "Mastering Mixology",
-      "tab": "minigames",
-      "group": "Minigames",
-      "tile": [
-        1388,
-        2918,
-        0
-      ],
-      "icon": "mm_alchemist_hat",
-      "description": "Aldarin, at the top of the lab stairs. Needs Children of the Sun and 60 Herblore.",
-      "terms": "mixology herblore"
     },
     {
       "key": "pest-control",
@@ -1352,35 +1345,6 @@
       "terms": "tog"
     },
     {
-      "key": "temple-trekking",
-      "name": "Temple Trekking",
-      "tab": "minigames",
-      "group": "Minigames",
-      "tile": [
-        3477,
-        3235,
-        0
-      ],
-      "icon": "ramble_lumberjack_top",
-      "description": "Burgh de Rott, where a trek begins.",
-      "terms": "morytania"
-    },
-    {
-      "key": "the-gauntlet",
-      "name": "The Gauntlet",
-      "tab": "minigames",
-      "group": "Minigames",
-      "tile": [
-        3032,
-        6127,
-        1
-      ],
-      "icon": "prif_crystal_shard",
-      "description": "Prifddinas, at the Gauntlet entrance.",
-      "kc": "Crystalline Hunllef",
-      "terms": "hunllef corrupted cg"
-    },
-    {
       "key": "the-inferno",
       "name": "The Inferno",
       "tab": "minigames",
@@ -1394,20 +1358,6 @@
       "description": "Mor Ul Rek, at the Inferno entrance.",
       "kc": "TzKal-Zuk",
       "terms": "zuk tzhaar"
-    },
-    {
-      "key": "the-mess",
-      "name": "The Mess",
-      "tab": "minigames",
-      "group": "Minigames",
-      "tile": [
-        1640,
-        3627,
-        0
-      ],
-      "icon": "chefs_hat",
-      "description": "The Shayzien mess hall.",
-      "terms": "cooking"
     },
     {
       "key": "tzhaar-fight-caves",
@@ -1437,20 +1387,6 @@
       "icon": "tzhaar_token",
       "description": "Mor Ul Rek, at the Fight Pits.",
       "terms": "tzhaar"
-    },
-    {
-      "key": "vale-totems",
-      "name": "Vale Totems",
-      "tab": "minigames",
-      "group": "Minigames",
-      "tile": [
-        1370,
-        3376,
-        0
-      ],
-      "icon": "fletching_knife",
-      "description": "The first totem site in Ralos' Rise.",
-      "terms": "fletching"
     },
     {
       "key": "warriors-guild",
@@ -2672,6 +2608,966 @@
       "terms": "wyrms slayer"
     },
     {
+      "key": "training-chickens-lumbridge",
+      "name": "Chickens (cb 3+)",
+      "tab": "training",
+      "group": "Tier 1: 10k coin drops",
+      "order": 1,
+      "tile": [
+        3171,
+        3293,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Chicken cb 1 at Lumbridge. Recommended combat 3+. 45% chance of 10,000 coins per kill.",
+      "terms": "training chicken cb 1"
+    },
+    {
+      "key": "training-cows-lumbridge",
+      "name": "Cows (cb 3+)",
+      "tab": "training",
+      "group": "Tier 1: 10k coin drops",
+      "order": 2,
+      "tile": [
+        3200,
+        3284,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Cow cb 2 at Lumbridge. Recommended combat 3+. 45% chance of 10,000 coins per kill.",
+      "terms": "training cow cb 2"
+    },
+    {
+      "key": "training-goblins-lumbridge",
+      "name": "Goblins (cb 5+)",
+      "tab": "training",
+      "group": "Tier 1: 10k coin drops",
+      "order": 3,
+      "tile": [
+        3202,
+        3253,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Goblin cb 5 at Lumbridge. Recommended combat 5+. 45% chance of 10,000 coins per kill.",
+      "terms": "training goblin cb 5"
+    },
+    {
+      "key": "training-crawling-hands-slayer-tower-ground-floor",
+      "name": "Crawling hands (cb 10+, Slayer 5)",
+      "tab": "training",
+      "group": "Tier 1: 10k coin drops",
+      "order": 4,
+      "tile": [
+        3410,
+        3570,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Crawling hand cb 7-8 at Slayer Tower ground floor. Recommended combat 10+. Needs Slayer 5. 45% chance of 10,000 coins per kill.",
+      "terms": "training crawling hand cb 7-8"
+    },
+    {
+      "key": "training-minotaurs-stronghold-of-security",
+      "name": "Minotaurs (cb 15+)",
+      "tab": "training",
+      "group": "Tier 1: 10k coin drops",
+      "order": 5,
+      "tile": [
+        1862,
+        5190,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Minotaur cb 12/27 at Stronghold of Security. Recommended combat 15+. 45% chance of 10,000 coins per kill.",
+      "terms": "training minotaur cb 12/27"
+    },
+    {
+      "key": "training-rock-crabs-rellekka-coast",
+      "name": "Rock crabs (cb 20+)",
+      "tab": "training",
+      "group": "Tier 1: 10k coin drops",
+      "order": 6,
+      "tile": [
+        2670,
+        3716,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Rock Crab cb 13 (spawned as Rocks) at Rellekka coast. Recommended combat 20+. 45% chance of 10,000 coins per kill.",
+      "terms": "training rock crab cb 13 (spawned as rocks)"
+    },
+    {
+      "key": "training-sand-crabs-hosidius-shore",
+      "name": "Sand crabs (cb 20+)",
+      "tab": "training",
+      "group": "Tier 1: 10k coin drops",
+      "order": 7,
+      "tile": [
+        1748,
+        3412,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Sand Crab (spawned as Sandy rocks) at Hosidius shore. Recommended combat 20+. 45% chance of 10,000 coins per kill.",
+      "terms": "training sand crab (spawned as sandy rocks)"
+    },
+    {
+      "key": "training-ammonite-crabs-fossil-island",
+      "name": "Ammonite crabs (cb 25+)",
+      "tab": "training",
+      "group": "Tier 2: 15k coin drops",
+      "order": 8,
+      "tile": [
+        3596,
+        10285,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Ammonite Crab cb 25 at Fossil Island. Recommended combat 25+. 45% chance of 15,000 coins per kill.",
+      "terms": "training ammonite crab cb 25"
+    },
+    {
+      "key": "training-giant-rats",
+      "name": "Giant rats (cb 25+)",
+      "tab": "training",
+      "group": "Tier 2: 15k coin drops",
+      "order": 9,
+      "tile": [
+        3200,
+        3174,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Giant rat cb 26. Recommended combat 25+. 45% chance of 15,000 coins per kill.",
+      "terms": "training giant rat cb 26"
+    },
+    {
+      "key": "training-hill-giants-edgeville-dungeon",
+      "name": "Hill giants (cb 30+)",
+      "tab": "training",
+      "group": "Tier 2: 15k coin drops",
+      "order": 10,
+      "tile": [
+        3100,
+        9830,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Hill Giant cb 28 at Edgeville Dungeon. Recommended combat 30+. 45% chance of 15,000 coins per kill.",
+      "terms": "training hill giant cb 28"
+    },
+    {
+      "key": "training-flesh-crawlers-stronghold-of-security",
+      "name": "Flesh crawlers (cb 30+)",
+      "tab": "training",
+      "group": "Tier 2: 15k coin drops",
+      "order": 11,
+      "tile": [
+        1988,
+        5235,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Flesh Crawler cb 28-41 at Stronghold of Security. Recommended combat 30+. 45% chance of 15,000 coins per kill.",
+      "terms": "training flesh crawler cb 28-41"
+    },
+    {
+      "key": "training-rockslugs",
+      "name": "Rockslugs (cb 30+, Slayer 20)",
+      "tab": "training",
+      "group": "Tier 3: 20k coin drops",
+      "order": 12,
+      "tile": [
+        2793,
+        10016,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Rockslug cb 29. Recommended combat 30+. Needs Slayer 20. 45% chance of 20,000 coins per kill.",
+      "terms": "training rockslug cb 29"
+    },
+    {
+      "key": "training-cockatrice",
+      "name": "Cockatrice (cb 40+, Slayer 25)",
+      "tab": "training",
+      "group": "Tier 3: 20k coin drops",
+      "order": 13,
+      "tile": [
+        2785,
+        10035,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Cockatrice cb 37. Recommended combat 40+. Needs Slayer 25. Mirror shield. 45% chance of 20,000 coins per kill.",
+      "terms": "training cockatrice cb 37"
+    },
+    {
+      "key": "training-moss-giants-edgeville-dungeon",
+      "name": "Moss giants (cb 40+)",
+      "tab": "training",
+      "group": "Tier 3: 20k coin drops",
+      "order": 14,
+      "tile": [
+        3155,
+        9903,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Moss giant cb 42 at Edgeville Dungeon. Recommended combat 40+. 45% chance of 20,000 coins per kill.",
+      "terms": "training moss giant cb 42"
+    },
+    {
+      "key": "training-pyrefiends",
+      "name": "Pyrefiends (cb 45+, Slayer 30)",
+      "tab": "training",
+      "group": "Tier 3: 20k coin drops",
+      "order": 15,
+      "tile": [
+        2757,
+        10008,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Pyrefiend cb 43. Recommended combat 45+. Needs Slayer 30. 45% chance of 20,000 coins per kill.",
+      "terms": "training pyrefiend cb 43"
+    },
+    {
+      "key": "training-experiments-experiment-cave",
+      "name": "Experiments (cb 45+)",
+      "tab": "training",
+      "group": "Tier 4: 25k coin drops",
+      "order": 16,
+      "tile": [
+        3525,
+        9932,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Experiment cb 25/51 at Experiment cave. Recommended combat 45+. 45% chance of 25,000 coins per kill.",
+      "terms": "training experiment cb 25/51"
+    },
+    {
+      "key": "training-ogres-gutanoth",
+      "name": "Ogres (cb 50+)",
+      "tab": "training",
+      "group": "Tier 4: 25k coin drops",
+      "order": 17,
+      "tile": [
+        2496,
+        3092,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Ogre cb 53/63 at GuTanoth. Recommended combat 50+. 45% chance of 25,000 coins per kill.",
+      "terms": "training ogre cb 53/63"
+    },
+    {
+      "key": "training-ice-giants-asgarnian-ice-dungeon",
+      "name": "Ice giants (cb 50+)",
+      "tab": "training",
+      "group": "Tier 4: 25k coin drops",
+      "order": 18,
+      "tile": [
+        2880,
+        9927,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Ice giant cb 53 at Asgarnian Ice Dungeon. Recommended combat 50+. 45% chance of 25,000 coins per kill.",
+      "terms": "training ice giant cb 53"
+    },
+    {
+      "key": "training-lizardmen-lizardman-canyon",
+      "name": "Lizardmen (cb 50+)",
+      "tab": "training",
+      "group": "Tier 4: 25k coin drops",
+      "order": 19,
+      "tile": [
+        1480,
+        3699,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Lizardman cb 53/62 at Lizardman Canyon. Recommended combat 50+. 45% chance of 25,000 coins per kill.",
+      "terms": "training lizardman cb 53/62"
+    },
+    {
+      "key": "training-basilisks-jormungands-prison",
+      "name": "Basilisks (cb 60+, Slayer 40)",
+      "tab": "training",
+      "group": "Tier 5: 30k coin drops",
+      "order": 20,
+      "tile": [
+        2475,
+        10403,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Basilisk cb 61 at Jormungands Prison. Recommended combat 60+. Needs Slayer 40. Mirror shield. 45% chance of 30,000 coins per kill.",
+      "terms": "training basilisk cb 61"
+    },
+    {
+      "key": "training-mountain-trolls",
+      "name": "Mountain trolls (cb 65+)",
+      "tab": "training",
+      "group": "Tier 5: 30k coin drops",
+      "order": 21,
+      "tile": [
+        2852,
+        3591,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Mountain troll cb 69. Recommended combat 65+. 45% chance of 30,000 coins per kill.",
+      "terms": "training mountain troll cb 69"
+    },
+    {
+      "key": "training-jungle-horrors-mos-leharmless",
+      "name": "Jungle horrors (cb 65+)",
+      "tab": "training",
+      "group": "Tier 5: 30k coin drops",
+      "order": 22,
+      "tile": [
+        3713,
+        3024,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Jungle horror cb 70 at Mos LeHarmless. Recommended combat 65+. 45% chance of 30,000 coins per kill.",
+      "terms": "training jungle horror cb 70"
+    },
+    {
+      "key": "training-dagannoths-waterbirth-island",
+      "name": "Dagannoths (cb 70+)",
+      "tab": "training",
+      "group": "Tier 6: 35k coin drops",
+      "order": 23,
+      "tile": [
+        2443,
+        10150,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Dagannoth cb 74 at Waterbirth Island. Recommended combat 70+. 45% chance of 35,000 coins per kill.",
+      "terms": "training dagannoth cb 74"
+    },
+    {
+      "key": "training-ankou-stronghold-of-security",
+      "name": "Ankou (cb 70+)",
+      "tab": "training",
+      "group": "Tier 6: 35k coin drops",
+      "order": 24,
+      "tile": [
+        2315,
+        5229,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Ankou cb 75-86 at Stronghold of Security. Recommended combat 70+. 45% chance of 35,000 coins per kill.",
+      "terms": "training ankou cb 75-86"
+    },
+    {
+      "key": "training-lizardman-brutes",
+      "name": "Lizardman brutes (cb 70+)",
+      "tab": "training",
+      "group": "Tier 6: 35k coin drops",
+      "order": 25,
+      "tile": [
+        1479,
+        3701,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Lizardman brute cb 75. Recommended combat 70+. 45% chance of 35,000 coins per kill.",
+      "terms": "training lizardman brute cb 75"
+    },
+    {
+      "key": "training-bloodvelds-slayer-tower-1st-floor",
+      "name": "Bloodvelds (cb 70+, Slayer 50)",
+      "tab": "training",
+      "group": "Tier 6: 35k coin drops",
+      "order": 26,
+      "tile": [
+        3409,
+        3571,
+        1
+      ],
+      "icon": "rune_scimitar",
+      "description": "Bloodveld cb 76 at Slayer Tower 1st floor. Recommended combat 70+. Needs Slayer 50. 45% chance of 35,000 coins per kill.",
+      "terms": "training bloodveld cb 76"
+    },
+    {
+      "key": "training-jellies-fremennik-slayer-dungeon",
+      "name": "Jellies (cb 75+, Slayer 52)",
+      "tab": "training",
+      "group": "Tier 6: 35k coin drops",
+      "order": 27,
+      "tile": [
+        2699,
+        10029,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Jelly cb 78 at Fremennik Slayer Dungeon. Recommended combat 75+. Needs Slayer 52. 45% chance of 35,000 coins per kill.",
+      "terms": "training jelly cb 78"
+    },
+    {
+      "key": "training-cave-horrors-mos-leharmless-cave",
+      "name": "Cave horrors (cb 75+, Slayer 58)",
+      "tab": "training",
+      "group": "Tier 7: 40k coin drops",
+      "order": 28,
+      "tile": [
+        3777,
+        9449,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Cave horror cb 80 at Mos LeHarmless cave. Recommended combat 75+. Needs Slayer 58. Witchwood icon. 45% chance of 40,000 coins per kill.",
+      "terms": "training cave horror cb 80"
+    },
+    {
+      "key": "training-lesser-demons-chasm-of-fire",
+      "name": "Lesser demons (cb 75+)",
+      "tab": "training",
+      "group": "Tier 7: 40k coin drops",
+      "order": 29,
+      "tile": [
+        1434,
+        10079,
+        2
+      ],
+      "icon": "rune_scimitar",
+      "description": "Lesser demon cb 82 at Chasm of Fire. Recommended combat 75+. 45% chance of 40,000 coins per kill.",
+      "terms": "training lesser demon cb 82"
+    },
+    {
+      "key": "training-turoth-fremennik-slayer-dungeon",
+      "name": "Turoth (cb 80+, Slayer 55)",
+      "tab": "training",
+      "group": "Tier 7: 40k coin drops",
+      "order": 30,
+      "tile": [
+        2717,
+        10007,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Turoth cb 85-89 at Fremennik Slayer Dungeon. Recommended combat 80+. Needs Slayer 55. Leaf-bladed weapon or broad ammo. 45% chance of 40,000 coins per kill.",
+      "terms": "training turoth cb 85-89"
+    },
+    {
+      "key": "training-fire-giants-waterfall-dungeon",
+      "name": "Fire giants (cb 80+)",
+      "tab": "training",
+      "group": "Tier 7: 40k coin drops",
+      "order": 31,
+      "tile": [
+        2562,
+        9886,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Fire giant cb 86 at Waterfall Dungeon. Recommended combat 80+. 45% chance of 40,000 coins per kill.",
+      "terms": "training fire giant cb 86"
+    },
+    {
+      "key": "training-greater-demons-chasm-of-fire",
+      "name": "Greater demons (cb 85+)",
+      "tab": "training",
+      "group": "Tier 8: 45k coin drops",
+      "order": 32,
+      "tile": [
+        1420,
+        10087,
+        1
+      ],
+      "icon": "rune_scimitar",
+      "description": "Greater demon cb 92 at Chasm of Fire. Recommended combat 85+. 45% chance of 45,000 coins per kill.",
+      "terms": "training greater demon cb 92"
+    },
+    {
+      "key": "training-dust-devils-smoke-devil-dungeon",
+      "name": "Dust devils (cb 85+, Slayer 65)",
+      "tab": "training",
+      "group": "Tier 8: 45k coin drops",
+      "order": 33,
+      "tile": [
+        3209,
+        9361,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Dust devil cb 93 at Smoke Devil Dungeon. Recommended combat 85+. Needs Slayer 65. Facemask. 45% chance of 45,000 coins per kill.",
+      "terms": "training dust devil cb 93"
+    },
+    {
+      "key": "training-aberrant-spectres-slayer-tower-1st-floor",
+      "name": "Aberrant spectres (cb 85+, Slayer 60)",
+      "tab": "training",
+      "group": "Tier 8: 45k coin drops",
+      "order": 34,
+      "tile": [
+        3411,
+        3534,
+        1
+      ],
+      "icon": "rune_scimitar",
+      "description": "Aberrant spectre cb 96 at Slayer Tower 1st floor. Recommended combat 85+. Needs Slayer 60. Nose peg. 45% chance of 45,000 coins per kill.",
+      "terms": "training aberrant spectre cb 96"
+    },
+    {
+      "key": "training-wyrms-karuulm-slayer-dungeon",
+      "name": "Wyrms (cb 90+, Slayer 62)",
+      "tab": "training",
+      "group": "Tier 8: 45k coin drops",
+      "order": 35,
+      "tile": [
+        1260,
+        10192,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Wyrm cb 97 at Karuulm Slayer Dungeon. Recommended combat 90+. Needs Slayer 62. 45% chance of 45,000 coins per kill.",
+      "terms": "training wyrm cb 97"
+    },
+    {
+      "key": "training-kurasks-fremennik-slayer-dungeon",
+      "name": "Kurasks (cb 95+, Slayer 70)",
+      "tab": "training",
+      "group": "Tier 9: 50k coin drops",
+      "order": 36,
+      "tile": [
+        2696,
+        9969,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Kurask cb 106 at Fremennik Slayer Dungeon. Recommended combat 95+. Needs Slayer 70. Leaf-bladed weapon or broad ammo. 45% chance of 50,000 coins per kill.",
+      "terms": "training kurask cb 106"
+    },
+    {
+      "key": "training-blue-dragons-taverley-dungeon",
+      "name": "Blue dragons (cb 90+)",
+      "tab": "training",
+      "group": "Tier 9: 50k coin drops",
+      "order": 37,
+      "tile": [
+        2903,
+        9780,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Blue dragon cb 111 at Taverley Dungeon. Recommended combat 90+. Anti-dragon shield. 45% chance of 50,000 coins per kill.",
+      "terms": "training blue dragon cb 111"
+    },
+    {
+      "key": "training-gargoyles-slayer-tower-top",
+      "name": "Gargoyles (cb 95+, Slayer 75)",
+      "tab": "training",
+      "group": "Tier 9: 50k coin drops",
+      "order": 38,
+      "tile": [
+        3427,
+        9943,
+        3
+      ],
+      "icon": "rune_scimitar",
+      "description": "Gargoyle cb 111 at Slayer Tower top. Recommended combat 95+. Needs Slayer 75. Rock hammer to finish. 45% chance of 50,000 coins per kill.",
+      "terms": "training gargoyle cb 111"
+    },
+    {
+      "key": "training-suqahs-lunar-isle",
+      "name": "Suqahs (cb 95+)",
+      "tab": "training",
+      "group": "Tier 9: 50k coin drops",
+      "order": 39,
+      "tile": [
+        2114,
+        3938,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Suqah cb 111 at Lunar Isle. Recommended combat 95+. 45% chance of 50,000 coins per kill.",
+      "terms": "training suqah cb 111"
+    },
+    {
+      "key": "training-nechryael-slayer-tower-top",
+      "name": "Nechryael (cb 95+, Slayer 80)",
+      "tab": "training",
+      "group": "Tier 10: 55k coin drops",
+      "order": 40,
+      "tile": [
+        3403,
+        9968,
+        3
+      ],
+      "icon": "rune_scimitar",
+      "description": "Nechryael cb 115 at Slayer Tower top. Recommended combat 95+. Needs Slayer 80. 45% chance of 55,000 coins per kill.",
+      "terms": "training nechryael cb 115"
+    },
+    {
+      "key": "training-waterfiends",
+      "name": "Waterfiends (cb 95+)",
+      "tab": "training",
+      "group": "Tier 10: 55k coin drops",
+      "order": 41,
+      "tile": [
+        3161,
+        12457,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Waterfiend cb 115. Recommended combat 95+. 45% chance of 55,000 coins per kill.",
+      "terms": "training waterfiend cb 115"
+    },
+    {
+      "key": "training-ice-trolls-fremennik-isles",
+      "name": "Ice trolls (cb 100+)",
+      "tab": "training",
+      "group": "Tier 10: 55k coin drops",
+      "order": 42,
+      "tile": [
+        2841,
+        3738,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Ice troll cb 120-124 at Fremennik Isles. Recommended combat 100+. 45% chance of 55,000 coins per kill.",
+      "terms": "training ice troll cb 120-124"
+    },
+    {
+      "key": "training-hellhounds-taverley-dungeon",
+      "name": "Hellhounds (cb 100+)",
+      "tab": "training",
+      "group": "Tier 10: 55k coin drops",
+      "order": 43,
+      "tile": [
+        2851,
+        9849,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Hellhound cb 122 at Taverley Dungeon. Recommended combat 100+. 45% chance of 55,000 coins per kill.",
+      "terms": "training hellhound cb 122"
+    },
+    {
+      "key": "training-abyssal-demons-slayer-tower-top",
+      "name": "Abyssal demons (cb 100+, Slayer 85)",
+      "tab": "training",
+      "group": "Tier 11: 60k coin drops",
+      "order": 44,
+      "tile": [
+        3427,
+        9965,
+        3
+      ],
+      "icon": "rune_scimitar",
+      "description": "Abyssal demon cb 124 at Slayer Tower top. Recommended combat 100+. Needs Slayer 85. 45% chance of 60,000 coins per kill.",
+      "terms": "training abyssal demon cb 124"
+    },
+    {
+      "key": "training-bronze-dragons",
+      "name": "Bronze dragons (cb 100+)",
+      "tab": "training",
+      "group": "Tier 11: 60k coin drops",
+      "order": 45,
+      "tile": [
+        2632,
+        9457,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Bronze dragon cb 131. Recommended combat 100+. Anti-dragon shield. 45% chance of 60,000 coins per kill.",
+      "terms": "training bronze dragon cb 131"
+    },
+    {
+      "key": "training-skeletal-wyverns-asgarnian-ice-dungeon",
+      "name": "Skeletal wyverns (cb 100+, Slayer 72)",
+      "tab": "training",
+      "group": "Tier 11: 60k coin drops",
+      "order": 46,
+      "tile": [
+        3025,
+        9543,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Skeletal Wyvern cb 140 at Asgarnian Ice Dungeon. Recommended combat 100+. Needs Slayer 72. Elemental or mind shield. 45% chance of 60,000 coins per kill.",
+      "terms": "training skeletal wyvern cb 140"
+    },
+    {
+      "key": "training-tzhaar-ket-mor-ul-rek",
+      "name": "TzHaar-Ket (cb 100+)",
+      "tab": "training",
+      "group": "Tier 11: 60k coin drops",
+      "order": 47,
+      "tile": [
+        2435,
+        5117,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "TzHaar-Ket cb 149 at Mor Ul Rek. Recommended combat 100+. 45% chance of 60,000 coins per kill.",
+      "terms": "training tzhaar-ket cb 149"
+    },
+    {
+      "key": "training-red-dragons-brimhaven-dungeon",
+      "name": "Red dragons (cb 100+)",
+      "tab": "training",
+      "group": "Tier 12: 65k coin drops",
+      "order": 48,
+      "tile": [
+        2697,
+        9506,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Red dragon cb 152 at Brimhaven Dungeon. Recommended combat 100+. Anti-dragon shield. 45% chance of 65,000 coins per kill.",
+      "terms": "training red dragon cb 152"
+    },
+    {
+      "key": "training-smoke-devils-smoke-devil-dungeon",
+      "name": "Smoke devils (cb 105+, Slayer 93)",
+      "tab": "training",
+      "group": "Tier 12: 65k coin drops",
+      "order": 49,
+      "tile": [
+        2368,
+        9442,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Smoke devil cb 160 at Smoke Devil Dungeon. Recommended combat 105+. Needs Slayer 93. Facemask. 45% chance of 65,000 coins per kill.",
+      "terms": "training smoke devil cb 160"
+    },
+    {
+      "key": "training-black-demons-taverley-dungeon",
+      "name": "Black demons (cb 105+)",
+      "tab": "training",
+      "group": "Tier 12: 65k coin drops",
+      "order": 50,
+      "tile": [
+        2826,
+        9791,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Black demon cb 172 at Taverley Dungeon. Recommended combat 105+. 45% chance of 65,000 coins per kill.",
+      "terms": "training black demon cb 172"
+    },
+    {
+      "key": "training-dark-beasts-mourner-tunnels",
+      "name": "Dark beasts (cb 105+, Slayer 90)",
+      "tab": "training",
+      "group": "Tier 12: 65k coin drops",
+      "order": 51,
+      "tile": [
+        1988,
+        4659,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Dark beast cb 182 at Mourner Tunnels. Recommended combat 105+. Needs Slayer 90. 45% chance of 65,000 coins per kill.",
+      "terms": "training dark beast cb 182"
+    },
+    {
+      "key": "training-iron-dragons",
+      "name": "Iron dragons (cb 105+)",
+      "tab": "training",
+      "group": "Tier 13: 70k coin drops",
+      "order": 52,
+      "tile": [
+        2704,
+        9431,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Iron dragon cb 189. Recommended combat 105+. Antifire. 45% chance of 70,000 coins per kill.",
+      "terms": "training iron dragon cb 189"
+    },
+    {
+      "key": "training-drakes-karuulm",
+      "name": "Drakes (cb 110+, Slayer 84)",
+      "tab": "training",
+      "group": "Tier 13: 70k coin drops",
+      "order": 53,
+      "tile": [
+        1301,
+        10240,
+        1
+      ],
+      "icon": "rune_scimitar",
+      "description": "Drake cb 192 at Karuulm. Recommended combat 110+. Needs Slayer 84. 45% chance of 70,000 coins per kill.",
+      "terms": "training drake cb 192"
+    },
+    {
+      "key": "training-hydras-karuulm",
+      "name": "Hydras (cb 110+, Slayer 95)",
+      "tab": "training",
+      "group": "Tier 13: 70k coin drops",
+      "order": 54,
+      "tile": [
+        1302,
+        10240,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Hydra cb 194 at Karuulm. Recommended combat 110+. Needs Slayer 95. 45% chance of 70,000 coins per kill.",
+      "terms": "training hydra cb 194"
+    },
+    {
+      "key": "training-greater-nechryael-catacombs",
+      "name": "Greater nechryael (cb 110+, Slayer 80)",
+      "tab": "training",
+      "group": "Tier 13: 70k coin drops",
+      "order": 55,
+      "tile": [
+        1691,
+        10081,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Greater nechryael cb 200 at Catacombs. Recommended combat 110+. Needs Slayer 80. 45% chance of 70,000 coins per kill.",
+      "terms": "training greater nechryael cb 200"
+    },
+    {
+      "key": "training-frost-dragons",
+      "name": "Frost dragons (cb 110+)",
+      "tab": "training",
+      "group": "Tier 13: 70k coin drops",
+      "order": 56,
+      "tile": [
+        2851,
+        10455,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Frost dragon cb 202. Recommended combat 110+. 45% chance of 70,000 coins per kill.",
+      "terms": "training frost dragon cb 202"
+    },
+    {
+      "key": "training-black-dragons-taverley-dungeon",
+      "name": "Black dragons (cb 110+)",
+      "tab": "training",
+      "group": "Tier 14: 75k coin drops",
+      "order": 57,
+      "tile": [
+        2774,
+        9812,
+        1
+      ],
+      "icon": "rune_scimitar",
+      "description": "Black dragon cb 227 at Taverley Dungeon. Recommended combat 110+. Antifire. 45% chance of 75,000 coins per kill.",
+      "terms": "training black dragon cb 227"
+    },
+    {
+      "key": "training-steel-dragons",
+      "name": "Steel dragons (cb 115+)",
+      "tab": "training",
+      "group": "Tier 14: 75k coin drops",
+      "order": 58,
+      "tile": [
+        2632,
+        9420,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Steel dragon cb 246. Recommended combat 115+. Antifire. 45% chance of 75,000 coins per kill.",
+      "terms": "training steel dragon cb 246"
+    },
+    {
+      "key": "training-lava-dragons-wilderness",
+      "name": "Lava dragons (cb 110+)",
+      "tab": "training",
+      "group": "Tier 14: 75k coin drops",
+      "order": 59,
+      "tile": [
+        3199,
+        3815,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Lava dragon cb 252 at Wilderness. Recommended combat 110+. WILDERNESS: other players can attack you here. 45% chance of 75,000 coins per kill.",
+      "terms": "training lava dragon cb 252"
+    },
+    {
+      "key": "training-demonic-gorillas-crash-site-cavern",
+      "name": "Demonic gorillas (cb 115+)",
+      "tab": "training",
+      "group": "Tier 14: 75k coin drops",
+      "order": 60,
+      "tile": [
+        2072,
+        5651,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Demonic gorilla cb 275 at Crash Site Cavern. Recommended combat 115+. 45% chance of 75,000 coins per kill.",
+      "terms": "training demonic gorilla cb 275"
+    },
+    {
+      "key": "training-mithril-dragons",
+      "name": "Mithril dragons (cb 115+)",
+      "tab": "training",
+      "group": "Tier 14: 75k coin drops",
+      "order": 61,
+      "tile": [
+        1755,
+        5326,
+        1
+      ],
+      "icon": "rune_scimitar",
+      "description": "Mithril dragon cb 304. Recommended combat 115+. Antifire. 45% chance of 75,000 coins per kill.",
+      "terms": "training mithril dragon cb 304"
+    },
+    {
+      "key": "training-brutal-black-dragons-catacombs",
+      "name": "Brutal black dragons (cb 120+, Slayer 77)",
+      "tab": "training",
+      "group": "Tier 14: 75k coin drops",
+      "order": 62,
+      "tile": [
+        1611,
+        10090,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Brutal black dragon cb 318 at Catacombs. Recommended combat 120+. Needs Slayer 77. Antifire. 45% chance of 75,000 coins per kill.",
+      "terms": "training brutal black dragon cb 318"
+    },
+    {
+      "key": "training-adamant-dragons-lithkren",
+      "name": "Adamant dragons (cb 120+)",
+      "tab": "training",
+      "group": "Tier 14: 75k coin drops",
+      "order": 63,
+      "tile": [
+        1542,
+        5081,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Adamant dragon cb 338 at Lithkren. Recommended combat 120+. Antifire. 45% chance of 75,000 coins per kill.",
+      "terms": "training adamant dragon cb 338"
+    },
+    {
+      "key": "training-rune-dragons-lithkren",
+      "name": "Rune dragons (cb 120+)",
+      "tab": "training",
+      "group": "Tier 14: 75k coin drops",
+      "order": 64,
+      "tile": [
+        1581,
+        5072,
+        0
+      ],
+      "icon": "rune_scimitar",
+      "description": "Rune dragon cb 380 at Lithkren. Recommended combat 120+. Antifire. 45% chance of 75,000 coins per kill.",
+      "terms": "training rune dragon cb 380"
+    },
+    {
       "key": "shooting-star",
       "name": "Shooting star",
       "tab": "skilling",
@@ -2685,7 +3581,10 @@
     {
       "key": "artio",
       "name": "Artio",
-      "tab": "wilderness",
+      "tab": [
+        "wilderness",
+        "bosses"
+      ],
       "group": "Wilderness bosses",
       "tile": [
         3116,
@@ -2693,27 +3592,33 @@
         0
       ],
       "icon": "callisto_pet",
-      "description": "Hunter's End, Artio's lair.",
+      "description": "WILDERNESS: Hunter's End, Artio's lair.",
       "kc": "Artio"
     },
     {
       "key": "callisto",
       "name": "Callisto",
-      "tab": "wilderness",
+      "tab": [
+        "wilderness",
+        "bosses"
+      ],
       "group": "Wilderness bosses",
       "tile": [
-        3290,
-        3847,
+        3292,
+        3848,
         0
       ],
       "icon": "callisto_pet",
-      "description": "Callisto's den.",
+      "description": "WILDERNESS: by the cave entrance to Callisto's Den.",
       "kc": "Callisto"
     },
     {
       "key": "calvarion",
       "name": "Calvar'ion",
-      "tab": "wilderness",
+      "tab": [
+        "wilderness",
+        "bosses"
+      ],
       "group": "Wilderness bosses",
       "tile": [
         3180,
@@ -2721,13 +3626,16 @@
         0
       ],
       "icon": "vetion_pet",
-      "description": "The Skeletal Tomb, Calvar'ion's lair.",
+      "description": "WILDERNESS: The Skeletal Tomb, Calvar'ion's lair.",
       "kc": "Calvar'ion"
     },
     {
       "key": "chaos-elemental",
       "name": "Chaos Elemental",
-      "tab": "wilderness",
+      "tab": [
+        "wilderness",
+        "bosses"
+      ],
       "group": "Wilderness bosses",
       "tile": [
         3261,
@@ -2735,13 +3643,16 @@
         0
       ],
       "icon": "chaoselepet",
-      "description": "The Rogues' Castle grounds.",
+      "description": "WILDERNESS: The Rogues' Castle grounds.",
       "kc": "Chaos Elemental"
     },
     {
       "key": "chaos-fanatic",
       "name": "Chaos Fanatic",
-      "tab": "wilderness",
+      "tab": [
+        "wilderness",
+        "bosses"
+      ],
       "group": "Wilderness bosses",
       "tile": [
         2979,
@@ -2749,13 +3660,16 @@
         0
       ],
       "icon": "staff_of_zaros",
-      "description": "West of the Lava Maze.",
+      "description": "WILDERNESS: West of the Lava Maze.",
       "kc": "Chaos Fanatic"
     },
     {
       "key": "crazy-archaeologist",
       "name": "Crazy Archaeologist",
-      "tab": "wilderness",
+      "tab": [
+        "wilderness",
+        "bosses"
+      ],
       "group": "Wilderness bosses",
       "tile": [
         2977,
@@ -2763,13 +3677,16 @@
         0
       ],
       "icon": "fedora",
-      "description": "The Crazy Archaeologist's dig site.",
+      "description": "WILDERNESS: The Crazy Archaeologist's dig site.",
       "kc": "Crazy Archaeologist"
     },
     {
       "key": "king-black-dragon",
       "name": "King Black Dragon",
-      "tab": "wilderness",
+      "tab": [
+        "wilderness",
+        "bosses"
+      ],
       "group": "Wilderness bosses",
       "tile": [
         3010,
@@ -2777,14 +3694,17 @@
         0
       ],
       "icon": "kbdpet",
-      "description": "Beside the lever to the King Black Dragon's lair.",
+      "description": "WILDERNESS: Beside the lever to the King Black Dragon's lair.",
       "kc": "King Black Dragon",
       "terms": "kbd"
     },
     {
       "key": "scorpia",
       "name": "Scorpia",
-      "tab": "wilderness",
+      "tab": [
+        "wilderness",
+        "bosses"
+      ],
       "group": "Wilderness bosses",
       "tile": [
         3233,
@@ -2792,13 +3712,16 @@
         0
       ],
       "icon": "scorpia_pet",
-      "description": "Scorpia's pit.",
+      "description": "WILDERNESS: Scorpia's pit.",
       "kc": "Scorpia"
     },
     {
       "key": "spindel",
       "name": "Spindel",
-      "tab": "wilderness",
+      "tab": [
+        "wilderness",
+        "bosses"
+      ],
       "group": "Wilderness bosses",
       "tile": [
         3182,
@@ -2806,13 +3729,16 @@
         0
       ],
       "icon": "venenatis_pet",
-      "description": "The Silk Chasm, Spindel's lair.",
+      "description": "WILDERNESS: The Silk Chasm, Spindel's lair.",
       "kc": "Spindel"
     },
     {
       "key": "venenatis",
       "name": "Venenatis",
-      "tab": "wilderness",
+      "tab": [
+        "wilderness",
+        "bosses"
+      ],
       "group": "Wilderness bosses",
       "tile": [
         3320,
@@ -2820,21 +3746,24 @@
         0
       ],
       "icon": "venenatis_pet",
-      "description": "Venenatis' nest.",
+      "description": "WILDERNESS: Venenatis' nest.",
       "kc": "Venenatis"
     },
     {
       "key": "vetion",
       "name": "Vet'ion",
-      "tab": "wilderness",
+      "tab": [
+        "wilderness",
+        "bosses"
+      ],
       "group": "Wilderness bosses",
       "tile": [
-        3219,
-        3788,
+        3222,
+        3786,
         0
       ],
       "icon": "vetion_pet",
-      "description": "The Skeletal Tomb.",
+      "description": "WILDERNESS: by the crevice down to Vet'ion's Rest.",
       "kc": "Vet'ion"
     },
     {
@@ -3445,6 +4374,342 @@
       "icon": "grace",
       "description": "The start of the Colossal Wyrm Agility course.",
       "terms": "agility"
+    },
+    {
+      "key": "skilling-draynor-willows",
+      "name": "Draynor willows",
+      "tab": "skilling",
+      "group": "Woodcutting",
+      "tile": [
+        3087,
+        3235,
+        0
+      ],
+      "icon": "bronze_axe",
+      "description": "Willow trees with Draynor bank nearby.",
+      "terms": "woodcutting"
+    },
+    {
+      "key": "skilling-seers-village-maples",
+      "name": "Seers' Village maples",
+      "tab": "skilling",
+      "group": "Woodcutting",
+      "tile": [
+        2726,
+        3501,
+        0
+      ],
+      "icon": "bronze_axe",
+      "description": "Maple trees by Seers' Village bank.",
+      "terms": "woodcutting"
+    },
+    {
+      "key": "skilling-seers-village-yews",
+      "name": "Seers' Village yews",
+      "tab": "skilling",
+      "group": "Woodcutting",
+      "tile": [
+        2710,
+        3462,
+        0
+      ],
+      "icon": "bronze_axe",
+      "description": "Yew trees south of Seers' Village.",
+      "terms": "woodcutting"
+    },
+    {
+      "key": "skilling-varrock-east-mine",
+      "name": "Varrock east mine",
+      "tab": "skilling",
+      "group": "Mining",
+      "tile": [
+        3285,
+        3365,
+        0
+      ],
+      "icon": "bronze_pickaxe",
+      "description": "Copper, tin and iron.",
+      "terms": "mining"
+    },
+    {
+      "key": "skilling-varrock-west-mine",
+      "name": "Varrock west mine",
+      "tab": "skilling",
+      "group": "Mining",
+      "tile": [
+        3175,
+        3367,
+        0
+      ],
+      "icon": "bronze_pickaxe",
+      "description": "Clay, tin, iron and silver.",
+      "terms": "mining"
+    },
+    {
+      "key": "skilling-al-kharid-mine",
+      "name": "Al Kharid mine",
+      "tab": "skilling",
+      "group": "Mining",
+      "tile": [
+        3300,
+        3314,
+        0
+      ],
+      "icon": "bronze_pickaxe",
+      "description": "Most ores up to mithril and adamantite.",
+      "terms": "mining"
+    },
+    {
+      "key": "skilling-varrock-west-anvils",
+      "name": "Varrock west anvils",
+      "tab": "skilling",
+      "group": "Smithing",
+      "tile": [
+        3185,
+        3436,
+        0
+      ],
+      "icon": "hammer",
+      "description": "Anvils by Varrock west bank.",
+      "terms": "smithing"
+    },
+    {
+      "key": "skilling-draynor-village-fishing",
+      "name": "Draynor Village fishing",
+      "tab": "skilling",
+      "group": "Fishing",
+      "tile": [
+        3089,
+        3230,
+        0
+      ],
+      "icon": "lobster",
+      "description": "Shrimps and anchovies.",
+      "terms": "fishing"
+    },
+    {
+      "key": "skilling-barbarian-village-fishing",
+      "name": "Barbarian Village fishing",
+      "tab": "skilling",
+      "group": "Fishing",
+      "tile": [
+        3104,
+        3433,
+        0
+      ],
+      "icon": "lobster",
+      "description": "Trout and salmon (fly fishing).",
+      "terms": "fishing"
+    },
+    {
+      "key": "skilling-catherby-fishing",
+      "name": "Catherby fishing",
+      "tab": "skilling",
+      "group": "Fishing",
+      "tile": [
+        2809,
+        3435,
+        0
+      ],
+      "icon": "lobster",
+      "description": "Lobsters, swordfish and sharks, with a bank nearby.",
+      "terms": "fishing"
+    },
+    {
+      "key": "skilling-piscatoris-fishing",
+      "name": "Piscatoris fishing",
+      "tab": "skilling",
+      "group": "Fishing",
+      "tile": [
+        2344,
+        3700,
+        0
+      ],
+      "icon": "lobster",
+      "description": "Monkfish.",
+      "terms": "fishing"
+    },
+    {
+      "key": "skilling-hosidius-kitchen",
+      "name": "Hosidius kitchen",
+      "tab": "skilling",
+      "group": "Cooking",
+      "tile": [
+        1676,
+        3620,
+        0
+      ],
+      "icon": "chefs_hat",
+      "description": "A range with less burning.",
+      "terms": "cooking"
+    },
+    {
+      "key": "skilling-ardougne-market",
+      "name": "Ardougne market",
+      "tab": "skilling",
+      "group": "Thieving",
+      "tile": [
+        2662,
+        3306,
+        0
+      ],
+      "icon": "lockpick",
+      "description": "Market stalls and knights.",
+      "terms": "thieving"
+    },
+    {
+      "key": "skilling-varrock-square-stalls",
+      "name": "Varrock square stalls",
+      "tab": "skilling",
+      "group": "Thieving",
+      "tile": [
+        3217,
+        3415,
+        0
+      ],
+      "icon": "lockpick",
+      "description": "Stalls in Varrock square.",
+      "terms": "thieving"
+    },
+    {
+      "key": "skilling-draynor-market",
+      "name": "Draynor market",
+      "tab": "skilling",
+      "group": "Thieving",
+      "tile": [
+        3079,
+        3250,
+        0
+      ],
+      "icon": "lockpick",
+      "description": "Master farmers and the seed stall.",
+      "terms": "thieving"
+    },
+    {
+      "key": "skilling-falconry-piscatoris",
+      "name": "Falconry (Piscatoris)",
+      "tab": "skilling",
+      "group": "Hunter",
+      "tile": [
+        2376,
+        3604,
+        0
+      ],
+      "icon": "hunting_box_trap",
+      "description": "Falconry with the falconer.",
+      "terms": "hunter"
+    },
+    {
+      "key": "skilling-catherby-patches",
+      "name": "Catherby patches",
+      "tab": "skilling",
+      "group": "Farming",
+      "tile": [
+        2812,
+        3463,
+        0
+      ],
+      "icon": "dibber",
+      "description": "Allotments, flower and herb patch.",
+      "terms": "farming"
+    },
+    {
+      "key": "skilling-falador-patches",
+      "name": "Falador patches",
+      "tab": "skilling",
+      "group": "Farming",
+      "tile": [
+        3055,
+        3309,
+        0
+      ],
+      "icon": "dibber",
+      "description": "Allotments, flower and herb patch.",
+      "terms": "farming"
+    },
+    {
+      "key": "skilling-ardougne-patches",
+      "name": "Ardougne patches",
+      "tab": "skilling",
+      "group": "Farming",
+      "tile": [
+        2665,
+        3374,
+        0
+      ],
+      "icon": "dibber",
+      "description": "Allotments, flower and herb patch.",
+      "terms": "farming"
+    },
+    {
+      "key": "skilling-hosidius-patches",
+      "name": "Hosidius patches",
+      "tab": "skilling",
+      "group": "Farming",
+      "tile": [
+        1737,
+        3550,
+        0
+      ],
+      "icon": "dibber",
+      "description": "Allotments, flower and herb patch.",
+      "terms": "farming"
+    },
+    {
+      "key": "skilling-morytania-patches",
+      "name": "Morytania patches",
+      "tab": "skilling",
+      "group": "Farming",
+      "tile": [
+        3604,
+        3529,
+        0
+      ],
+      "icon": "dibber",
+      "description": "Allotments, flower and herb patch.",
+      "terms": "farming"
+    },
+    {
+      "key": "skilling-tithe-farm",
+      "name": "Tithe Farm",
+      "tab": "skilling",
+      "group": "Farming",
+      "tile": [
+        1806,
+        3506,
+        0
+      ],
+      "icon": "dibber",
+      "description": "The Tithe Farm minigame.",
+      "terms": "farming"
+    },
+    {
+      "key": "skilling-ourania-altar",
+      "name": "Ourania altar",
+      "tab": "skilling",
+      "group": "Runecraft",
+      "tile": [
+        2453,
+        3231,
+        0
+      ],
+      "icon": "airrune",
+      "description": "The Ourania (ZMI) altar.",
+      "terms": "runecraft"
+    },
+    {
+      "key": "skilling-air-altar",
+      "name": "Air altar",
+      "tab": "skilling",
+      "group": "Runecraft",
+      "tile": [
+        2985,
+        3294,
+        0
+      ],
+      "icon": "airrune",
+      "description": "The mysterious ruins of the air altar.",
+      "terms": "runecraft"
     }
   ]
 }

@@ -185,6 +185,19 @@ function init(pluginApi) {
   core = pluginApi.core;
 }
 
+/** ::kc opens the Boss Kill Log; ::kc <boss> says that boss's kill count. */
+function killCountCommand({ player, parts = [] }) {
+  const boss = parts.slice(1).join(" ").trim();
+  if (!boss) {
+    openLog({ player, log: "boss" });
+    return true;
+  }
+  const request = { player, monster: boss, total: 0 };
+  api?.emitCustomEvent("combat-achievements:count", request);
+  player.sendMessage("Your " + boss + " kill count is: " + (Number(request.total) || 0) + ".");
+  return true;
+}
+
 module.exports = {
   name: "KillLog",
   description: "The Boss Kill Log: each boss's kill count and the player's resettable streak, opened from the ring of wealth and the POH adventure log.",
@@ -195,9 +208,10 @@ module.exports = {
     init(api);
     api.persistAttribute(STREAK_BASES_ATTRIBUTE, {});
     api.onCustomEvent("kill-log:open", openLog);
+    api.registerCommand("kc", killCountCommand, undefined, "Open the Boss Kill Log, or ::kc <boss> for one kill count");
     api.onInterfaceActionButton(resolveIds().reset, chooseReset);
     api.onInterfaceActionButton(resolveIds().confirm, confirmReset);
     api.onInterfaceActionButton(resolveIds().cancel, cancelReset);
   },
-  _test: { openLog, chooseReset, confirmReset, cancelReset, init, reset: () => { ids = null; } },
+  _test: { openLog, killCountCommand, chooseReset, confirmReset, cancelReset, init, reset: () => { ids = null; } },
 };

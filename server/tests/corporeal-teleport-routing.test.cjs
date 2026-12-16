@@ -213,9 +213,10 @@ for (const [mode, level, y] of [['none', 90, 4253], ['ironman', 90, 4381]]) {
   });
 }
 
-for (const [mode, level, y] of [['none', 90, 4252], ['ironman', 90, 4380]]) {
-  test(`server teleport panel routes ${mode} at actual arrival`, (t) => {
+for (const [mode, level] of [['none', 90], ['ironman', 90]]) {
+  test(`server teleport panel lands ${mode} outside the cave, in the Wilderness`, (t) => {
     const player = actor(t, `panel${mode[0]}${level}`, mode, level);
+    player.setAttribute('teleports:skip-wilderness-warning', true);
     PluginManager.emitCustomEvent('teleports:open', { player });
     const { GROUP_ID, ROW_UIDS, OP, Destinations } = TeleportInterface._test;
     assert.equal(player.getInterfaceId(), GROUP_ID);
@@ -223,7 +224,7 @@ for (const [mode, level, y] of [['none', 90, 4252], ['ironman', 90, 4380]]) {
       groupId: GROUP_ID, childId: ROW_UIDS[0] & 0xffff, slot: Destinations.byKey('corporeal-beast').id,
       action: OP.TELEPORT, opId: OP.TELEPORT, handled: false }), true);
     tickToArrival(player);
-    assert.deepEqual(coordinates(player), [2966, y, 2]);
+    assert.deepEqual(coordinates(player), [3201, 3678, 0]);
   });
 }
 

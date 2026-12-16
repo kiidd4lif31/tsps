@@ -115,7 +115,7 @@ test("the spawn, teleport and crevice tiles agree with the logs", () => {
   assert.ok(free(Common.INSIDE_TILE), "inside crevice blocked");
   const entry = Teleports._test.Destinations.byKey("thermonuclear-smoke-devil");
   assert.ok(entry?.tabs.includes(Teleports._test.TAB.BOSSES), "missing ::teleports entry");
-  assert.deepEqual(entry.tile, [2379, 9452, 0]);
+  assert.deepEqual(entry.tile, [2412, 3060, 0], "::teleports lands by the Smoke Devil Dungeon entrance, outside the lair");
 });
 
 // ------------------------------------------------------------------ the fight
