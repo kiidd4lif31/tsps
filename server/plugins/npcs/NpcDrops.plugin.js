@@ -1284,10 +1284,10 @@ function dropFor(player, npc, npcId, location, damagers = []) {
   const drops = table ? rollTable(table, player, npc) : [];
   // Loot that depends on where or what the NPC was rather than its table (the Catacombs of
   // Kourend's totem pieces and shards), added before anything below reads the drops.
-  pluginApi?.emitCustomEvent("npc-drops:add", { player, npc, npcId, drops });
+  pluginApi?.emitCustomEvent("npc-drops:add", { player, npc, npcId, drops, table });
   // Drops that depend on the killer's progress (Warriors' Guild defenders) are edited in place.
   // `damagers`: every player who damaged the npc (an Ironman gets nothing when others helped).
-  pluginApi?.emitCustomEvent("npc-drops:roll", { player, npc, npcId, drops, damagers });
+  pluginApi?.emitCustomEvent("npc-drops:roll", { player, npc, npcId, drops, damagers, table });
   const event = { player, npc, npcId, drops, handled: false };
   pluginApi.emitCustomEvent("npc-drops:generated", event);
   if (event.handled) return drops.length;
