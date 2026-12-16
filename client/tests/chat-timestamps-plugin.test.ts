@@ -15,7 +15,7 @@ assert.equal(TimestampConfig.items.timestampFormat.keyName, "format");
 assert.equal(TimestampConfig.items.timestampFormat.default, "[HH:mm]");
 assert.equal(TimestampConfig.items.opaqueTimestamp.default, undefined, "no colour until one is picked");
 assert.equal(TimestampPlugin.descriptor.name, "Chat Timestamps");
-assert.equal(TimestampPlugin.descriptor.enabledByDefault, false, "off by default, as RuneLite");
+assert.equal(TimestampPlugin.descriptor.enabledByDefault, true, "on by default on TSPS");
 
 // --- SimpleDateFormat: the pattern letters RuneLite's description lists -------------------------
 const date = new Date(2026, 10, 3, 14, 5, 9, 7); // 3 Nov 2026 14:05:09.007, local time

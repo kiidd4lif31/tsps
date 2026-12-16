@@ -29,7 +29,7 @@ export class TimestampPlugin extends Plugin {
         name: "Chat Timestamps",
         description: "Add timestamps to chat messages",
         tags: ["timestamp"],
-        enabledByDefault: false,
+        enabledByDefault: true,
         configKey: "timestampplugin",
     };
 

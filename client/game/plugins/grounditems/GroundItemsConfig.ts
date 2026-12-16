@@ -244,7 +244,7 @@ export const GroundItemsConfig = ConfigGroup(
             name: "Highlighted item lootbeams",
             description: "Configures lootbeams to show for all highlighted items.",
             position: 30,
-            default: false,
+            default: true,
         }),
         showLootbeamTier: ConfigItem<HighlightTier>({
             name: "Lootbeam tier",

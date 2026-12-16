@@ -49,7 +49,7 @@ export class ChatNotificationsPlugin extends Plugin {
         name: "Chat Notifications",
         description: "Highlight and notify you of chat messages",
         tags: ["duel", "messages", "notifications", "trade", "username"],
-        enabledByDefault: false,
+        enabledByDefault: true,
         configKey: "chatnotificationsplugin",
     };
 

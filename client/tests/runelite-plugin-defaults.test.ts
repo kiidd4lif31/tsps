@@ -25,6 +25,6 @@ for (const plugin of [
     ClueScrollPlugin, FairyRingPlugin, ImplingsPlugin, PuzzleSolverPlugin, NotesPlugin,
 ]) on(plugin);
 
-assert.equal(GroundItemsPlugin.descriptor.enabledByDefault, false, "Ground Items is opt-in on TSPS");
+assert.equal(GroundItemsPlugin.descriptor.enabledByDefault, true, "Ground Items is on by default on TSPS");
 
 console.log("runelite-plugin-defaults: ok");

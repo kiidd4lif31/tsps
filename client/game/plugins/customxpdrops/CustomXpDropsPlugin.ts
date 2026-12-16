@@ -98,7 +98,8 @@ export class CustomXpDropsPlugin extends Plugin {
         name: "Customizable XP drops",
         description: "Allows one to use fully customizable xp drops independent of the in-game ones",
         tags: ["experience", "xp", "drops", "predicted", "hit", "tracker", "overlay"],
-        enabledByDefault: false,
+        // On by default for everyone on TSPS (Val, Dec 2026); it hides the vanilla drops it replaces.
+        enabledByDefault: true,
         configKey: "customizablexpdrops",
     };
 

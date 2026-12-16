@@ -11,7 +11,7 @@ import { ChatHistoryStore } from "../rs/cs2/ChatHistory";
 
 assert.equal(ChatNotificationsConfig.group, "chatnotification");
 assert.equal(ChatNotificationsConfig.items.highlightOwnName.default, true);
-assert.equal(ChatNotificationsPlugin.descriptor.enabledByDefault, false, "off by default, as RuneLite");
+assert.equal(ChatNotificationsPlugin.descriptor.enabledByDefault, true, "on by default on TSPS");
 assert.equal(getLastColor("a <col=ff00ff>b"), "<col=ff00ff>");
 assert.equal(getLastColor("a <col=ff00ff>b</col> c"), "</col>", "back to the line colour");
 assert.equal(getLastColor("plain"), null);

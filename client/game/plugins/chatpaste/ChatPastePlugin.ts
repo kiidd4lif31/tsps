@@ -37,7 +37,7 @@ export class ChatPastePlugin extends Plugin {
         name: "Chat Paste",
         description: "Paste text into the chatbox with Ctrl+V",
         tags: ["chat", "clipboard", "copy", "paste", "input"],
-        enabledByDefault: false,
+        enabledByDefault: true,
         configKey: "chatpasteplugin",
     };
 

@@ -64,7 +64,8 @@ export class GroundItemsPlugin extends Plugin {
         name: "Ground Items",
         description: "Highlight ground items and/or show price information",
         tags: ["grand", "exchange", "high", "alchemy", "prices", "highlight", "overlay"],
-        enabledByDefault: false,
+        // On by default for everyone on TSPS (Val, Dec 2026); a saved choice is kept.
+        enabledByDefault: true,
         configKey: "grounditemsplugin",
     };
 

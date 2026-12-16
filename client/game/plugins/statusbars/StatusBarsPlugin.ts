@@ -1,3 +1,4 @@
+import type { ConfigChanged } from "@runelite/api/events";
 import { DISEASE, POISON, SA_ENERGY } from "@runelite/api/gameval/VarPlayerID";
 import { PRAYER_ALLACTIVE, STAMINA_ACTIVE } from "@runelite/api/gameval/VarbitID";
 import { ConfigGroup, ConfigItem } from "@runelite/client/config/ConfigItem";
@@ -7,6 +8,7 @@ import { CLIENT_TOKEN, inject } from "@runelite/client/plugins/PluginInjector";
 import { VARP_GAMEFRAME_317 } from "../../../common/ui/gameframeLayout";
 import { FONT_PLAIN_11 } from "../../../ui/fonts";
 import { drawTextGL } from "../../../widgets/components/TextRenderer";
+import { getMousePos } from "../../InputManager";
 import type { OsrsClient } from "../../OsrsClient";
 import type { ClientPlugin, WidgetOverlay, WidgetOverlayDrawContext } from "../ClientPluginManager";
 
@@ -82,6 +84,16 @@ export const StatusBarsConfig = ConfigGroup("statusbars", {
         enum: BAR_MODES,
         default: "prayer" as BarMode,
     }),
+    resetPosition: ConfigItem({
+        name: "Reset position",
+        description: "Puts the bars back beside the inventory. Hold Alt and drag the bars to move them; Alt + right-click on them resets them too.",
+        position: 5,
+        default: false,
+    }),
+    // Where the bars were dragged to, as an offset from their place beside the inventory, in
+    // layout units. Saved here so it survives a reload.
+    offsetX: ConfigItem({ name: "", description: "", hidden: true, default: 0 }),
+    offsetY: ConfigItem({ name: "", description: "", hidden: true, default: 0 }),
 });
 
 type Bar = { current: number; max: number; color: Rgba; icon: number };
@@ -93,15 +105,22 @@ export class StatusBarsPlugin extends Plugin implements ClientPlugin {
         description: "Draws status bars next to the inventory showing current HP & prayer and more.",
         tags: ["hitpoints", "hp", "prayer", "overlay", "combat"],
         configKey: "statusbarsplugin",
-        // Off until the player turns it on, as in RuneLite: the bars beside the inventory are
-        // not part of the native look.
-        enabledByDefault: false,
+        // On by default for everyone on TSPS (Val, Dec 2026); a saved choice is kept.
+        enabledByDefault: true,
     };
 
     static config = StatusBarsConfig;
 
     private readonly config = inject(ConfigManager).getConfig(StatusBarsConfig);
     private readonly osrsClient: OsrsClient;
+    private readonly configManager = inject(ConfigManager);
+
+    /** The bars' device rects from the last draw, for hit-testing Alt drags. */
+    private drawnRects: Rect[] = [];
+    private drawnScale: [number, number] = [1, 1];
+    private removeInputFilter?: () => void;
+    private drag?: { startX: number; startY: number; offsetX: number; offsetY: number; dx: number; dy: number };
+    private altOutline = false;
 
     readonly widgetOverlay: WidgetOverlay = {
         drawAtAnchor: true,
@@ -109,8 +128,9 @@ export class StatusBarsPlugin extends Plugin implements ClientPlugin {
             const layout = this.layout();
             if (!layout) return "";
             const { anchor, bars } = layout;
+            const [ox, oy] = this.offset();
             return [
-                anchor._absX, anchor._absY, anchor._absWidth, anchor._absHeight,
+                anchor._absX, anchor._absY, anchor._absWidth, anchor._absHeight, ox, oy, this.altOutline,
                 this.config.enableCounter(), this.config.enableSkillIcon(),
                 ...bars.flatMap((b) => (b ? [b.current, b.max, b.color, b.icon] : [-1])),
             ].join(",");
@@ -122,6 +142,95 @@ export class StatusBarsPlugin extends Plugin implements ClientPlugin {
         super();
         this.osrsClient = osrsClient ?? inject<OsrsClient>(CLIENT_TOKEN);
     }
+
+    protected async startUp(): Promise<void> {
+        const input = this.osrsClient?.inputManager;
+        if (input?.addInputFilter) this.removeInputFilter = input.addInputFilter(this.onInput);
+        if (typeof window !== "undefined") {
+            window.addEventListener("mousemove", this.onDragMove);
+            window.addEventListener("mouseup", this.onDragEnd);
+        }
+    }
+
+    protected async shutDown(): Promise<void> {
+        this.removeInputFilter?.();
+        this.removeInputFilter = undefined;
+        if (typeof window !== "undefined") {
+            window.removeEventListener("mousemove", this.onDragMove);
+            window.removeEventListener("mouseup", this.onDragEnd);
+        }
+        this.drag = undefined;
+        this.altOutline = false;
+        this.drawnRects = [];
+    }
+
+    onConfigChanged(event: ConfigChanged): void {
+        if (event.getGroup() !== StatusBarsConfig.group || event.getKey() !== "resetPosition") return;
+        if (this.config.resetPosition() !== true) return;
+        this.resetPosition();
+        this.configManager.setConfigValue(StatusBarsConfig, "resetPosition", false);
+    }
+
+    /** The saved offset in layout units, or the one being dragged to. */
+    offset(): [number, number] {
+        if (this.drag) return [this.drag.offsetX + this.drag.dx, this.drag.offsetY + this.drag.dy];
+        return [Number(this.config.offsetX()) || 0, Number(this.config.offsetY()) || 0];
+    }
+
+    resetPosition(): void {
+        this.drag = undefined;
+        this.configManager.setConfigValue(StatusBarsConfig, "offsetX", 0);
+        this.configManager.setConfigValue(StatusBarsConfig, "offsetY", 0);
+    }
+
+    private mouse(event: MouseEvent): [number, number] | undefined {
+        const element = this.osrsClient?.inputManager?.element;
+        return element ? (getMousePos(element, event) as unknown as [number, number]) : undefined;
+    }
+
+    private hits(x: number, y: number): boolean {
+        return this.drawnRects.some((r) => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h);
+    }
+
+    /** Alt-drag moves the bars, Alt + right-click on them resets them, as RuneLite's movable overlays. */
+    readonly onInput = (type: string, event: MouseEvent | KeyboardEvent): boolean => {
+        if (type === "keyPressed" || type === "keyReleased") {
+            if ((event as KeyboardEvent).key === "Alt") this.altOutline = type === "keyPressed" && this.isStarted();
+            return false;
+        }
+        if (type !== "mousePressed" || !this.isStarted()) return false;
+        const mouse = event as MouseEvent;
+        if (!mouse.altKey) return false;
+        const at = this.mouse(mouse);
+        if (!at || !this.hits(at[0], at[1])) return false;
+        if (mouse.button === 2) {
+            this.resetPosition();
+            return true;
+        }
+        if (mouse.button !== 0) return false;
+        const [offsetX, offsetY] = this.offset();
+        this.drag = { startX: at[0], startY: at[1], offsetX, offsetY, dx: 0, dy: 0 };
+        return true;
+    };
+
+    private readonly onDragMove = (event: MouseEvent): void => {
+        const drag = this.drag;
+        if (!drag) return;
+        const at = this.mouse(event);
+        if (!at) return;
+        const [sx, sy] = this.drawnScale;
+        drag.dx = (at[0] - drag.startX) / (sx || 1);
+        drag.dy = (at[1] - drag.startY) / (sy || 1);
+    };
+
+    private readonly onDragEnd = (event: MouseEvent): void => {
+        const drag = this.drag;
+        if (!drag) return;
+        this.onDragMove(event);
+        this.drag = undefined;
+        this.configManager.setConfigValue(StatusBarsConfig, "offsetX", Math.round(drag.offsetX + drag.dx));
+        this.configManager.setConfigValue(StatusBarsConfig, "offsetY", Math.round(drag.offsetY + drag.dy));
+    };
 
     /** The side panel to anchor to and the two bars, or nothing where they have no place (317 fixed). */
     private layout() {
@@ -208,12 +317,24 @@ export class StatusBarsPlugin extends Plugin implements ClientPlugin {
             : [x - BAR_WIDTH * sx, x + anchor._absWidth];
         const top = modern ? y : y + 4 * sy;
         const rects: Rect[] = [];
+        const [ox, oy] = this.offset();
+        this.drawnScale = [sx, sy];
         bars.forEach((bar, i) => {
             if (!bar) return;
-            const rect = { x: lefts[i], y: top, w: BAR_WIDTH * sx, h: height * sy };
+            const rect = { x: lefts[i] + ox * sx, y: top + oy * sy, w: BAR_WIDTH * sx, h: height * sy };
             this.drawBar(context, bar, rect, sx, sy);
             rects.push(rect);
+            if (this.altOutline || this.drag) {
+                // RuneLite's yellow outline on movable overlays while Alt is held.
+                const glr = context.renderer;
+                const c: Rgba = this.drag ? [1, 1, 0, 200 / 255] : [1, 1, 0, 100 / 255];
+                glr.drawRect(rect.x, rect.y, rect.w, sy, c);
+                glr.drawRect(rect.x, rect.y + rect.h - sy, rect.w, sy, c);
+                glr.drawRect(rect.x, rect.y, sx, rect.h, c);
+                glr.drawRect(rect.x + rect.w - sx, rect.y, sx, rect.h, c);
+            }
         });
+        this.drawnRects = rects;
         return rects;
     }
 

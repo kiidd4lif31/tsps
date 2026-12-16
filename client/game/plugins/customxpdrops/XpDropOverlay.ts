@@ -13,6 +13,13 @@ import type { CustomXpDropsPlugin } from "./CustomXpDropsPlugin";
 import { drawIcons, iconsWidth, Pen, plainText, type Rect } from "./drawing";
 import { dropBoxSize, dropText, type TargetActor, type TextSettings, XpDropStyle } from "./xpDrops";
 
+/** The "XP drop size" percentage as a factor, kept within 50-300% (100% when unset or invalid). */
+export function dropSize(percent: unknown): number {
+    const value = Number(percent);
+    if (!Number.isFinite(value) || value <= 0) return 1;
+    return Math.min(300, Math.max(50, value)) / 100;
+}
+
 /** RuneLite's logical height cap for where text sits over an actor (XpDropSceneOverlay). */
 const MAX_TEXT_HEIGHT = 140;
 /** A player's logical height. */
@@ -79,7 +86,7 @@ export class XpDropOverlay implements WidgetOverlay {
         if (this.attached()) return drawn.length === 0 ? "" : JSON.stringify([drawn, performance.now()]);
         const c = this.plugin.config;
         return JSON.stringify([drawn, overlayFontsVersion(), c.framesPerDrop(), c.xPixelsPerSecond(), c.yPixelsPerSecond(),
-            c.xpDropFontType(), c.xDirection(), c.yDirection(), c.xpDropForceCentered(), c.xpDropCenterOn()]);
+            c.xpDropFontType(), c.xpDropSize(), c.iconSizeOverride(), c.xDirection(), c.yDirection(), c.xpDropForceCentered(), c.xpDropCenterOn()]);
     }
 
     draw(context: WidgetOverlayDrawContext): Rect[] {
@@ -92,11 +99,11 @@ export class XpDropOverlay implements WidgetOverlay {
         const plugin = this.plugin;
         const c = plugin.config;
         const settings = plugin.dropSettings();
-        const measure = new Pen(context, c.xpDropFontType() as FontType, 1);
+        const measure = new Pen(context, c.xpDropFontType() as FontType, 1, dropSize(c.xpDropSize()));
         const { width: totalWidth, height: totalHeight } = dropBoxSize(measure.width("###,###,###"), measure.height, settings);
         const at = context.place(this, totalWidth, totalHeight);
         if (!at) return [];
-        const pen = new Pen(context, c.xpDropFontType() as FontType, at.scaleX);
+        const pen = new Pen(context, c.xpDropFontType() as FontType, at.scaleX, dropSize(c.xpDropSize()));
         const rects: Rect[] = [{ x: at.x, y: at.y, w: totalWidth * at.scaleX, h: totalHeight * at.scaleY }];
         if (!plugin.shouldDraw()) return rects;
 
@@ -144,7 +151,7 @@ export class XpDropOverlay implements WidgetOverlay {
         const plugin = this.plugin;
         if (!plugin.shouldDraw()) return [];
         const c = plugin.config;
-        const pen = new Pen(context, c.xpDropFontType() as FontType, 1);
+        const pen = new Pen(context, c.xpDropFontType() as FontType, 1, dropSize(c.xpDropSize()));
         const text = textSettings(plugin);
         const background = c.xpDropBackground() as TextBackground;
         const iconSize = Number(c.iconSizeOverride()) || 0;
