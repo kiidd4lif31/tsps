@@ -30,6 +30,7 @@ const SHOP = 45;
 const NPC = 50002;
 const INFERNAL_CAPE = 21295;
 const DIZANAS_QUIVER = 28951;
+const FIRE_CAPE = 6570;
 const FIRM_PRICE = 1500000000;
 const UNLIMITED = 2000000000;
 
@@ -37,6 +38,7 @@ const UNLIMITED = 2000000000;
 const STOCK = {
   "Infernal cape": [INFERNAL_CAPE, FIRM_PRICE, true],
   "Dizana's quiver": [DIZANAS_QUIVER, FIRM_PRICE, true],
+  "Fire cape": [FIRE_CAPE, 2500000, true], // Val: 2.5m
   "Bronze gloves": [7454, 1000], "Iron gloves": [7455, 1000], "Steel gloves": [7456, 1000],
   "Black gloves": [7457, 1000], "Mithril gloves": [7458, 2000], "Adamant gloves": [7459, 3000],
   "Rune gloves": [7460, 5000], "Dragon gloves": [7461, 100000], "Barrows gloves": [7462, 150000],
@@ -100,7 +102,8 @@ test("shop 45 stocks the Infernal cape and Dizana's quiver at 1,500,000,000, and
   }
   assert.equal(ids.length, Object.keys(STOCK).length, "nothing extra");
   // Excluded: the Quest point cape, minigame rewards and diary rewards.
-  for (const banned of [9813, 10551, 6570]) assert.ok(!ids.includes(banned), "not sold: " + banned);
+  // The Fire cape (6570) was excluded too until Val asked for it at 2,500,000.
+  for (const banned of [9813, 10551]) assert.ok(!ids.includes(banned), "not sold: " + banned);
 });
 
 test("the Neitiznot faceguard (24271) is in shop 45 at Val's price of 100,000,000", () => {
@@ -213,4 +216,28 @@ test("the shop buys none of its untradeables back, and its tradeable stock only 
     const expected = id === 10828 ? Math.min(Math.floor(price * 0.85), 31239 - 1) : Math.floor(price * 0.85);
     assert.equal(p.getInventory().getAmount(COINS), expected, `${id} refund`);
   }
+});
+
+test("the Fire cape (6570) is in shop 45 at Val's price of 2,500,000, stays untradeable, and buys for 2.5m", () => {
+  const shop = read("custom-shops.json").find((entry) => entry.id === SHOP);
+  assert.equal(shop.originalStock.filter((row) => row.id === FIRE_CAPE).length, 1, "Fire cape once");
+  assert.equal(ItemDefinition.forId(FIRE_CAPE).getName(), "Fire cape");
+  assert.equal(ShopDefinition.forId(SHOP).getOriginalStock().find((row) => row.id === FIRE_CAPE)?.price, 2500000, "loaded price");
+  const trade = read("item-player-tradeability.json");
+  const rows = trade.rows;
+  assert.equal(rows.find((row) => row && row.id === FIRE_CAPE)?.playerTradeable, false, "still untradeable");
+  const p = player(2500000 + 1000);
+  ShopManager.open(p, SHOP, true);
+  buy(p, SHOP, FIRE_CAPE);
+  assert.equal(p.getInventory().getAmount(FIRE_CAPE), 1, "bought: " + p.messages.join(" | "));
+  assert.equal(p.getInventory().getAmount(COINS), 1000, "paid 2.5m");
+  // No buyback: the shop pays nothing for it, so buying and reselling cannot profit.
+  sell(p, FIRE_CAPE);
+  assert.equal(p.getInventory().getAmount(FIRE_CAPE), 1, "fire cape stays");
+  assert.equal(p.getInventory().getAmount(COINS), 1000, "pays nothing");
+  assert.match(p.messages.at(-1) ?? "", /cannot be sold/, p.messages.join(" | "));
+  const poor = player(2499999);
+  ShopManager.open(poor, SHOP, true);
+  buy(poor, SHOP, FIRE_CAPE);
+  assert.equal(poor.getInventory().getAmount(FIRE_CAPE), 0, "refused below 2.5m");
 });
