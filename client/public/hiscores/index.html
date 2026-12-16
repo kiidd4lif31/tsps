@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Hiscores</title>
+<link rel="icon" href="/play/favicon/favicon.ico">
+<link rel="stylesheet" href="hiscores.css">
+</head>
+<body>
+<div class="page">
+  <header class="banner">
+    <h1>Hiscores</h1>
+    <a class="play-link" href="/">Play the game</a>
+  </header>
+
+  <main class="layout">
+    <nav class="skills" aria-label="Skills">
+      <label class="skills-label" for="skill-select">Skill</label>
+      <select id="skill-select" class="skill-select"></select>
+      <ul id="skill-list" class="skill-list"></ul>
+    </nav>
+
+    <section class="board" aria-live="polite">
+      <div class="board-head">
+        <h2 id="board-title">Overall</h2>
+        <form id="search-form" class="search" role="search">
+          <input id="search-input" type="search" maxlength="32" placeholder="Player name" aria-label="Find a player">
+          <button type="submit">Search</button>
+        </form>
+      </div>
+
+      <table class="table">
+        <thead>
+          <tr>
+            <th class="col-rank">Rank</th>
+            <th class="col-name">Name</th>
+            <th class="col-level" id="level-heading">Level</th>
+            <th class="col-xp">XP</th>
+          </tr>
+        </thead>
+        <tbody id="rows">
+          <tr><td colspan="4" class="note">Loading…</td></tr>
+        </tbody>
+      </table>
+
+      <div class="pager" id="pager" hidden>
+        <button type="button" id="prev">Previous</button>
+        <span id="page-info"></span>
+        <button type="button" id="next">Next</button>
+      </div>
+
+      <p class="foot-note">
+        Rankings update every few minutes while players are online, and when they log out.
+        Staff accounts are not ranked. Players still on Tutorial Island are not listed.
+      </p>
+    </section>
+  </main>
+</div>
+<script src="hiscores.js"></script>
+</body>
+</html>

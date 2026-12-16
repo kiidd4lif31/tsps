@@ -26,6 +26,7 @@ import { isDisplayFpsOn } from "./performance/DisplayFps";
 import { FirstPersonPlugin } from "./plugins/firstperson/FirstPersonPlugin";
 import { ProtocolNoticeBanner } from "./ProtocolNoticeBanner";
 import type { ProtocolNotice } from "../network/serverConnection/protocolCompatibility";
+import { HiscoresLink } from "./HiscoresLink";
 
 interface OsrsContainerProps {
     osrsClient: OsrsClient;
@@ -401,6 +402,7 @@ export function GameContainer({ osrsClient, protocolNotice }: OsrsContainerProps
                     .join(" ")}
             >
                 <div className="game-canvas-shell">
+                    <HiscoresLink osrsClient={osrsClient} />
                     <div className="game-canvas-stage">
                         <ProtocolNoticeBanner notice={protocolNotice} configManager={osrsClient.runeLite.configManager} />
                         {loadingBarOverlay}
