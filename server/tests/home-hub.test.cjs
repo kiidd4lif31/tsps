@@ -142,7 +142,7 @@ test("rare drops and pets are announced to everyone, and the switch turns it off
   assert.equal(lines.length, 1);
   assert.match(lines[0], /Val received a rare drop: Abyssal whip/);
   Announce._test.announcePet({ player: killer, itemId: 12921 });
-  assert.match(other.messages.at(-1), /Val has a funny feeling like they're being followed/);
+  assert.match(other.messages.at(-1), /\[News\] Val has received a pet: Pet Snakeling!/);
   config["DropAnnouncements:enabled"] = false;
   const before = other.messages.length;
   Announce._test.announcePet({ player: killer, itemId: 12921 });

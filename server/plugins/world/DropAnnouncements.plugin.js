@@ -1,6 +1,7 @@
 /**
  * Server-wide announcements: a drop of 1 in DropAnnouncements:rarity or rarer (by its table's base
- * rate) and every new pet go out to everyone's chatbox.
+ * rate) and every new pet (boss or skilling, from the central "pets:obtained" event) go out to
+ * everyone's chatbox, with the boss kill count or the skill and level when known.
  */
 const ENABLED_CONFIG = "DropAnnouncements:enabled";
 const RARITY_CONFIG = "DropAnnouncements:rarity";
@@ -68,9 +69,104 @@ function announceDrops(event) {
   for (const line of dropLines(event)) broadcast(line);
 }
 
+/**
+ * Boss pets and the Combat Achievements boss-page name(s) their kill count is kept under
+ * (player attribute "combat-achievements:kills"). Keyed by the pet family's base item id, or by
+ * the pet row's name where variants share an item. A raid with modes adds its modes' counts.
+ */
+const KILLS_ATTRIBUTE = "combat-achievements:kills";
+const LEGACY_KEYS = (() => {
+  try { return require("../achievements/combatachievements/data/legacy-monster-keys.json").names ?? {}; } catch { return {}; }
+})();
+const BOSS_BY_FAMILY_ITEM = new Map([
+  [28246, ["Whisperer, The"]], [28248, ["Vardorvis"]], [28250, ["Duke Sucellus"]], [28252, ["Leviathan, The"]],
+  [29836, ["Araxxor"]], [28801, ["Scurrius"]],
+  [27352, ["Tombs of Amascut", "EM: Tombs of Amascut", "XM: Tombs of Amascut"]],
+  [28960, ["Fortis Colosseum"]], [26348, ["Nex"]], [21992, ["Vorkath"]], [27590, ["Phantom Muspah"]],
+  [21291, ["TzKal-Zuk"]], [21750, ["Grotesque Guardians"]], [21748, ["Grotesque Guardians"]],
+  [13262, ["Abyssal Sire"]], [12816, ["Corporeal Beast"]], [13177, ["Venenatis"]], [13178, ["Callisto"]],
+  [13247, ["Cerberus"]], [11995, ["Chaos Elemental"]], [13179, ["Vet'ion"]], [13181, ["Scorpia"]],
+  [13225, ["TzTok-Jad"]], [12643, ["DK: Supreme"]], [12644, ["DK: Prime"]], [12645, ["DK: Rex"]],
+  [12649, ["Kree'arra"]], [12650, ["General Graardor"]], [12651, ["Commander Zilyana"]], [12652, ["K'ril Tsutsaroth"]],
+  [12646, ["Giant Mole"]], [12653, ["King Black Dragon"]], [12647, ["Kalphite Queen"]], [12655, ["Kraken"]],
+  [21273, ["Skotizo"]], [22746, ["Alchemical Hydra"]], [23495, ["Sarachnis"]], [23760, ["Zalcano"]],
+  [24491, ["Nightmare, The", "Phosani's Nightmare"]], [23757, ["Crystalline Hunllef", "Corrupted Hunllef"]],
+  [25602, ["Tempoross"]], [12648, ["Thermonuclear Smoke Devil"]], [20851, ["Chambers of Xeric", "CM: Chambers of Xeric"]],
+  [22473, ["Theatre of Blood", "EM: Theatre of Blood", "HM: Theatre of Blood"]], [34646, ["Fractured Archive, The"]],
+  [33642, ["Maggot King"]], [34042, ["Mad Angel, The"]], [30154, ["Amoxliatl"]], [30622, ["Royal Titans"]], [30888, ["Yama"]],
+  [31130, ["Doom of Mokhaiotl"]], [31285, ["Shellbane Gryphon"]], [20693, ["Wintertodt"]],
+]);
+const BOSS_BY_PET_NAME = new Map([
+  ["SNAKELING", ["Zulrah"]], ["MAGMA_SNAKELING", ["Zulrah"]], ["TANZANITE_SNAKELING", ["Zulrah"]],
+  ["SMOKE_DEVIL", ["Thermonuclear Smoke Devil"]], ["SMOKE_DEVIL_NORMAL", ["Thermonuclear Smoke Devil"]],
+  ["OLMLET", ["Chambers of Xeric", "CM: Chambers of Xeric"]],
+  ["LIL_ZIK", ["Theatre of Blood", "EM: Theatre of Blood", "HM: Theatre of Blood"]],
+  ["ORION", ["Fractured Archive, The"]], ["ORION_ROBED", ["Fractured Archive, The"]],
+  ["MAGGOT_MARQUESS", ["Maggot King"]], ["AGGY", ["Mad Angel, The"]],
+]);
+const OLMLET_FAMILY = new Set(["OLMLET", "PUPPADILE", "TEKTINY", "ENRAGED_TEKTINY", "VANGUARD_PET", "VASA_MINIRIO", "VESPINA", "FLYING_VESPINA"]);
+const LIL_ZIK_FAMILY = new Set(["LIL_ZIK", "LIL_MAIDEN", "LIL_BLOAT", "LIL_NYLO", "LIL_SOT", "LIL_XARP"]);
+
+function bossKeys(event) {
+  const name = event.petName ?? "";
+  if (BOSS_BY_PET_NAME.has(name)) return BOSS_BY_PET_NAME.get(name);
+  if (OLMLET_FAMILY.has(name)) return BOSS_BY_PET_NAME.get("OLMLET");
+  if (LIL_ZIK_FAMILY.has(name)) return BOSS_BY_PET_NAME.get("LIL_ZIK");
+  for (const id of [event.familyItemId, event.itemId]) {
+    if (BOSS_BY_FAMILY_ITEM.has(id)) return BOSS_BY_FAMILY_ITEM.get(id);
+  }
+  return null;
+}
+
+/** The player's saved kill count for those boss pages, or null when there is none. */
+function bossKillCount(player, keys) {
+  const saved = player?.getAttribute?.(KILLS_ATTRIBUTE);
+  if (!keys || !saved || typeof saved !== "object") return null;
+  let total = 0;
+  let found = false;
+  for (const [key, value] of Object.entries(saved)) {
+    const name = /^\d+$/.test(key) ? LEGACY_KEYS[key] : key;
+    if (keys.includes(name) && Number(value) > 0) { total += Number(value); found = true; }
+  }
+  return found ? total : null;
+}
+
+/** Skilling pets whose row carries no skill: Herbi (herbiboar) and Quetzin are Hunter pets. */
+const SKILL_BY_PET_NAME = new Map([["HERBI", "Hunter"], ["QUETZIN", "Hunter"]]);
+
+function skillLevel(player, skillRef, skillName) {
+  try {
+    const skills = player.getSkillManager?.();
+    if (!skills) return null;
+    let skill = skillRef;
+    if (!skill) {
+      const { Skill } = require("../../src/main/typescript/elvarg/game/model/Skill");
+      skill = Skill.values().find((candidate) => candidate.getName() === skillName);
+    }
+    const level = skill ? Number(skills.getMaxLevel(skill)) : NaN;
+    return Number.isFinite(level) && level > 0 ? level : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The announcement for one new pet (exported for tests). */
+function petLine(event) {
+  const { player, itemId } = event;
+  const name = player.getUsername();
+  const pet = itemName(itemId);
+  const skill = event.skill ?? SKILL_BY_PET_NAME.get(event.petName) ?? null;
+  if (skill) {
+    const level = skillLevel(player, event.skillRef, skill);
+    return COLOUR + "[News] " + name + " has received a pet: " + pet + " (" + skill + (level ? ", level " + level : "") + ")" + END;
+  }
+  const kc = bossKillCount(player, bossKeys(event));
+  return COLOUR + "[News] " + name + " has received a pet: " + pet + "!" + (kc ? " (KC " + kc.toLocaleString("en-US") + ")" : "") + END;
+}
+
 function announcePet(event) {
   if (!enabled() || !event?.player) return;
-  broadcast(COLOUR + event.player.getUsername() + " has a funny feeling like they're being followed: " + itemName(event.itemId) + "!" + END);
+  broadcast(petLine(event));
 }
 
 module.exports = {
@@ -91,5 +187,5 @@ module.exports = {
     api.onCustomEvent("npc-drops:roll", announceDrops);
     api.onCustomEvent("pets:obtained", announcePet);
   },
-  _test: { init, dropLines, tableRarities, announcePet },
+  _test: { init, dropLines, tableRarities, announcePet, petLine },
 };
