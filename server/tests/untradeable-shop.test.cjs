@@ -208,6 +208,9 @@ test("the shop buys none of its untradeables back, and its tradeable stock only 
     ShopManager.open(p, SHOP, true);
     sell(p, id);
     assert.equal(p.getInventory().getAmount(id), 0, `${id} sold`);
-    assert.equal(p.getInventory().getAmount(COINS), Math.floor(price * 0.85), `${id} refund`);
+    // The shop changes made armour unlimited everywhere, so the Helm of Neitiznot (10828) can be bought without
+    // limit for 31,239 in the Melee Armor Shop (6). The resale cap (ShopStockRules) pays at most one coin less.
+    const expected = id === 10828 ? Math.min(Math.floor(price * 0.85), 31239 - 1) : Math.floor(price * 0.85);
+    assert.equal(p.getInventory().getAmount(COINS), expected, `${id} refund`);
   }
 });
