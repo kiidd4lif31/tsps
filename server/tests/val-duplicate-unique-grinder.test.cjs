@@ -167,3 +167,84 @@ test("grinding eligible uniques, rejecting non-eligible/untradeable items, and b
   assert.equal(Grinder.getPoints(player), 0);
   assert.ok(player.items.some((it) => it?.getId() === Grinder.BOSS_MYSTERY_BOX_ID));
 });
+
+// --- Real PluginManager dispatch (regression: Talk-to/Exchange were registered with the wrong onNpcInteraction signature) ---
+const { before } = require("node:test");
+const { Player } = require("../dist/game/entity/impl/player/Player");
+const { Item } = require("../dist/game/model/Item");
+const { NPC } = require("../dist/game/entity/impl/npc/NPC");
+const { Location } = require("../dist/game/model/Location");
+
+let pluginsLoaded = null;
+before(async () => {
+  pluginsLoaded = PluginManager.loadFromDirectory(path.resolve(__dirname, "..", "plugins"));
+  await pluginsLoaded;
+});
+
+function realPlayer(name) {
+  const p = new Player(null);
+  p.setUsername(name + Math.floor(Math.random() * 1e6));
+  const sender = new Proxy({}, { get: () => (..._args) => sender });
+  p.getPacketSender = () => sender;
+  p.getSession = () => ({ sendClientPacket: () => true });
+  const messages = [];
+  p.sendMessage = (m) => messages.push(String(m));
+  p.messages = messages;
+  return p;
+}
+
+function grinderNpc() {
+  return new NPC(Grinder.NPC_ID, new Location(3102, 3506, 0));
+}
+
+function clickNpc(player, npc, option) {
+  const definition = npc.getCurrentDefinition?.(player) ?? npc.getDefinition();
+  const clickType = definition.getActions().indexOf(option) + 1;
+  return PluginManager.emitNpcInteraction({
+    player, npc, definition, npcId: Grinder.NPC_ID, npcIndex: 1, clickType, location: { x: 3102, y: 3506, z: 0 }, handled: false,
+  });
+}
+
+test("Unique Grinder NPC 50006 is named 'Unique Grinder' with Talk-to and Exchange", async () => {
+  await pluginsLoaded;
+  const def = grinderNpc().getDefinition();
+  assert.equal(def.getName(), "Unique Grinder");
+  assert.equal(def.getActions()[0], "Talk-to");
+  assert.equal(def.getActions()[2], "Exchange");
+});
+
+for (const option of ["Talk-to", "Exchange"]) {
+  test(`clicking ${option} on the Unique Grinder through real PluginManager dispatch opens the grinder menu`, async (t) => {
+    await pluginsLoaded;
+    mockSwitch(t, true);
+    const p = realPlayer("grinder");
+    assert.equal(clickNpc(p, grinderNpc(), option), true, option + " on Unique Grinder must be handled");
+    // The mock api installed by registerPlugin() above records the prompt on player.prompt; the real api
+    // stores it in MultiChatboxPrompt.pendingPrompts. Accept either.
+    const title = p.prompt?.title ?? MultiChatboxPrompt.pendingPrompts?.get(p)?.title ?? null;
+    assert.ok(title && String(title).startsWith("Unique Grinder ("), option + " must open the grinder menu, got: " + JSON.stringify(title));
+  });
+}
+
+test("using a duplicate unique on the Unique Grinder through real PluginManager item-on-NPC dispatch grinds it", async (t) => {
+  await pluginsLoaded;
+  mockSwitch(t, true);
+  const p = realPlayer("grinduse");
+  p.getInventory().addItem(new Item(12004, 1)); // Kraken tentacle, 35 pts
+  const npc = grinderNpc();
+  const item = p.getInventory().getItems()[0];
+  const handled = PluginManager.emitItemOnNpc({
+    player: p, target: npc, npcId: Grinder.NPC_ID, targetIndex: 1, item, itemId: 12004, slot: 0, interfaceId: 149, handled: false,
+  });
+  assert.equal(handled, true, "item-on-NPC on the Unique Grinder must be handled");
+  assert.equal(p.getInventory().getAmount(12004), 0, "tentacle consumed");
+  assert.equal(Grinder.getPoints(p), 35);
+});
+
+test("::grinder through real PluginManager command dispatch reports points", async (t) => {
+  await pluginsLoaded;
+  mockSwitch(t, true);
+  const p = realPlayer("grindcmd");
+  assert.equal(PluginManager.emitCommand({ player: p, raw: "grinder", base: "grinder", parts: ["grinder"], handled: false }), true);
+  assert.ok(p.messages.some((m) => m.includes("[Unique Grinder]") && m.includes("Points:")), p.messages.join(" | "));
+});

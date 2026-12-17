@@ -5,6 +5,7 @@ const { test } = require("node:test");
 const { Server } = require("../dist/Server");
 Server.installProductionPathResolver();
 const { PluginManager } = require("../dist/plugins/PluginManager");
+const RealItem = require("../dist/game/model/Item").Item;
 
 const Bounties = require("../plugins/achievements/ValDailyBounties.plugin");
 
@@ -60,7 +61,7 @@ function registerPlugin(broadcasts = []) {
   let deathHandler = null;
   Bounties.register({
     core: {
-      Item: class { constructor(id, amount) { this._id = id; this._amount = amount; } getId() { return this._id; } getAmount() { return this._amount; } },
+      Item: RealItem,
       World: { getPlayers: () => [{ sendMessage: (m) => broadcasts.push(m) }] },
     },
     persistAttribute: (k, d) => persisted.push([k, d]),
@@ -149,4 +150,54 @@ test("completing all 3 daily bounties pays coins + Boss mystery box once, and re
   assert.equal(st2.day, "2026-12-18");
   assert.deepEqual(st2.completed, []);
   assert.equal(st2.allBonusClaimed, false);
+});
+
+// --- Real PluginManager dispatch ---
+const { before } = require("node:test");
+const path = require("node:path");
+const { CachePipeline } = require("../dist/game/cache/CachePipeline");
+const { Player } = require("../dist/game/entity/impl/player/Player");
+
+let pluginsLoaded = null;
+before(async () => {
+  CachePipeline.initialize();
+  pluginsLoaded = PluginManager.loadFromDirectory(path.resolve(__dirname, "..", "plugins"));
+  await pluginsLoaded;
+});
+
+function realPlayer(name) {
+  const p = new Player(null);
+  p.setUsername(name + Math.floor(Math.random() * 1e6));
+  const sender = new Proxy({}, { get: () => (..._args) => sender });
+  p.getPacketSender = () => sender;
+  p.getSession = () => ({ sendClientPacket: () => true });
+  const messages = [];
+  p.sendMessage = (m) => messages.push(String(m));
+  p.messages = messages;
+  return p;
+}
+
+test("::bounties through real PluginManager command dispatch lists today's 3 bounties", async (t) => {
+  await pluginsLoaded;
+  mockSwitch(t, true);
+  const p = realPlayer("bountycmd");
+  assert.equal(PluginManager.emitCommand({ player: p, raw: "bounties", base: "bounties", parts: ["bounties"], handled: false }), true);
+  assert.ok(p.messages.some((m) => m.includes("[Daily PvM & Slayer Bounties")), p.messages.join(" | "));
+});
+
+test("slayer task completion, on-task kills and NPC deaths reach Daily Bounties through real PluginManager events", async (t) => {
+  await pluginsLoaded;
+  mockSwitch(t, true);
+  const p = realPlayer("bountyev");
+  const state0 = Bounties.ensureState(p);
+  PluginManager.emitCustomEvent("slayer:task-completed", { player: p, master: 1 });
+  PluginManager.emitCustomEvent("slayer:on-task-kill", { player: p, npcName: "Abyssal demon" });
+  const npc = { getDefinition: () => ({ getName: () => "Abyssal demon" }), getId: () => 415 };
+  PluginManager.emitNpcDeath({ killer: p, npc, npcId: 415, location: { x: 3222, y: 3222, z: 0 } });
+  const after = p.getAttribute(Bounties.STATE_ATTRIBUTE);
+  const active = Bounties.bountiesForDay(state0.day);
+  const tracked = active.filter((b) => ["slayer-task", "slayer-kill", "npc-kill"].includes(b.kind));
+  assert.ok(tracked.length > 0);
+  const progressed = tracked.some((b) => (Number(after?.progress?.[b.id]) || 0) > 0 || after?.completed?.includes(b.id));
+  assert.ok(progressed, "expected bounty progress after real events, state=" + JSON.stringify(after));
 });

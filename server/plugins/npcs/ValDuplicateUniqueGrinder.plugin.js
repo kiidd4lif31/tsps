@@ -17,6 +17,7 @@
  */
 const SWITCH = "Val:duplicateUniqueGrinder";
 const NPC_ID = 50006;
+const NPC_NAME = "Unique Grinder";
 const BOSS_MYSTERY_BOX_ID = 50007;
 const BOX_COST = 250;
 const POINTS_ATTRIBUTE = "val:grinderPoints";
@@ -289,10 +290,14 @@ function openMenu(event) {
 
 function onUseItemOnNpc(event) {
   if (!isEnabled()) return false;
-  const npcId = event?.npc?.getId?.() ?? event?.npcId;
-  if (npcId !== NPC_ID) return false;
+  // PluginItemOnNpcEvent carries `target` (the NPC) and `npcId`, never `npc`.
+  const target = event?.target ?? event?.npc;
+  const npcId = event?.npcId ?? target?.getId?.();
+  const npcName = (event?.definition ?? target?.getCurrentDefinition?.(event?.player) ?? target?.getDefinition?.())?.getName?.();
+  if (npcId !== NPC_ID && npcName !== NPC_NAME) return false;
   const itemId = event?.item?.getId?.() ?? event?.itemId;
   grindSlot(event.player, event.slot, itemId);
+  event.handled = true;
   return true;
 }
 
@@ -310,6 +315,7 @@ module.exports = {
   // Exported for targeted tests
   SWITCH,
   NPC_ID,
+  NPC_NAME,
   BOSS_MYSTERY_BOX_ID,
   BOX_COST,
   POINTS_ATTRIBUTE,
@@ -323,8 +329,8 @@ module.exports = {
   register(pluginApi) {
     api = pluginApi;
     api.persistAttribute(POINTS_ATTRIBUTE, 0);
-    api.onNpcInteraction(NPC_ID, 1, openMenu);
-    api.onNpcInteraction(NPC_ID, 3, openMenu);
+    // onNpcInteraction(npcName, { Option: handler }): matched by exact NPC name + option label.
+    api.onNpcInteraction(NPC_NAME, { "Talk-to": openMenu, Exchange: openMenu });
     api.onItemOnNpc(onUseItemOnNpc);
     api.registerCommand("grinder", ({ player, parts }) => {
       if (!isEnabled()) {

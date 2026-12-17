@@ -17,6 +17,8 @@ const SWITCH = "Val:slayerCaskets";
 const SLAYER_CASKET_ID = 50008;
 const SUPERIOR_BOX_ID = 50009;
 const BOSS_MYSTERY_BOX_ID = 50007;
+const SLAYER_CASKET_NAME = "Slayer casket";
+const SUPERIOR_BOX_NAME = "Superior slayer box";
 const CASKET_DROP_RATE = 100; // 1/100 on normal on-task Slayer kills
 const SLAYER_POINTS_CAP = 131071; // 17-bit varbit max
 
@@ -239,6 +241,8 @@ module.exports = {
   SWITCH,
   SLAYER_CASKET_ID,
   SUPERIOR_BOX_ID,
+  SLAYER_CASKET_NAME,
+  SUPERIOR_BOX_NAME,
   BOSS_MYSTERY_BOX_ID,
   CASKET_DROP_RATE,
   SUPERIOR_NAMES,
@@ -255,7 +259,8 @@ module.exports = {
     State.init(pluginApi);
     api.onCustomEvent("slayer:on-task-kill", (ev) => handleOnTaskKill(ev));
     api.onNpcDeath(handleNpcDeath);
-    api.onItemAction(SLAYER_CASKET_ID, 1, (ev) => Boolean(openContainer(ev, false)));
-    api.onItemAction(SUPERIOR_BOX_ID, 1, (ev) => Boolean(openContainer(ev, true)));
+    // onItemAction(itemName, { Option: handler }): matched by exact cache item name + inventory option.
+    api.onItemAction(SLAYER_CASKET_NAME, { Open: (ev) => openContainer(ev, false) !== false });
+    api.onItemAction(SUPERIOR_BOX_NAME, { Open: (ev) => openContainer(ev, true) !== false });
   },
 };
