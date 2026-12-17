@@ -9,6 +9,7 @@ const DEFAULT_RARITY = 128;
 const MIN_VALUE_CONFIG = "DropAnnouncements:minValue";
 const DEFAULT_MIN_VALUE = 1000000;
 const COINS = 995;
+const BIG_ONLY_CONFIG = "DropAnnouncements:bigDropsOnly";
 const COLOUR = "<col=ef1020>";
 const END = "</col>";
 
@@ -21,6 +22,106 @@ function init(api) {
 
 function enabled() {
   return pluginApi?.getPluginConfig(ENABLED_CONFIG, true) !== false;
+}
+
+/**
+ * Val: announce only big drops. When on, a drop is announced only when its stack is worth
+ * DropAnnouncements:minValue (1m) or more, or it is a genuine unique; the 1/128 rarity rule is not
+ * used, so cheap rare drops (adamant helms, rune items, rare-drop-table junk) stay quiet. Off by
+ * default, so the original rarity behaviour is unchanged unless world.json turns it on.
+ */
+function bigDropsOnly() {
+  return pluginApi?.getPluginConfig(BIG_ONLY_CONFIG, false) === true;
+}
+
+/**
+ * Genuine uniques: items in the collection log's Bosses or Raids tabs, items in a drop table's
+ * "Unique"/"Uniques"/"Sigils"/"Inquisitor's and Nightmare staff table" section, plus the cheap-but-
+ * special slayer and boss extras below. Pets are left out here (they have their own announcement),
+ * as are boss-log odds and ends that are really supplies, cosmetics or teleport items.
+ */
+const LOG_TABS = [471, 472]; // Bosses, Raids
+const PETS_TAB = 475, PETS_CATEGORY = "All Pets";
+const LOG_CATEGORIES_PARAM = 683, LOG_ITEMS_PARAM = 690, LOG_NAME_PARAM = 689;
+const UNIQUE_SECTION = /^(uniques?|unique table|unique \(on-task\)|sigils|inquisitor's and nightmare staff table)$/i;
+const EXTRA_UNIQUE_NAMES = [
+  "Imbued heart", "Eternal gem", "Basilisk jaw", "Wyvern visage", "Draconic visage", "Skeletal visage",
+  "Serpentine visage", "Dragon warhammer",
+];
+const NOT_UNIQUE_NAMES = [
+  /^coins$/i,
+  /^zulrah's scales$/i, /^bolt racks?$/i, /^spirit flakes$/i, /^gryphon feather$/i, /^ancient essence$/i,
+  /^frozen cache$/i, /^forgotten lockbox$/i, /^cache of runes$/i, /^atlatl dart$/i, /^frozen tear$/i,
+  /^ancient shard$/i, /^demon tear$/i, /^sunfire splinters$/i, /^granite dust$/i, /mole (skin|claw)$/i,
+  /^dark totem$/i, / page$/i, /^araxyte venom sac$/i, /teleport( scroll)?$/i, /^pendant of ates/i,
+  / seed$/i, /^dragon (knife|thrownaxe)$/i, /^uncut dragonstone$/i, /^dragon spear$/i, /^dragon axe$/i, /^fedora$/i, /^cow slippers$/i, /^mooleta$/i, /^dossier$/i, /^living record/i,
+  /shroud tier/i, /^pyromancer /i, /^warm gloves$/i, /^spirit angler /i, /^xeric's /i, /^bruma torch$/i,
+  /^gauntlet cape$/i, /^ascension shards$/i, /^archivist's folio/i, /^vial of blood$/i,
+  /^thread of elidinis$/i, /^masori crafting kit$/i, /^pristine spider silk$/i, /^scurrius' spine$/i,
+  /^coagulated venom$/i, /^charged ice$/i, /^dark claw$/i, /^big harpoonfish$/i, /^fish barrel$/i,
+  /^tackle box$/i, /^parasitic egg$/i, /^dragon metal sheet$/i, /^elite black /i, /^hydra leather$/i,
+  /^remnant of /i, /^ancient remnant$/i, /mutagen$/i, /^beef$/i,
+];
+
+let uniqueIds = null;
+function baseId(itemId) {
+  const def = pluginApi.core.ItemDefinition.forId(itemId);
+  return def?.isNoted?.() && def.getNoteId?.() >= 0 ? def.getNoteId() : itemId;
+}
+function nameOf(itemId) {
+  return String(pluginApi.core.CacheDefinitions?.getItem?.(itemId)?.name ?? pluginApi.core.ItemDefinition.forId(itemId)?.getName?.() ?? "");
+}
+
+function buildUniques() {
+  const { CacheDefinitions } = pluginApi.core;
+  const ids = new Set();
+  const pets = new Set();
+  const addTab = (struct, into, onlyCategory = null) => {
+    const params = CacheDefinitions.getStructParams(struct);
+    for (const categoryStruct of CacheDefinitions.getEnumValues(Number(params.get(LOG_CATEGORIES_PARAM))).values()) {
+      const cp = CacheDefinitions.getStructParams(Number(categoryStruct));
+      if (onlyCategory && String(cp.get(LOG_NAME_PARAM)) !== onlyCategory) continue;
+      for (const item of CacheDefinitions.getEnumValues(Number(cp.get(LOG_ITEMS_PARAM))).values()) into.add(Number(item));
+    }
+  };
+  try {
+    for (const tab of LOG_TABS) addTab(tab, ids);
+    addTab(PETS_TAB, pets, PETS_CATEGORY);
+  } catch { /* no cache log: fall back to the drop-table sections */ }
+  try {
+    const data = JSON.parse(require("node:fs").readFileSync(require("node:path").resolve(process.cwd(), "data", "definitions", "npc-drops.json"), "utf8"));
+    const walk = (rows, parent) => {
+      if (!Array.isArray(rows)) return;
+      for (const row of rows) {
+        if (!row || typeof row !== "object") continue;
+        const section = row.section || parent;
+        if (Number.isInteger(row.item_id) && UNIQUE_SECTION.test(String(section || ""))) ids.add(row.item_id);
+        for (const key of ["entries", "tertiary", "tables", "rows"]) walk(row[key], section);
+      }
+    };
+    for (const table of Object.values(data.tables ?? {})) {
+      for (const key of Object.keys(table ?? {})) if (Array.isArray(table[key])) walk(table[key], key === "tertiary" ? "Tertiary" : null);
+    }
+  } catch { /* drop data missing */ }
+  // Jars and visages by name, wherever they drop.
+  const byName = new Map();
+  const count = Number(CacheDefinitions?.getCounts?.().items) || 0;
+  for (let id = 0; id < count; id++) {
+    const name = nameOf(id);
+    if (/^jar of /i.test(name) || /visage$/i.test(name) || EXTRA_UNIQUE_NAMES.includes(name)) ids.add(id);
+  }
+  const uniques = new Set();
+  for (const id of ids) {
+    const name = nameOf(id);
+    if (pets.has(id) || NOT_UNIQUE_NAMES.some((pattern) => pattern.test(name))) continue;
+    uniques.add(id);
+  }
+  return uniques;
+}
+
+function isUnique(itemId) {
+  if (!uniqueIds) uniqueIds = buildUniques();
+  return uniqueIds.has(baseId(itemId));
 }
 
 /** The base chance of each item a table can drop: the best of its rows, main and tertiary. */
@@ -113,10 +214,12 @@ function dropLines(event) {
     const coins = drop.itemId === COINS || /^coins$/i.test(itemName(drop.itemId));
     const value = coins ? 0 : stackValue(drop);
     const valuable = value >= min;
-    if (valuable) {
+    const bigOnly = bigDropsOnly();
+    const unique = bigOnly && !coins && isUnique(drop.itemId);
+    if (valuable || unique) {
       // Big drops (Val: anything worth 1m or more), announced once even when also rare.
       lines.push(COLOUR + "[News] " + player.getUsername() + " received a drop: " + amount + itemName(drop.itemId) + " (" + formatValue(value) + ")!" + END);
-    } else if (rare) {
+    } else if (rare && !bigOnly) {
       lines.push(COLOUR + player.getUsername() + " received a rare drop: " + amount + itemName(drop.itemId) + " from " + npcName(npcId) + "!" + END);
     }
   }
@@ -223,6 +326,25 @@ function petLine(event) {
   return COLOUR + "[News] " + name + " has received a pet: " + pet + "!" + (kc ? " (KC " + kc.toLocaleString("en-US") + ")" : "") + END;
 }
 
+const CHEST_SOURCES = new Set([61, 70, 71, 12, 76, 115, 116]); // Barrows, CoX, ToB, Gauntlet, Corrupted Gauntlet, Colosseum, Moons of Peril
+const TOA_SARCOPHAGUS = 44825;
+
+function chestLines(player, items) {
+  if (!player || !Array.isArray(items)) return [];
+  const drops = items.map((pair) => Array.isArray(pair) ? { itemId: Number(pair[0]), amount: Number(pair[1]) || 1 } : { itemId: Number(pair?.itemId ?? pair?.id), amount: Number(pair?.amount) || 1 });
+  return dropLines({ player, npcId: null, drops, table: null });
+}
+
+function announceChest(event) {
+  if (!enabled() || !bigDropsOnly() || !CHEST_SOURCES.has(Number(event?.source))) return;
+  for (const line of chestLines(event.player, event.items)) broadcast(line);
+}
+
+function announceToa(event) {
+  if (!enabled() || !bigDropsOnly() || Number(event?.locId) !== TOA_SARCOPHAGUS) return;
+  for (const line of chestLines(event.player, event.items)) broadcast(line);
+}
+
 function announcePet(event) {
   if (!enabled() || !event?.player) return;
   broadcast(petLine(event));
@@ -240,6 +362,10 @@ module.exports = {
       type: "number", label: "Announce drops worth at least", default: DEFAULT_MIN_VALUE, min: 0,
       help: "A drop stack worth this many coins or more (GE, guide or store value) is announced to everyone. Coin drops never are. 0 turns this off.",
     },
+    [BIG_ONLY_CONFIG]: {
+      type: "boolean", label: "Announce only big drops (1m+ or uniques)", default: false,
+      help: "When on, only drops worth DropAnnouncements:minValue or more and genuine uniques are announced; rare but cheap drops are not.",
+    },
     [RARITY_CONFIG]: {
       type: "number", label: "Announce drops rarer than 1 in", default: DEFAULT_RARITY, min: 2, max: 100000,
       help: "A drop is announced when its base drop rate is this rare or rarer. 128 announces 1/128 and rarer.",
@@ -249,6 +375,8 @@ module.exports = {
     init(api);
     api.onCustomEvent("npc-drops:roll", announceDrops);
     api.onCustomEvent("pets:obtained", announcePet);
+    api.onCustomEvent("loot-tracker:add", announceChest);
+    api.onCustomEvent("loot-tracker:add-loc", announceToa);
   },
-  _test: { init, dropLines, tableRarities, announcePet, petLine, unitValue, stackValue, formatValue },
+  _test: { init, dropLines, tableRarities, announcePet, petLine, unitValue, stackValue, formatValue, isUnique, chestLines, announceChest, announceToa },
 };
