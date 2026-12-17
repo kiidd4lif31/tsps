@@ -46,8 +46,9 @@ const PRICES = {
   "Crystal helm": [23971, 10000000],
   "Crystal body": [23975, 40000000],
   "Crystal legs": [23979, 30000000],
+  "Blade of Saeldor (c)": [24551, 100000000],
 };
-const TOTAL = 260000000;
+const TOTAL = 360000000;
 
 const bowAmmoHandlers = [];
 const halberdHitHandlers = [];
@@ -100,7 +101,7 @@ test("shop 46 sells the Bow of Faerdhinen, crystal halberd, helm, body and legs 
   assert.equal(shop.name, "Elven Crystal Merchant");
   assert.equal(shop.currency, "COINS");
   assert.deepEqual(shop.npcInteractions, [{ npcIds: [NPC], optionSlot: 3 }]);
-  assert.equal(shop.originalStock.length, Object.keys(PRICES).length, "exactly the five crystal items");
+  assert.equal(shop.originalStock.length, Object.keys(PRICES).length, "exactly the six crystal items");
   let total = 0;
   for (const [name, [id, price]] of Object.entries(PRICES)) {
     const row = shop.originalStock.find((entry) => entry.id === id);
@@ -112,7 +113,7 @@ test("shop 46 sells the Bow of Faerdhinen, crystal halberd, helm, body and legs 
     assert.equal(ShopDefinition.forId(SHOP).getOriginalStock().find((entry) => entry.id === id)?.price, price, `loaded price of ${name}`);
     total += row.price;
   }
-  assert.equal(total, TOTAL, "the five items together");
+  assert.equal(total, TOTAL, "the six items together");
   // No other shop uses id 46.
   assert.equal(read("custom-shops.json").filter((entry) => entry.id === SHOP).length, 1);
 });
@@ -243,4 +244,36 @@ test("only the crystal armour, Bow of Faerdhinen and crystal halberd are permane
   for (const id of [4212, 4224, 4214, 23983, 23985, 23680, 23673, 23762, 23953, 23959, 23886, 23889]) {
     assert.ok(!PermanentCrystalGear.isPermanent(id), `not permanent ${id} (${ItemDefinition.forId(id).getName()})`);
   }
+});
+
+test("Blade of Saeldor (c) in shop 46 never degrades, has no quest lock, and cannot be sold back", () => {
+  const BLADE_C = 24551;
+  const p = player(0);
+  p.getInventory().add(new Item(BLADE_C, 1), false);
+  assert.equal(PluginManager.emitCanEquip(p, new Item(BLADE_C, 1)), null, "no quest lock to equip Blade of Saeldor (c)");
+
+  // Shop 46 refuses to buy back Blade of Saeldor (c)
+  assert.equal(ShopManager.open(p, SHOP, true), true, "shop 46 opens");
+  const slot = p.getInventory().getItems().findIndex((item) => item && item.getId() === BLADE_C);
+  ShopManager.handleWidgetAction(p, {
+    groupId: ShopManager.SIDE_INTERFACE_ID, childId: 0, buttonNum: 0, option: "Sell 1", slot, itemId: BLADE_C,
+  });
+  assert.equal(p.getInventory().getAmount(BLADE_C), 1, "Blade of Saeldor (c) stays in inventory");
+  assert.equal(p.getInventory().getAmount(COINS), 0, "no coins paid out for Blade of Saeldor (c)");
+
+  // Corrupted Blade of Saeldor never degrades or uses charges on melee swings
+  const BladePlugin = require("../plugins/items/BladeOfSaeldor.plugin");
+  const meleeHandlers = [];
+  BladePlugin.register(recordingApi(BladePlugin, {
+    onCustomEvent: (name, handler) => { if (name === "combat:attack-started") meleeHandlers.push(handler); },
+  }));
+  const { p: fighter } = worn(Equipment.WEAPON_SLOT, BLADE_C);
+  for (let i = 0; i < 5; i++) {
+    for (const h of meleeHandlers) {
+      h({ attacker: fighter, method: { type: () => PluginManager.getCoreApi().CombatType.MELEE } });
+    }
+  }
+  const weapon = fighter.getEquipment().getItems()[Equipment.WEAPON_SLOT];
+  assert.equal(weapon.getId(), BLADE_C, "Blade of Saeldor (c) stays corrupted/active");
+  assert.equal(weapon.getMetaValue("blade-of-saeldor:charges"), undefined, "no charges tracked or spent");
 });
