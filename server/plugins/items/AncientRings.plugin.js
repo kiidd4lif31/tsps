@@ -48,6 +48,8 @@ function killedBoss(player, monster) {
 
 function canWearRing(event) {
   if (pluginApi.getPluginConfig("quests:equipment-requirements", true) === false) return;
+  // Val (MAR-69): on Val's live server the ancient rings need no Desert Treasure II boss kill.
+  if (require("./RingOfWealth.plugin").valRingQuestLocksUnlocked()) return;
   const monster = requirements().get(event.item.getId());
   if (!monster) return;
   if (killedBoss(event.player, monster)) return;

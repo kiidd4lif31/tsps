@@ -9,6 +9,7 @@
  *   medium clues (the Ironman plugin's shared-kill rule, which keeps what this answers).
  */
 const Common = require("./Common.Scurrius");
+const { collectCurrencyDrop } = require("../../items/RingOfWealth.plugin");
 const { sendBossKillCount } = require("../../interface/BossKillCount.plugin");
 
 const MONSTER = "Scurrius";
@@ -77,8 +78,11 @@ function dropFor(player, drops, location) {
     if (!Number.isInteger(drop.itemId) || drop.amount <= 0) continue;
     const noteId = ItemDefinition.forId(drop.itemId).getNoteId();
     const itemId = drop.noted && noteId >= 0 && ItemDefinition.forId(noteId).isNoted() ? noteId : drop.itemId;
-    if (ItemDefinition.forId(itemId).isStackable()) manager.registerLocation(player, new Item(itemId, drop.amount), location, undefined, lootOptions(player, itemId));
-    else for (let i = 0; i < drop.amount; i++) manager.registerLocation(player, new Item(itemId, 1), location, undefined, lootOptions(player, itemId));
+    // Val (MAR-69): a worn Ring of wealth collects a helper's coin share into the pack, as NpcDrops.placeDrops does.
+    const amount = collectCurrencyDrop(player, itemId, drop.amount);
+    if (amount <= 0) continue;
+    if (ItemDefinition.forId(itemId).isStackable()) manager.registerLocation(player, new Item(itemId, amount), location, undefined, lootOptions(player, itemId));
+    else for (let i = 0; i < amount; i++) manager.registerLocation(player, new Item(itemId, 1), location, undefined, lootOptions(player, itemId));
   }
 }
 

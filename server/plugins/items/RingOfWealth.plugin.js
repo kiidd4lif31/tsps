@@ -49,6 +49,37 @@ const ACTIONS = [
   { type: "coin-collection" },
 ];
 
+const CURRENCY_IDS = new Set([995, 6529, 21555]);
+
+/**
+ * An NPC kill's currency drop (coins 995, tokkul, platinum tokens): with any Ring of wealth worn (uncharged,
+ * (1)-(5), (i), (i1)-(i5)) and Coin collection on, as much as fits goes into the pack. Returns what is left to
+ * put on the ground (everything without the ring; the part past the stack cap with it).
+ */
+function collectCurrencyDrop(player, itemId, amount) {
+  if (!CURRENCY_IDS.has(itemId) || !isWearingRingOfWealth(player) || !autoCollectCurrencies(player)) return amount;
+  const inventory = player.getInventory();
+  const collected = inventory.getAddableAmount(new Item(itemId, amount));
+  if (collected > 0) inventory.adds(itemId, collected);
+  return amount - collected;
+}
+
+/**
+ * Val (MAR-69): "Rings:unlockQuestLocks" - the Ring of wealth's Miscellania (Throne of Miscellania) and
+ * Dondakan's (Between a Rock...) teleports, and the Desert Treasure II ancient rings' boss-kill gate
+ * (AncientRings), need no quest or kill. An explicit world.json / world.local.json value wins. When unset,
+ * Val's live server (ValRingsUnlocked loaded) has it on, while the base unit tests keep the OSRS locks:
+ * they run under `node --test` (NODE_TEST_CONTEXT), or load only part of the plugins.
+ */
+function valRingQuestLocksUnlocked() {
+  const { PluginManager } = require("../../src/main/typescript/elvarg/plugins/PluginManager");
+  const configured = PluginManager.getPluginConfig("Rings:unlockQuestLocks", undefined);
+  if (typeof configured === "boolean") return configured;
+  if (process.env.NODE_TEST_CONTEXT !== undefined) return false;
+  const path = require("node:path");
+  return PluginManager.getLoadedPluginFiles?.(path.resolve("plugins"))?.has(path.resolve("plugins/items/ValRingsUnlocked.plugin.js")) === true;
+}
+
 function ringState(itemId) {
   return CHARGED_RINGS.get(Number(itemId)) ?? null;
 }
@@ -126,7 +157,7 @@ function teleport(player, event, item, destination) {
   }
   // Miscellania and Dondakan's need their quests (Wiki), refused with the jewellery's shared line and no charge.
   const quest = TELEPORTS.find((entry) => entry.destination === destination)?.quest;
-  if (quest && !questComplete(player, quest.key)) {
+  if (quest && !valRingQuestLocksUnlocked() && !questComplete(player, quest.key)) {
     const { DialogueChainBuilder, StatementDialogue } = pluginApi.core;
     player.getDialogueManager().startDialogues(new DialogueChainBuilder().add(new StatementDialogue(0, LOCKED_DESTINATION_MESSAGE)));
     return;
@@ -330,5 +361,7 @@ module.exports = {
   isWearingRingOfWealth,
   isWearingImbuedRingOfWealth,
   autoCollectCurrencies,
+  collectCurrencyDrop,
+  valRingQuestLocksUnlocked,
   _test: { CHARGED_RINGS, IMBUED_RING_IDS, TELEPORTS, consumeCharge, imbue, removeImbueOnDeath, ringState, teleport },
 };

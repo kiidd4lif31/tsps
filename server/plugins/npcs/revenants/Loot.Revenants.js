@@ -9,6 +9,7 @@ const { rollDrops } = require("./Drops.Revenants");
 const Bracelet = require("./Bracelet.Revenants");
 const Maledictus = require("./Maledictus.Revenants");
 const Revenants = require("./Common.Revenants");
+const { collectCurrencyDrop } = require("../../items/RingOfWealth.plugin");
 
 const AMULET_SLOT = 2;
 
@@ -68,6 +69,9 @@ function dropLoot({ killer, npc, npcId }) {
     const noted = (drop.noted || avarice) && noteId >= 0 && core.ItemDefinition.forId(noteId).isNoted();
     const itemId = noted ? noteId : drop.itemId;
     tracked.push([itemId, amount]);
+    // Val (MAR-69): a worn Ring of wealth collects coin drops into the pack, as NpcDrops.placeDrops does.
+    amount = collectCurrencyDrop(player, itemId, amount);
+    if (amount <= 0) continue;
     if (noted || core.ItemDefinition.forId(itemId).isStackable()) {
       core.ItemOnGroundManager.registerLocation(player, new core.Item(itemId, amount), where, undefined, lootOptions(player, itemId));
     } else {

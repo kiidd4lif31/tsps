@@ -25,7 +25,7 @@ const { GameConstants } = require("../../src/main/typescript/elvarg/game/GameCon
 const { PlayerRights } = require("../../src/main/typescript/elvarg/game/model/rights/PlayerRights");
 const { Wilderness } = require("../../src/main/typescript/elvarg/game/content/wilderness/Wilderness");
 const {
-  autoCollectCurrencies,
+  collectCurrencyDrop,
   isWearingImbuedRingOfWealth,
   isWearingRingOfWealth,
 } = require("../items/RingOfWealth.plugin");
@@ -35,7 +35,6 @@ const SUBTABLES_FILE = "npc-drop-subtables.json";
 const OVERRIDES_FILE = "npc-drop-overrides.json";
 const CUSTOM_FILE = "npc-drops-custom.json";
 const MAX_STACK = 2147483647;
-const CURRENCY_IDS = new Set([995, 6529, 21555]);
 /** loottracker_add_loot (npc, key, obj, count); cache script 7192. */
 const LOOT_TRACKER_SCRIPT = 7192;
 /**
@@ -1414,15 +1413,10 @@ function placeDrops(player, drops, location, placement = {}) {
       continue;
     }
     const options = drop.ground ? { ...placement, ...drop.ground } : placement;
-    let amount = drop.amount;
-    if (CURRENCY_IDS.has(drop.itemId) && isWearingRingOfWealth(player) && autoCollectCurrencies(player)) {
-      // Into the pack up to the stack cap; anything past it drops to the ground as it would without the ring.
-      const inventory = player.getInventory();
-      const collected = inventory.getAddableAmount(new Item(drop.itemId, amount));
-      if (collected > 0) inventory.adds(drop.itemId, collected);
-      amount -= collected;
-      if (amount <= 0) continue;
-    }
+    // Ring of wealth Coin collection (RingOfWealth.collectCurrencyDrop): into the pack up to the stack cap;
+    // anything past it drops to the ground as it would without the ring.
+    const amount = collectCurrencyDrop(player, drop.itemId, drop.amount);
+    if (amount <= 0) continue;
     const itemId = droppedItemId(drop);
     const lifetime = dropLifetime(player, itemId, options);
     const item = new Item(itemId, amount);

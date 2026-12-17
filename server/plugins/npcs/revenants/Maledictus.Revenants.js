@@ -17,6 +17,7 @@ const { rollDrops } = require("./Drops.Revenants");
 const { MALEDICTUS_ID, inCaves } = require("./Data.Revenants");
 const Avarice = require("./Avarice.Revenants");
 const Revenants = require("./Common.Revenants");
+const { collectCurrencyDrop } = require("../../items/RingOfWealth.plugin");
 
 const ID = MALEDICTUS_ID;
 const NAME = "Revenant maledictus";
@@ -284,10 +285,13 @@ function createMaledictus(api, core, { inCaves, surge }) {
     const id = noted && noteId >= 0 ? noteId : itemId;
     const stackable = noted || core.ItemDefinition.forId(id).isStackable();
     const where = player.getLocation().clone();
-    if (stackable) core.ItemOnGroundManager.registerLocation(player, new core.Item(id, amount), where, undefined, lootOptions(player, id));
-    else for (let i = 0; i < amount; i++) core.ItemOnGroundManager.registerLocation(player, new core.Item(id, 1), where, undefined, lootOptions(player, id));
     api.emitCustomEvent("collection-log:obtain", { player, itemId, amount });
     if (bucket && amount > 0) bucket.push([id, amount]);
+    // Val (MAR-69): a worn Ring of wealth collects coin drops into the pack, as NpcDrops.placeDrops does.
+    amount = collectCurrencyDrop(player, id, amount);
+    if (amount <= 0) return;
+    if (stackable) core.ItemOnGroundManager.registerLocation(player, new core.Item(id, amount), where, undefined, lootOptions(player, id));
+    else for (let i = 0; i < amount; i++) core.ItemOnGroundManager.registerLocation(player, new core.Item(id, 1), where, undefined, lootOptions(player, id));
     announce(watchers, player, itemId, amount);
   }
 
