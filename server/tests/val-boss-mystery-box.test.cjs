@@ -67,6 +67,18 @@ test("every prize in all four tiers exists, is unnoted and has the expected name
   assert.equal(ItemDefinition.forId(QUIZ_BOX).getName(), "Mystery box", "the Quiz Master box is untouched");
 });
 
+test("Boss mystery box 50007 is tradeable; the Quiz Master Mystery box 6199 stays untradeable", () => {
+  const { CacheDefinitions } = require("../dist/game/cache/CacheDefinitions");
+  const box = ItemDefinition.forId(BOX);
+  assert.equal(box.isTradeable(), true, "50007 isTradeable");
+  assert.equal(box.isPlayerTradeable(), true, "50007 is tradeable between players");
+  assert.equal(new Item(BOX, 1).isPlayerTradeable(), true, "a Boss mystery box item can be traded");
+  assert.equal(CacheDefinitions.getItem(BOX).isTradable, true, "client definition of 50007 is tradeable");
+  const quiz = ItemDefinition.forId(QUIZ_BOX);
+  assert.equal(quiz.isTradeable(), false, "6199 unchanged");
+  assert.equal(quiz.isPlayerTradeable(), false, "6199 unchanged for player trades");
+});
+
 test("tier weights are 60 / 26 / 12 / 2 and sum to 100", () => {
   assert.deepEqual(Box._test.TIERS.map((t) => [t.name, t.weight]), [["Common", 60], ["Uncommon", 26], ["Rare", 12], ["Mega-rare", 2]]);
   assert.equal(Box._test.TIERS.reduce((s, t) => s + t.weight, 0), 100);
