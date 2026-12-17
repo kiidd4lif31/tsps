@@ -16,7 +16,10 @@
  },
  "tables": {
   "abyssal_sire": {"addTertiary": [{"item_id": 13262, "name": "Abyssal orphan", "quantity": [1, 1], "weight": 1, "out_of": 2560, "rarity": 0.000390625, "section": "Tertiary", "notes": ["1/2,560 per Abyssal Sire kill; 5/128 when using an unsired on the Font of Consumption."]}], "why": "The Abyssal orphan pet, which the dump leaves out (activity pets, 2026-10-04)."},
-  "yama": {"removeSections": ["Contract"], "why": "The Wiki page's Contract section lists what each of Yama's contracts rewards; a normal kill drops none of it (Wiki: Yama, Contracts)."}
+  "yama": {"removeSections": ["Contract"], "why": "The Wiki page's Contract section lists what each of Yama's contracts rewards; a normal kill drops none of it (Wiki: Yama, Contracts)."},
+  "kurask": {"addTertiary": [{"item_id": 4158, "name": "Leaf-bladed spear", "quantity": [1, 1], "weight": 1, "out_of": 256, "rarity": 0.0039062, "section": "Tertiary", "notes": ["Val: Leaf-bladed spear added to the Kurask tables at 1/256."]}], "why": "Val: Kurask, King kurask and Bloodthirsty kurask drop the Leaf-bladed sword and battleaxe but not the Leaf-bladed spear; added at 1/256 as a tertiary drop, so King kurask's 3 rolls don't multiply it."},
+  "king_kurask": {"addTertiary": [{"item_id": 4158, "name": "Leaf-bladed spear", "quantity": [1, 1], "weight": 1, "out_of": 256, "rarity": 0.0039062, "section": "Tertiary", "notes": ["Val: Leaf-bladed spear added to the Kurask tables at 1/256."]}], "why": "Val: Kurask, King kurask and Bloodthirsty kurask drop the Leaf-bladed sword and battleaxe but not the Leaf-bladed spear; added at 1/256 as a tertiary drop, so King kurask's 3 rolls don't multiply it."},
+  "bloodthirsty_kurask": {"addTertiary": [{"item_id": 4158, "name": "Leaf-bladed spear", "quantity": [1, 1], "weight": 1, "out_of": 256, "rarity": 0.0039062, "section": "Tertiary", "notes": ["Val: Leaf-bladed spear added to the Kurask tables at 1/256."]}], "why": "Val: Kurask, King kurask and Bloodthirsty kurask drop the Leaf-bladed sword and battleaxe but not the Leaf-bladed spear; added at 1/256 as a tertiary drop, so King kurask's 3 rolls don't multiply it."}
  },
  "subtables": {}
 }
