@@ -90,6 +90,21 @@
           null
         ]
       }
+    },
+    {
+      "kind": "loc",
+      "id": 65000,
+      "baseId": 29229,
+      "fields": {
+        "name": "Spiritual Fairy Tree",
+        "actions": [
+          "Teleports",
+          "Last-teleport",
+          null,
+          null,
+          null
+        ]
+      }
     }
   ]
 }
