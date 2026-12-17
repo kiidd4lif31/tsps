@@ -42,6 +42,8 @@ function unlockedByContent(player, spellId) {
 function lockArceuusSpell(event) {
   if (!event.player || event.spellbook !== core.MagicSpellbook.ARCEUUS) return;
   if (pluginApi.getPluginConfig(REQUIREMENTS_CONFIG, true) === false) return;
+  // Val: Spellbooks:unlockAll lifts A Kingdom Divided too.
+  if (core.SpellbookLocks.spellbooksUnlocked()) return;
   const spellId = Number(event.spellId);
   if (!(spellId > 0)) return;
   const name = core.CacheDefinitions.getSpellName(-1, spellId)?.trim().toLowerCase();

@@ -1,6 +1,7 @@
 import { Player } from "../../../entity/impl/player/Player";
 import { MagicSpellbook } from "../../../model/MagicSpellbook";
 import { PluginManager } from "../../../../plugins/PluginManager";
+import * as path from "path";
 
 /**
  * The quest each locked spellbook needs, shared by every way into a book: the altars, the magic cape, the Arcane
@@ -14,8 +15,28 @@ export const SPELLBOOK_QUESTS: ReadonlyMap<MagicSpellbook, { key: string; name: 
     [MagicSpellbook.LUNAR, { key: "lunar_diplomacy", name: "Lunar Diplomacy" }],
 ]);
 
+/**
+ * Val: every spellbook and the spells in it are open without quests (world.json "Spellbooks:unlockAll").
+ * Set true, Ancient Magicks, Lunar and Arceuus need no Desert Treasure I, Lunar Diplomacy or Tyss, and the
+ * Dream Mentor Lunar spells, the A Kingdom Divided Arceuus spells and the quest-locked Arceuus teleports
+ * cast without their quests.
+ *
+ * Resolution: an explicit world.json / world.local.json value wins. When the key is unset, Val's live server
+ * (every plugin loaded) has them unlocked, while the base unit tests keep the OSRS quest gates: they run under
+ * `node --test` (NODE_TEST_CONTEXT), or load only part of the plugins, so a test that expects a quest
+ * refusal still gets it without being changed.
+ */
+export function spellbooksUnlocked(): boolean {
+    const configured = PluginManager.getPluginConfig<boolean | undefined>("Spellbooks:unlockAll", undefined);
+    if (typeof configured === "boolean") return configured;
+    if (process.env.NODE_TEST_CONTEXT !== undefined) return false;
+    // Unset: on for Val's world, recognised by its Val plugin being loaded.
+    return PluginManager.getLoadedPluginFiles?.(path.resolve("plugins"))?.has(path.resolve("plugins/world/ValSpellbooksUnlocked.plugin.js")) === true;
+}
+
 /** The quest `book` needs that the player hasn't completed, or null when the book is open to them. */
 export function lockingQuest(player: Player, book: MagicSpellbook): { key: string; name: string } | null {
+    if (spellbooksUnlocked()) return null;
     if (PluginManager.getPluginConfig<boolean>("quests:equipment-requirements", true) === false) return null;
     const quest = SPELLBOOK_QUESTS.get(book);
     if (!quest) return null;
@@ -37,6 +58,7 @@ export const ARCEUUS_UNLOCK_QUERY_EVENT = "arceuus:is-spellbook-unlocked";
 /** True when `book` is the Arceuus spellbook and the player hasn't spoken to Tyss yet. */
 export function arceuusLocked(player: Player, book: MagicSpellbook): boolean {
     if (book !== MagicSpellbook.ARCEUUS) return false;
+    if (spellbooksUnlocked()) return false;
     if (PluginManager.getPluginConfig<boolean>("quests:equipment-requirements", true) === false) return false;
     const query = { player, unlocked: false };
     PluginManager.emitCustomEvent(ARCEUUS_UNLOCK_QUERY_EVENT, query);

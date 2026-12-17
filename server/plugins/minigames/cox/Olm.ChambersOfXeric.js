@@ -186,6 +186,8 @@ const T = {
  */
 function dreamMentorOpen(player, PluginManager) {
   if (PluginManager.getPluginConfig("quests:equipment-requirements", true) === false) return true;
+  if (require("../../../src/main/typescript/elvarg/game/content/combat/magic/SpellbookLocks").spellbooksUnlocked()) return true; // Val
+
   const query = { player, key: "dream_mentor", complete: false };
   PluginManager.emitCustomEvent("quest:is-complete", query);
   if (query.complete === true) return true;

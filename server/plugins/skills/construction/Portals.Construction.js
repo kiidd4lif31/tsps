@@ -75,7 +75,8 @@ function questLockRefusal(player, name) {
   if (!destination) return null;
   const book = destination.spellbook === undefined ? null : SpellbookLocks.lockingQuest(player, destination.spellbook);
   if (book) return `You need to complete ${book.name} to ${DIRECT_ACTION}.`;
-  if (destination.quest) {
+  // Val: Spellbooks:unlockAll lifts an Arceuus destination's own quest (Priest in Peril, Monkey Madness I, ...).
+  if (destination.quest && !(destination.arceuus && SpellbookLocks.spellbooksUnlocked())) {
     const query = { player, key: destination.quest.key, complete: false };
     api.emitCustomEvent("quest:is-complete", query);
     if (!query.complete) return `You need to complete ${destination.quest.name} to ${DIRECT_ACTION}.`;

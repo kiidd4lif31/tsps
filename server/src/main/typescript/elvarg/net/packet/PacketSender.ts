@@ -560,7 +560,10 @@ export class PacketSender {
         for (const [id, value] of NON_QUEST_SPELL_UNLOCKS) this.sendVarbit(id, value);
       }
       pluginManager ??= (require("../../plugins/PluginManager") as typeof import("../../plugins/PluginManager")).PluginManager;
-      const bypass = pluginManager.getPluginConfig<boolean>("quests:equipment-requirements", true) === false;
+      // Val: Spellbooks:unlockAll also tells the client's spell quest check to let every spell through.
+      const spellbookLocks = require("../../game/content/combat/magic/SpellbookLocks") as typeof import("../../game/content/combat/magic/SpellbookLocks");
+      const bypass = pluginManager.getPluginConfig<boolean>("quests:equipment-requirements", true) === false
+        || spellbookLocks.spellbooksUnlocked();
       this.sendConfig(VARP_BYPASS_SPELL_QUEST_REQUIREMENTS, Number(bypass));
       this.sendVarbit(4070, spellbook);
       this.rememberSubInterface((161 << 16) | 82, 218, 1);

@@ -17,6 +17,7 @@ import { Animation } from "../../../model/Animation";
 import { Graphic } from "../../../model/Graphic";
 import { CacheDefinitions } from "../../../cache/CacheDefinitions";
 import { PluginManager } from "../../../../plugins/PluginManager";
+import { spellbooksUnlocked } from "./SpellbookLocks";
 import { resolveChatHighlights } from "../../../../net/protocol/ClientProtocol";
 import { CombatRange } from "../CombatRange";
 
@@ -134,7 +135,8 @@ class ArceuusTeleportSpell extends Spell {
     cast(player: Player): boolean {
         const quest = this.data.quest;
         // The world's quests:equipment-requirements switch lifts the quest with the other spellbook requirements.
-        if (quest && PluginManager.getPluginConfig<boolean>("quests:equipment-requirements", true) !== false) {
+        // Val: Spellbooks:unlockAll lifts the Arceuus teleports' quests too.
+        if (quest && !spellbooksUnlocked() && PluginManager.getPluginConfig<boolean>("quests:equipment-requirements", true) !== false) {
             const query = { player, key: quest.key, complete: false };
             PluginManager.emitCustomEvent("quest:is-complete", query);
             if (!query.complete) {
