@@ -1,8 +1,9 @@
 // Run after a build: node --test tests/val-vannaka-barrows-moons.test.cjs
 // Val (MAR-77): Vannaka's Edgeville Melee Shop (40) sells all 24 undegraded Barrows pieces and all 12 undegraded
-// Perilous Moons pieces at 125% of value and the Abyssal tentacle (12006) at 5m, every weapon unlimited; buys
-// Barrows (undegraded, 100/75/50/25, broken 0, noted) at 80% and Moons (undegraded, used, broken, noted) at 100%
-// with a floor above the best Barrows payout, never stocking sold gear. Abyssal tentacles never lose charges.
+// Perilous Moons pieces at Val's OSRS-like prices and the Abyssal tentacle (12006) at 5m, every weapon unlimited;
+// buys Barrows (undegraded, 100/75/50/25, broken 0, noted) and Moons (undegraded, used, broken, noted) back at
+// 50% of the sell price, every Moon buyback above the best Barrows buyback, never stocking sold gear.
+// Abyssal tentacles never lose charges.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -19,18 +20,18 @@ const { ShopManager } = require("../dist/game/model/container/shop/ShopManager")
 const { Equipment } = require("../dist/game/model/container/impl/Equipment");
 const AbyssalTentacle = require("../plugins/items/AbyssalTentacle.plugin");
 
-const SHOP = 40, COINS = 995, UNLIMITED = 2_000_000_000, TENTACLE = 12006, MOON_FLOOR = 250_000;
+const SHOP = 40, COINS = 995, UNLIMITED = 2_000_000_000, TENTACLE = 12006;
 const BARROWS = [
-  [4708, 13000], [4710, 85000], [4712, 50000], [4714, 47000],
-  [4716, 103000], [4718, 208000], [4720, 280000], [4722, 275000],
-  [4724, 103000], [4726, 100000], [4728, 280000], [4730, 275000],
-  [4732, 13000], [4734, 160000], [4736, 50000], [4738, 47000],
-  [4745, 103000], [4747, 160000], [4749, 280000], [4751, 275000],
-  [4753, 103000], [4755, 160000], [4757, 280000], [4759, 275000],
+  [4708, 600000], [4710, 600000], [4712, 2500000], [4714, 2000000],
+  [4716, 1000000], [4718, 1500000], [4720, 1500000], [4722, 1500000],
+  [4724, 1000000], [4726, 1500000], [4728, 1000000], [4730, 1000000],
+  [4732, 600000], [4734, 1000000], [4736, 2500000], [4738, 1500000],
+  [4745, 600000], [4747, 600000], [4749, 600000], [4751, 600000],
+  [4753, 1000000], [4755, 1000000], [4757, 1000000], [4759, 1200000],
 ];
 const MOONS = [
-  [29028, 103000], [29022, 290010], [29025, 289910], [29019, 103000], [29013, 290010], [29016, 289910],
-  [29010, 103000], [29004, 290010], [29007, 289910], [28997, 290010], [28988, 100000], [29000, 160000],
+  [29028, 4000000], [29022, 6000000], [29025, 7000000], [29019, 3000000], [29013, 5000000], [29016, 4500000],
+  [29010, 3000000], [29004, 5000000], [29007, 4500000], [28997, 8000000], [28988, 4000000], [29000, 4000000],
 ];
 const MOONS_USED = new Map([[29031, 29004], [29033, 29007], [29035, 29010], [29037, 29013], [29039, 29016],
   [29041, 29019], [29043, 29022], [29045, 29025], [29047, 29028]]);
@@ -92,10 +93,9 @@ function sell(p, itemId, option = "Sell 50") {
   });
 }
 
-const barrowsBuy = (value) => Math.floor(value * 0.8);
-const moonBuy = (value) => Math.max(value, MOON_FLOOR);
-const moonSell = (value) => value <= 224000 ? Math.floor(MOON_FLOOR * 1.25) : Math.floor(value * 1.25);
-const MAX_BARROWS_BUY = Math.max(...BARROWS.map(([, v]) => barrowsBuy(v)));
+// Buyback is 50% of Vannaka's sell price, for Barrows and Moons alike.
+const buyback = (sell) => Math.floor(sell * 0.5);
+const MAX_BARROWS_BUY = Math.max(...BARROWS.map(([, sell]) => buyback(sell)));
 
 test("shop 40 is Vannaka's Edgeville Melee Shop", () => {
   const data = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "data", "definitions", "custom-shops.json"), "utf8"));
@@ -113,13 +113,13 @@ test("Vannaka sells all 24 Barrows pieces, all 12 Moons pieces and the Abyssal t
   for (const [id, value] of BARROWS) {
     const row = shown.get(id);
     assert.ok(row, name(id) + " on display");
-    assert.equal(row.price, Math.floor(value * 1.25), name(id) + " price");
+    assert.equal(row.price, value, name(id) + " price");
     assert.ok(stockOf(id) >= UNLIMITED, name(id) + " unlimited");
   }
   for (const [id, value] of MOONS) {
     const row = shown.get(id);
     assert.ok(row, name(id) + " on display");
-    assert.equal(row.price, moonSell(value), name(id) + " price");
+    assert.equal(row.price, value, name(id) + " price");
     assert.ok(stockOf(id) >= UNLIMITED, name(id) + " unlimited");
   }
   const tentacle = shown.get(TENTACLE);
@@ -149,12 +149,12 @@ test("every weapon in Vannaka's shop has unlimited stock and stays unlimited whe
 });
 
 test("every Moon piece pays strictly more than the best Barrows piece, and every sell price is above its buyback", () => {
-  assert.equal(MAX_BARROWS_BUY, 224000);
+  assert.equal(MAX_BARROWS_BUY, 1250000);
   for (const [id, value] of MOONS) {
-    assert.ok(moonBuy(value) > MAX_BARROWS_BUY, name(id) + " buyback above best Barrows");
-    assert.ok(moonSell(value) > moonBuy(value), name(id) + " sell above buyback");
+    assert.ok(buyback(value) > MAX_BARROWS_BUY, name(id) + " buyback above best Barrows");
+    assert.ok(value > buyback(value), name(id) + " sell above buyback");
   }
-  for (const [id, value] of BARROWS) assert.ok(Math.floor(value * 1.25) > barrowsBuy(value), name(id));
+  for (const [id, value] of BARROWS) assert.ok(value > buyback(value), name(id));
 });
 
 function sellAndCheck(soldId, expectEach, label) {
@@ -168,15 +168,15 @@ function sellAndCheck(soldId, expectEach, label) {
 }
 
 for (const [index, [base, value]] of BARROWS.entries()) {
-  test(`${name(base)}: every Barrows form sells to Vannaka at 80% (${barrowsBuy(value)}) and is not stocked`, () => {
+  test(`${name(base)}: every Barrows form sells to Vannaka at 50% of its price (${buyback(value)}) and is not stocked`, () => {
     const forms = [[base, "undegraded"], [notedId(base), "undegraded noted"]];
     for (let s = 0; s < 5; s++) forms.push([4856 + 6 * index + s, ["100", "75", "50", "25", "0 broken"][s]]);
     forms.push([4856 + 6 * index + 5, "broken noted"]);
     const stockBefore = stockOf(base);
     for (const [id, label] of forms) {
       if (id <= 0) continue;
-      const { p, paid, expect } = sellAndCheck(id, barrowsBuy(value), label);
-      assert.equal(paid, expect, `${name(base)} ${label} (${id}) paid ${barrowsBuy(value)} each`);
+      const { p, paid, expect } = sellAndCheck(id, buyback(value), label);
+      assert.equal(paid, expect, `${name(base)} ${label} (${id}) paid ${buyback(value)} each`);
       assert.equal(stockOf(base), stockBefore, "undegraded stock unchanged");
       if (id !== base && id !== notedId(base)) {
         assert.equal(stockOf(ItemDefinition.forId(id).unNote()), 0, "degraded form not stocked");
@@ -187,15 +187,15 @@ for (const [index, [base, value]] of BARROWS.entries()) {
 }
 
 for (const [base, value] of MOONS) {
-  test(`${name(base)}: every Moons form sells to Vannaka at ${moonBuy(value)} and is not stocked`, () => {
+  test(`${name(base)}: every Moons form sells to Vannaka at ${buyback(value)} and is not stocked`, () => {
     const forms = [[base, "undegraded"], [notedId(base), "undegraded noted"]];
     for (const [id, b] of MOONS_USED) if (b === base) forms.push([id, "used"]);
     for (const [id, b] of MOONS_BROKEN) if (b === base) forms.push([id, "broken"], [notedId(id), "broken noted"]);
     const stockBefore = stockOf(base);
     for (const [id, label] of forms) {
       if (id <= 0) continue;
-      const { p, paid, expect } = sellAndCheck(id, moonBuy(value), label);
-      assert.equal(paid, expect, `${name(base)} ${label} (${id}) paid ${moonBuy(value)} each`);
+      const { p, paid, expect } = sellAndCheck(id, buyback(value), label);
+      assert.equal(paid, expect, `${name(base)} ${label} (${id}) paid ${buyback(value)} each`);
       assert.ok(paid / 3 > MAX_BARROWS_BUY, "pays more than the best Barrows piece");
       assert.equal(stockOf(base), stockBefore, "undegraded stock unchanged");
       if (id !== base && id !== notedId(base)) {
@@ -207,7 +207,7 @@ for (const [base, value] of MOONS) {
 }
 
 test("buying a Barrows piece, a Moons piece and the tentacle charges Vannaka's price", () => {
-  for (const [id, price] of [[4720, 350000], [29022, 362512], [29028, 312500], [TENTACLE, 5_000_000]]) {
+  for (const [id, price] of [[4720, 1500000], [29022, 6000000], [29028, 4000000], [TENTACLE, 5_000_000]]) {
     const p = player(20_000_000);
     ShopManager.open(p, SHOP, true);
     buyX(p, id, 1);
