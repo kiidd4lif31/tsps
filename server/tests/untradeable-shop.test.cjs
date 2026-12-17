@@ -78,6 +78,8 @@ const STOCK = {
   "Venator ring": [28310, 25000000, true], "Bellator ring": [28316, 25000000, true],
   "Ring of wealth": [2572, 1000000, true], "Ring of wealth (i)": [12785, 1000000, true],
   "Rada's blessing 4": [22947, 5000000, true], "Bonecrusher": [13116, 2000000, true], "Ash sanctifier": [25781, 2000000, true],
+  // Val (MAR-68): Eye of Ayak (charged), 75m.
+  "Eye of Ayak": [31113, 75000000, true],
 };
 
 before(async () => {
