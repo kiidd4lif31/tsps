@@ -10,5 +10,6 @@
   {"level":0,"name":"Untradeables","id":50002,"x":3096,"y":3506,"wanderRadius":0},
   {"level":0,"name":"Nieve","id":6797,"x":3083,"y":3504,"wanderRadius":0},
   {"level":0,"name":"Stat Reset Master","id":50001,"x":3093,"y":3501,"wanderRadius":0,"direction":6},
-  {"level":0,"name":"Elven Crystal Merchant","id":50003,"x":3094,"y":3506,"wanderRadius":0}
+  {"level":0,"name":"Elven Crystal Merchant","id":50003,"x":3094,"y":3506,"wanderRadius":0},
+  {"level":0,"name":"Partyhat Merchant","id":50004,"x":3100,"y":3506,"wanderRadius":0}
 ]
