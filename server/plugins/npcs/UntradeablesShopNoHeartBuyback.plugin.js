@@ -7,9 +7,20 @@ const SHOP = 45;
 const HEARTS = new Set([20724, 20725]);
 // Val: the dwarf multicannon parts (6, 8, 10, 12, and noted 7, 9, 11, 13) and steel cannonballs (2), all tradeable.
 const CANNON = new Set([2, 6, 7, 8, 9, 10, 11, 12, 13]);
+// Val: Pegasian, Primordial and Eternal boots, the Ultor, Magus, Venator and Bellator rings, and the Ring of wealth,
+// with their noted forms. The other new stock (treads, imbued rings, Ring of wealth (i), Rada's blessing 4, Bonecrusher,
+// Ash sanctifier) is untradeable and listed too so it is never bought back.
+const ADDED = new Set([
+  31097, 33172, 33173,
+  13237, 13238, 13239, 13240, 13235, 13236,
+  11773, 11771, 11770, 11772,
+  28307, 28308, 28313, 28314, 28310, 28311, 28316, 28317,
+  2572, 2573, 12785,
+  22947, 13116, 25781,
+]);
 
 function refuseHeartBuyback(request) {
-  if (request && request.shopId === SHOP && (HEARTS.has(Number(request.itemId)) || CANNON.has(Number(request.itemId)))) request.sellable = false;
+  if (request && request.shopId === SHOP && (HEARTS.has(Number(request.itemId)) || CANNON.has(Number(request.itemId)) || ADDED.has(Number(request.itemId)))) request.sellable = false;
 }
 
 module.exports = {

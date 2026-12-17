@@ -69,6 +69,15 @@ const STOCK = {
   "Cannon base": [6, 187500, true], "Cannon stand": [8, 187500, true],
   "Cannon barrels": [10, 187500, true], "Cannon furnace": [12, 187500, true],
   "Steel cannonball": [2, 200, true],
+  // Val: treads, boots, rings, Rada's blessing 4, Bonecrusher and Ash sanctifier.
+  "Avernic treads (max)": [31097, 250000000, true],
+  "Pegasian boots": [13237, 15000000, true], "Primordial boots": [13239, 15000000, true], "Eternal boots": [13235, 15000000, true],
+  "Berserker ring (i)": [11773, 5000000, true], "Archers ring (i)": [11771, 5000000, true],
+  "Seers ring (i)": [11770, 5000000, true], "Warrior ring (i)": [11772, 5000000, true],
+  "Ultor ring": [28307, 25000000, true], "Magus ring": [28313, 25000000, true],
+  "Venator ring": [28310, 25000000, true], "Bellator ring": [28316, 25000000, true],
+  "Ring of wealth": [2572, 1000000, true], "Ring of wealth (i)": [12785, 1000000, true],
+  "Rada's blessing 4": [22947, 5000000, true], "Bonecrusher": [13116, 2000000, true], "Ash sanctifier": [25781, 2000000, true],
 };
 
 before(async () => {
@@ -422,5 +431,30 @@ test("the dwarf multicannon parts and cannonballs are in shop 45, buy at Val's p
     sell(p, id);
     assert.equal(p.getInventory().getAmount(id), 1, id + " stays");
     assert.equal(p.getInventory().getAmount(COINS), 0, id + " pays nothing");
+  }
+});
+
+test("the treads, boots, rings, Rada's blessing 4, Bonecrusher and Ash sanctifier are in shop 45 at Val's prices, unlimited, and never bought back", () => {
+  const NEW = [[31097, 250000000], [13237, 15000000], [13239, 15000000], [13235, 15000000],
+    [11773, 5000000], [11771, 5000000], [11770, 5000000], [11772, 5000000],
+    [28307, 25000000], [28313, 25000000], [28310, 25000000], [28316, 25000000],
+    [2572, 1000000], [12785, 1000000], [22947, 5000000], [13116, 2000000], [25781, 2000000]];
+  const runtime = ShopDefinition.forId(SHOP).getOriginalStock();
+  for (const [id, price] of NEW) {
+    const row = runtime.find((r) => r.id === id);
+    assert.ok(row, id + " stocked");
+    assert.equal(row.price, price, "price " + id);
+    assert.equal(row.amount, UNLIMITED, "unlimited " + id);
+    const p = player(price);
+    ShopManager.open(p, SHOP, true);
+    buy(p, SHOP, id);
+    assert.equal(p.getInventory().getAmount(id), 1, "bought " + id + ": " + p.messages.join(" | "));
+    assert.equal(p.getInventory().getAmount(COINS), 0, "paid " + price + " for " + id);
+    const s = player();
+    s.getInventory().add(new Item(id, 1), false);
+    ShopManager.open(s, SHOP, true);
+    sell(s, id);
+    assert.equal(s.getInventory().getAmount(id), 1, id + " stays");
+    assert.equal(s.getInventory().getAmount(COINS), 0, id + " pays nothing");
   }
 });
