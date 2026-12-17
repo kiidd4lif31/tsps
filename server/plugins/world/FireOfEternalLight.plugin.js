@@ -42,6 +42,7 @@
 
 const Hammers = require("../items/Hammers");
 const Saws = require("../items/Saws");
+const GodWarsRules = require("../bosses/godwars/Rules.GodWars");
 
 const QUEST_KEY = "making_friends_with_my_arm";
 const QUEST_MESSAGE = "You can't see what would burn very well here. Perhaps you should complete Making Friends with My Arm first.";
@@ -191,6 +192,10 @@ function buildFire(event) {
   const pit = known.pits.get(objectId);
   if (!pit) return false;
   if (player.getAttribute(pit.attribute) === true) return true;
+  if (pit.loc === WARMTH_PIT.loc && GodWarsRules.valGodWarsUnlocked()) {
+    showFire(player, pit);
+    return true;
+  }
   if (!questComplete(player)) {
     player.sendMessage(QUEST_MESSAGE);
     return true;
@@ -214,15 +219,23 @@ function buildFire(event) {
 
 /** Varbits aren't saved: a built fire is sent again on login. */
 function restoreFires({ player }) {
+  const gwdUnlocked = GodWarsRules.valGodWarsUnlocked();
   for (const pit of lookup().pits.values()) {
-    if (player.getAttribute(pit.attribute) === true) showFire(player, pit);
+    if (player.getAttribute(pit.attribute) === true || (gwdUnlocked && pit.loc === WARMTH_PIT.loc)) {
+      showFire(player, pit);
+    }
   }
 }
 
 /** `chill:protect` { player, protected }. */
 function warmth(request) {
   const at = request.player.getLocation();
-  if (request.player.getAttribute(WARMTH_PIT.attribute) !== true || at.getZ() !== 0) return;
+  if (at.getZ() !== 0) return;
+  if (GodWarsRules.valGodWarsUnlocked()) {
+    request.protected = true;
+    return;
+  }
+  if (request.player.getAttribute(WARMTH_PIT.attribute) !== true) return;
   if (at.getX() >= WARMTH.minX && at.getX() <= WARMTH.maxX && at.getY() >= WARMTH.minY && at.getY() <= WARMTH.maxY) request.protected = true;
 }
 

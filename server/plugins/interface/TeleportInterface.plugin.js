@@ -6,6 +6,8 @@
  */
 const Layout = require("./teleportinterface/Layout.TeleportInterface");
 const Destinations = require("./teleportinterface/Destinations.TeleportInterface");
+const GodWarsRules = require("../bosses/godwars/Rules.GodWars");
+const GWD_ENTRANCE_LANDING = require("../bosses/godwars/data/godwars.json").entrance.landing;
 
 const { GROUP_ID, MAIN_MODAL_UID, COMPONENT, uid } = Layout;
 const { TAB, TAB_ORDER, TAB_LABELS } = Destinations;
@@ -162,6 +164,7 @@ function go(player, entry, tile) {
 
 /** Where a destination lands now: its tile, or what its owning plugin answers for a live one. */
 function tileOf(player, entry) {
+  if (entry.key === "gwd-entrance" && GodWarsRules.valGodWarsUnlocked()) return GWD_ENTRANCE_LANDING;
   if (!entry.live) return entry.tile;
   const request = { player };
   pluginApi.emitCustomEvent(entry.live, request);
@@ -272,6 +275,6 @@ module.exports = {
   },
   _test: {
     GROUP_ID, COMPONENT, TAB, TAB_UIDS, ROW_UIDS, OP, FAVOURITES_ATTRIBUTE, RECENT_ATTRIBUTE,
-    SKIP_WILDERNESS_WARNING_ATTRIBUTE, Destinations, uid,
+    SKIP_WILDERNESS_WARNING_ATTRIBUTE, Destinations, uid, tileOf, teleport,
   },
 };

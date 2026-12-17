@@ -175,7 +175,7 @@ function besideCrack(player, { crack: [x, y, z] }) {
 function crawlThroughCrack(event) {
   const { player } = event;
   const { entrance } = Common.data;
-  if (trollStrongholdStage(player) < Rules.TROLL_STRONGHOLD_DAD_STAGE) {
+  if (!Rules.valGodWarsUnlocked() && trollStrongholdStage(player) < Rules.TROLL_STRONGHOLD_DAD_STAGE) {
     player.sendMessage("You need to have helped the Troll Stronghold before venturing further.");
     return true;
   }

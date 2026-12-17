@@ -10,6 +10,8 @@
  *
  * No capture gives a message or a graphic; none is sent.
  */
+const GodWarsRules = require("../bosses/godwars/Rules.GodWars");
+
 const DRAIN_TICKS = 10;
 const PROTECT_EVENT = "chill:protect";
 
@@ -58,7 +60,7 @@ function drain(player, first) {
 
 /** One player's tick. */
 function chill(player) {
-  if (!inCold(player.getLocation())) {
+  if (!inCold(player.getLocation()) || GodWarsRules.valGodWarsUnlocked()) {
     timers.delete(player);
     return;
   }
