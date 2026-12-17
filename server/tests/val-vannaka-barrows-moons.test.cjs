@@ -22,16 +22,16 @@ const AbyssalTentacle = require("../plugins/items/AbyssalTentacle.plugin");
 
 const SHOP = 40, COINS = 995, UNLIMITED = 2_000_000_000, TENTACLE = 12006;
 const BARROWS = [
-  [4708, 600000], [4710, 600000], [4712, 2500000], [4714, 2000000],
-  [4716, 1000000], [4718, 1500000], [4720, 1500000], [4722, 1500000],
-  [4724, 1000000], [4726, 1500000], [4728, 1000000], [4730, 1000000],
-  [4732, 600000], [4734, 1000000], [4736, 2500000], [4738, 1500000],
-  [4745, 600000], [4747, 600000], [4749, 600000], [4751, 600000],
-  [4753, 1000000], [4755, 1000000], [4757, 1000000], [4759, 1200000],
+  [4708, 1000000], [4710, 1000000], [4712, 4000000], [4714, 3500000],
+  [4716, 1500000], [4718, 2500000], [4720, 2500000], [4722, 2500000],
+  [4724, 1500000], [4726, 2500000], [4728, 1500000], [4730, 1500000],
+  [4732, 1000000], [4734, 1500000], [4736, 4000000], [4738, 2500000],
+  [4745, 1000000], [4747, 1000000], [4749, 1000000], [4751, 1000000],
+  [4753, 1500000], [4755, 1500000], [4757, 1500000], [4759, 2000000],
 ];
 const MOONS = [
-  [29028, 4000000], [29022, 6000000], [29025, 7000000], [29019, 3000000], [29013, 5000000], [29016, 4500000],
-  [29010, 3000000], [29004, 5000000], [29007, 4500000], [28997, 8000000], [28988, 4000000], [29000, 4000000],
+  [29028, 6000000], [29022, 9000000], [29025, 10000000], [29019, 5000000], [29013, 8000000], [29016, 7000000],
+  [29010, 5000000], [29004, 8000000], [29007, 7000000], [28997, 12000000], [28988, 6000000], [29000, 6000000],
 ];
 const MOONS_USED = new Map([[29031, 29004], [29033, 29007], [29035, 29010], [29037, 29013], [29039, 29016],
   [29041, 29019], [29043, 29022], [29045, 29025], [29047, 29028]]);
@@ -149,7 +149,7 @@ test("every weapon in Vannaka's shop has unlimited stock and stays unlimited whe
 });
 
 test("every Moon piece pays strictly more than the best Barrows piece, and every sell price is above its buyback", () => {
-  assert.equal(MAX_BARROWS_BUY, 1250000);
+  assert.equal(MAX_BARROWS_BUY, 2000000);
   for (const [id, value] of MOONS) {
     assert.ok(buyback(value) > MAX_BARROWS_BUY, name(id) + " buyback above best Barrows");
     assert.ok(value > buyback(value), name(id) + " sell above buyback");
@@ -207,7 +207,7 @@ for (const [base, value] of MOONS) {
 }
 
 test("buying a Barrows piece, a Moons piece and the tentacle charges Vannaka's price", () => {
-  for (const [id, price] of [[4720, 1500000], [29022, 6000000], [29028, 4000000], [TENTACLE, 5_000_000]]) {
+  for (const [id, price] of [[4720, 2500000], [29022, 9000000], [29028, 6000000], [TENTACLE, 5_000_000]]) {
     const p = player(20_000_000);
     ShopManager.open(p, SHOP, true);
     buyX(p, id, 1);
@@ -230,5 +230,24 @@ test("Abyssal tentacles never lose charges or revert on attacks", () => {
     const worn = p.getEquipment().getItems()[Equipment.WEAPON_SLOT ?? 3];
     assert.equal(worn.getId(), id, "still the tentacle");
     assert.equal(AbyssalTentacle._test.charges(worn), 1, "charges unchanged");
+  }
+});
+
+test("::shops 7 and 9 sell Ahrim's staff and Karil's crossbow at Vannaka's price, not below his buyback", () => {
+  for (const [shopId, id, price] of [[7, 4710, 1000000], [9, 4734, 1500000]]) {
+    const p = player(20_000_000);
+    assert.equal(ShopManager.open(p, shopId, true), true, "shop " + shopId);
+    const shown = ShopManager.getOpenShop(p).stock.find((entry) => entry.itemId === id);
+    assert.ok(shown, name(id) + " on display in shop " + shopId);
+    assert.equal(shown.price, price, name(id) + " price in shop " + shopId);
+    const slot = ShopManager.getOpenShop(p).stock.findIndex((entry) => entry.itemId === id);
+    ShopManager.handleWidgetAction(p, {
+      groupId: ShopManager.MAIN_INTERFACE_ID, childId: 16, buttonNum: 6, option: "Buy X", slot: slot + 1, itemId: id,
+    });
+    p.getEnteredAmountAction().execute(1);
+    assert.equal(countOf(p, [id]), 1, "bought " + name(id));
+    assert.equal(20_000_000 - coinsOf(p), price, name(id) + " cost in shop " + shopId);
+    const vannakaBuyback = buyback(BARROWS.find(([b]) => b === id)[1]);
+    assert.ok(price > vannakaBuyback, name(id) + " costs more in shop " + shopId + " than Vannaka pays");
   }
 });

@@ -2,7 +2,7 @@
  * Val: Vannaka's Edgeville Melee Shop (40, Vannaka 403) buys and sells Barrows and Perilous Moons gear.
  *
  * Selling (custom-shops.json): all 24 undegraded Barrows pieces and all 12 undegraded Perilous Moons pieces at
- * Val's prices, close to real OSRS market prices (Barrows 600,000-2,500,000, Moons 3,000,000-8,000,000), and the
+ * Val's prices, close to real OSRS market prices (Barrows 1,000,000-4,000,000, Moons 5,000,000-12,000,000), and the
  * Abyssal tentacle (12006) at 5,000,000; every weapon there, and the new pieces, has unlimited stock
  * (2,000,000,000). A purchase leaves shop 40's own stock as it was ("shop:keep-stock"), so weapons never run down.
  *
@@ -12,7 +12,11 @@
  * are in shop 44 (ValGlassblowingShop), and hidden from display ("shop:stock-visible"). What players sell is
  * paid for but not added to the stock ("shop:keep-stock" with selling).
  * - Barrows and Perilous Moons: 50% of Vannaka's sell price, whatever the piece's state. Every Moon buyback
- *   (1,500,000-4,000,000) is above the best Barrows buyback (1,250,000).
+ *   (2,500,000-6,000,000) is above the best Barrows buyback (2,000,000).
+ *
+ * The ::shops Magic Weapon Shop (7) sells Ahrim's staff and the Range Weapon Shop (9) sells Karil's crossbow
+ * with unlimited stock at their cache value, far below Vannaka's buyback. They charge Vannaka's sell price for
+ * them ("shop:buy-price"), so nobody can buy them cheap there and sell them to Vannaka.
  */
 const SHOP_ID = 40;
 const UNLIMITED = 2_000_000_000;
@@ -21,21 +25,21 @@ const BUYBACK_RATE = 0.5;
 
 /** Undegraded Barrows pieces -> Vannaka's sell price. Degraded ids follow: base index i has 4856 + 6i + stage. */
 const BARROWS = new Map([
-  [4708, 600000], [4710, 600000], [4712, 2500000], [4714, 2000000],
-  [4716, 1000000], [4718, 1500000], [4720, 1500000], [4722, 1500000],
-  [4724, 1000000], [4726, 1500000], [4728, 1000000], [4730, 1000000],
-  [4732, 600000], [4734, 1000000], [4736, 2500000], [4738, 1500000],
-  [4745, 600000], [4747, 600000], [4749, 600000], [4751, 600000],
-  [4753, 1000000], [4755, 1000000], [4757, 1000000], [4759, 1200000],
+  [4708, 1000000], [4710, 1000000], [4712, 4000000], [4714, 3500000],
+  [4716, 1500000], [4718, 2500000], [4720, 2500000], [4722, 2500000],
+  [4724, 1500000], [4726, 2500000], [4728, 1500000], [4730, 1500000],
+  [4732, 1000000], [4734, 1500000], [4736, 4000000], [4738, 2500000],
+  [4745, 1000000], [4747, 1000000], [4749, 1000000], [4751, 1000000],
+  [4753, 1500000], [4755, 1500000], [4757, 1500000], [4759, 2000000],
 ]);
 const BARROWS_BASES = [...BARROWS.keys()];
 
 /** Undegraded Perilous Moons pieces -> Vannaka's sell price. */
 const MOONS = new Map([
-  [29028, 4000000], [29022, 6000000], [29025, 7000000], // Blood Moon helm, chestplate, tassets
-  [29019, 3000000], [29013, 5000000], [29016, 4500000], // Blue Moon helm, chestplate, tassets
-  [29010, 3000000], [29004, 5000000], [29007, 4500000], // Eclipse Moon helm, chestplate, tassets
-  [28997, 8000000], [28988, 4000000], [29000, 4000000], // Dual macuahuitl, Blue Moon spear, Eclipse atlatl
+  [29028, 6000000], [29022, 9000000], [29025, 10000000],
+  [29019, 5000000], [29013, 8000000], [29016, 7000000],
+  [29010, 5000000], [29004, 8000000], [29007, 7000000],
+  [28997, 12000000], [28988, 6000000], [29000, 6000000],
 ]);
 /** Degraded (used, untradeable, with Check) Moons armour -> undegraded piece. */
 const MOONS_USED = new Map([
@@ -98,6 +102,16 @@ function buybackOnlyIds() {
   return ids;
 }
 
+/** ::shops shops that also sell a Barrows weapon cheaply -> [item, Vannaka's sell price]. */
+const OTHER_SHOP_PRICES = new Map([[7, [4710, BARROWS.get(4710)]], [9, [4734, BARROWS.get(4734)]]]);
+
+/** `shop:buy-price`: shops 7 and 9 charge Vannaka's price for Ahrim's staff and Karil's crossbow. */
+function matchVannakaPrice(request) {
+  if (!request || String(request.currency ?? "COINS").toUpperCase() !== "COINS") return;
+  const entry = OTHER_SHOP_PRICES.get(Number(request.shopId));
+  if (entry && unNote(request.itemId) === entry[0]) request.price = entry[1];
+}
+
 let shopsById = null;
 
 /** List the buyback-only forms at 0 in the live shop's own-stock table, so shop 40 buys them. */
@@ -141,7 +155,7 @@ module.exports = {
   description: "Vannaka's Edgeville Melee Shop (40) sells Barrows and Perilous Moons gear at Val's OSRS-like prices and the Abyssal tentacle at 5m, unlimited; buys the gear back at 50% of its sell price, never stocking sold gear.",
   _test: {
     classify, pieceOf, buybackPrice, buybackOnlyIds, listBuybacks, hideBuybacks, buybackSellPrice, allowGear,
-    keepGearOutOfStock, BARROWS, MOONS, MOONS_USED, MOONS_BROKEN, SHOP_ID, BUYBACK_RATE, UNLIMITED,
+    keepGearOutOfStock, matchVannakaPrice, BARROWS, MOONS, MOONS_USED, MOONS_BROKEN, SHOP_ID, BUYBACK_RATE, UNLIMITED,
   },
   register(api) {
     core = api.core ?? null;
@@ -151,5 +165,6 @@ module.exports = {
     api.onCustomEvent("shop:can-sell", allowGear);
     api.onCustomEvent("shop:sell-price", buybackSellPrice);
     api.onCustomEvent("shop:keep-stock", keepGearOutOfStock);
+    api.onCustomEvent("shop:buy-price", matchVannakaPrice);
   },
 };
