@@ -38,6 +38,8 @@ export interface RoofCutawayContext {
 const LINE_OF_SIGHT_MAX_PITCH = 310;
 
 const TOP_PLANE = Scene.MAX_LEVELS - 1;
+/** OSRS underground dungeons occupy worldY >= 6400 and have no open sky above the player's floor. */
+const UNDERGROUND_MIN_WORLD_Y = 6400;
 
 export interface RoofComputationInput {
     /** Native logical plane, matching the scene's bridge-linked draw ranges. */
@@ -66,7 +68,10 @@ function computeTopVisiblePlane<T extends MapSquare>(
     playerPlane: number,
     input: RoofComputationInput,
 ): number {
-    if (input.roofsHidden) {
+    // In underground dungeons (e.g. Chasm of Fire), upper stacked floors above the player's
+    // plane should never render overhead even when tiles omit TILE_FLAG_UNDER_ROOF. Lower planes
+    // stay visible so looking down into open chasms from upper ledges continues to work.
+    if (input.roofsHidden || input.playerTile.y >= UNDERGROUND_MIN_WORLD_Y) {
         return playerPlane;
     }
 

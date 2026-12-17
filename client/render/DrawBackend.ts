@@ -102,7 +102,10 @@ class MultiDrawBackend implements DrawBackend {
         this.configureDrawCall(drawCall);
 
         if (drawIndices && drawIndices.length > 0) {
-            this.ensureDrawIdRemap(drawIndices, drawRanges);
+            const mergedCount = this.ensureDrawIdRemap(drawIndices, drawRanges);
+            if (mergedCount <= 0) {
+                return;
+            }
 
             drawCall.uniform("u_useDrawIdRemap", true);
             drawCall.uniform("u_drawIdOverride", -1);
@@ -114,7 +117,7 @@ class MultiDrawBackend implements DrawBackend {
             (drawCall as any).offsets = this.multiDrawOffsets;
             (drawCall as any).numElements = this.multiDrawCounts;
             (drawCall as any).numInstances = this.multiDrawInstances;
-            (drawCall as any).numDraws = drawIndices.length;
+            (drawCall as any).numDraws = mergedCount;
 
             drawCall.draw();
 
@@ -141,10 +144,10 @@ class MultiDrawBackend implements DrawBackend {
         this.app = undefined;
     }
 
-    private ensureDrawIdRemap(filteredIndices: number[], drawRanges: DrawRange[]): void {
+    private ensureDrawIdRemap(filteredIndices: number[], drawRanges: DrawRange[]): number {
         const app = this.app;
         if (!app) {
-            return;
+            return 0;
         }
 
         if (
@@ -164,9 +167,10 @@ class MultiDrawBackend implements DrawBackend {
             !this.multiDrawCounts ||
             !this.multiDrawInstances
         ) {
-            return;
+            return 0;
         }
 
+        let dirty = false;
         if (filteredIndices.length > this.drawIdRemapCapacity) {
             let newCapacity = this.drawIdRemapCapacity;
             while (newCapacity < filteredIndices.length) {
@@ -183,19 +187,44 @@ class MultiDrawBackend implements DrawBackend {
             const texHeight = Math.ceil(newCapacity / texWidth);
             // Keep the wrapper already referenced by prepared draw calls.
             this.drawIdRemapTexture.resize(texWidth, texHeight);
+            dirty = true;
         }
 
-        for (let i = 0; i < filteredIndices.length; i++) {
+        let outCount = 0;
+        const len = filteredIndices.length;
+        for (let i = 0; i < len; i++) {
             const originalIndex = filteredIndices[i];
-            this.drawIdRemapData[i] = originalIndex;
-
             const range = drawRanges[originalIndex];
-            this.multiDrawOffsets![i] = range?.[0] ?? 0;
-            this.multiDrawCounts![i] = range?.[1] ?? 0;
-            this.multiDrawInstances![i] = range?.[2] ?? 1;
+            const offset = range?.[0] ?? 0;
+            let elements = range?.[1] ?? 0;
+            const instances = range?.[2] ?? 1;
+            if (elements <= 0 || instances <= 0) continue;
+
+            // Merge contiguous terrain ranges that share identical modelInfo (batchKey),
+            // reducing emulated multi-draw overhead on ANGLE/D3D11 and mobile WebGL drivers.
+            if (range?.batchKey !== undefined && instances === 1) {
+                while (i + 1 < len) {
+                    const next = drawRanges[filteredIndices[i + 1]];
+                    if (!next || next.batchKey !== range.batchKey || next[2] !== 1 || next[0] !== offset + elements * 4) break;
+                    elements += next[1];
+                    i++;
+                }
+            }
+
+            if (this.drawIdRemapData[outCount] !== originalIndex) {
+                this.drawIdRemapData[outCount] = originalIndex;
+                dirty = true;
+            }
+            this.multiDrawOffsets[outCount] = offset;
+            this.multiDrawCounts[outCount] = elements;
+            this.multiDrawInstances[outCount] = instances;
+            outCount++;
         }
 
-        this.drawIdRemapTexture.data(this.drawIdRemapData);
+        if (dirty && outCount > 0) {
+            this.drawIdRemapTexture.data(this.drawIdRemapData);
+        }
+        return outCount;
     }
 }
 

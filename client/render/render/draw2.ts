@@ -160,7 +160,7 @@ import { profiler } from "../PerformanceProfiler";
 import { PlayerChatheadFactory } from "../PlayerChatheadFactory";
 import { MAX_HD_DRAW_DISTANCE, resolveTerrainCutoff } from "../RenderDistancePolicy";
 import { WebGLMapSquare } from "../WebGLMapSquare";
-import { sceneryBatchVisibility, sceneryRangeVisible } from "../SceneryVisibility";
+import { SCENERY_CULL_BLOCK, sceneryBatchVisibility, sceneryBlockVisibility, sceneryRangeVisible } from "../SceneryVisibility";
 import { hdTerrainGapsActive } from "../../game/plugins/hd/HdSceneArea";
 import { environmentViewPlane } from "./environment";
 import { WorldEntityAnimator } from "../WorldEntityAnimator";
@@ -349,7 +349,18 @@ export function drawWithRoofPlaneFilter(host: WebGLOsrsRendererHost,
             return;
         }
         const contained = batchVisibility === 1;
+        let block = -1;
+        let blockVisibility: -1 | 0 | 1 = contained || !map || moving ? 1 : 0;
         for (let i = 0; i < totalRanges; i++) {
+            if (map && !moving && !contained && (i >>> 5) !== block) {
+                block = i >>> 5;
+                blockVisibility = sceneryBlockVisibility(drawRanges, block, baseX, baseZ,
+                    point!.x, point!.y, distance, lodDistance, lod, view, light);
+                if (blockVisibility < 0) {
+                    i = (block + 1) * SCENERY_CULL_BLOCK - 1;
+                    continue;
+                }
+            }
             // An empty range (an animated loc on an empty frame) is still a draw call where
             // multi-draw is emulated (ANGLE on D3D11).
             if (((drawRanges[i]?.[1] ?? 0) | 0) === 0) continue;
@@ -361,7 +372,7 @@ export function drawWithRoofPlaneFilter(host: WebGLOsrsRendererHost,
             // accidentally dropping geometry.
             const plane = cullPlanes && i < drawRangePlanes!.length ? drawRangePlanes![i] : 0;
             if (roofRangeVisible(drawRanges[i], plane, cullLimit, roofMask) && (!map || moving || sceneryRangeVisible(drawRanges[i], baseX, baseZ,
-                point!.x, point!.y, distance, lodDistance, lod, view, light, contained))) {
+                point!.x, point!.y, distance, lodDistance, lod, view, light, contained || blockVisibility === 1))) {
                 filtered.push(i);
             }
         }
