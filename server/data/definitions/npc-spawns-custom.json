@@ -1,16 +1,123 @@
 [
-  {"level":0,"name":"Vannaka","id":403,"x":3093,"y":3506,"wanderRadius":0},
-  {"level":0,"name":"Wizard Akutha","id":3247,"x":3095,"y":3506,"wanderRadius":0},
-  {"level":0,"name":"Lowe","id":2883,"x":3097,"y":3506,"wanderRadius":0},
-  {"level":0,"name":"Fishmonger","id":775,"x":3098,"y":3506,"wanderRadius":0},
-  {"level":0,"name":"Wizard","id":4399,"x":3086,"y":3501,"wanderRadius":0},
-  {"level":0,"name":"Mac","id":1053,"x":3092,"y":3498,"wanderRadius":0},
-  {"level":0,"name":"Wise Old Man","id":2108,"x":3086,"y":3498,"wanderRadius":0},
-  {"level":0,"name":"Farmer Bea","id":3218,"x":3099,"y":3506,"wanderRadius":0},
-  {"level":0,"name":"Untradeables","id":50002,"x":3096,"y":3506,"wanderRadius":0},
-  {"level":0,"name":"Nieve","id":6797,"x":3083,"y":3504,"wanderRadius":0},
-  {"level":0,"name":"Stat Reset Master","id":50001,"x":3093,"y":3501,"wanderRadius":0,"direction":6},
-  {"level":0,"name":"Elven Crystal Merchant","id":50003,"x":3094,"y":3506,"wanderRadius":0},
-  {"level":0,"name":"Partyhat Merchant","id":50004,"x":3100,"y":3506,"wanderRadius":0},
-  {"level":0,"name":"Endgame Armour Merchant","id":50005,"x":3101,"y":3506,"wanderRadius":0}
+  {
+    "level": 0,
+    "name": "Vannaka",
+    "id": 403,
+    "x": 3093,
+    "y": 3506,
+    "wanderRadius": 0
+  },
+  {
+    "level": 0,
+    "name": "Wizard Akutha",
+    "id": 3247,
+    "x": 3095,
+    "y": 3506,
+    "wanderRadius": 0
+  },
+  {
+    "level": 0,
+    "name": "Lowe",
+    "id": 2883,
+    "x": 3097,
+    "y": 3506,
+    "wanderRadius": 0
+  },
+  {
+    "level": 0,
+    "name": "Fishmonger",
+    "id": 775,
+    "x": 3098,
+    "y": 3506,
+    "wanderRadius": 0
+  },
+  {
+    "level": 0,
+    "name": "Wizard",
+    "id": 4399,
+    "x": 3086,
+    "y": 3501,
+    "wanderRadius": 0
+  },
+  {
+    "level": 0,
+    "name": "Mac",
+    "id": 1053,
+    "x": 3092,
+    "y": 3498,
+    "wanderRadius": 0
+  },
+  {
+    "level": 0,
+    "name": "Wise Old Man",
+    "id": 2108,
+    "x": 3086,
+    "y": 3498,
+    "wanderRadius": 0
+  },
+  {
+    "level": 0,
+    "name": "Farmer Bea",
+    "id": 3218,
+    "x": 3099,
+    "y": 3506,
+    "wanderRadius": 0
+  },
+  {
+    "level": 0,
+    "name": "Untradeables",
+    "id": 50002,
+    "x": 3096,
+    "y": 3506,
+    "wanderRadius": 0
+  },
+  {
+    "level": 0,
+    "name": "Nieve",
+    "id": 6797,
+    "x": 3083,
+    "y": 3504,
+    "wanderRadius": 0
+  },
+  {
+    "level": 0,
+    "name": "Stat Reset Master",
+    "id": 50001,
+    "x": 3093,
+    "y": 3501,
+    "wanderRadius": 0,
+    "direction": 6
+  },
+  {
+    "level": 0,
+    "name": "Elven Crystal Merchant",
+    "id": 50003,
+    "x": 3094,
+    "y": 3506,
+    "wanderRadius": 0
+  },
+  {
+    "level": 0,
+    "name": "Partyhat Merchant",
+    "id": 50004,
+    "x": 3100,
+    "y": 3506,
+    "wanderRadius": 0
+  },
+  {
+    "level": 0,
+    "name": "Endgame Armour Merchant",
+    "id": 50005,
+    "x": 3101,
+    "y": 3506,
+    "wanderRadius": 0
+  },
+  {
+    "level": 0,
+    "name": "Unique Grinder",
+    "id": 50006,
+    "x": 3102,
+    "y": 3506,
+    "wanderRadius": 0
+  }
 ]
