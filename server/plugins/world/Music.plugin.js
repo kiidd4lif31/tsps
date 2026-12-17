@@ -75,6 +75,28 @@ let selectableTracks;
 /** Quest-hinted tracks and the quest names they name (QuestUnlocks.Music). */
 let questUnlocks = { entries: [], questNames: [] };
 
+/**
+ * Val: "Music:unlockAll" - every music track counts as unlocked for every player (login varps, Play, playlists,
+ * Shuffle, unlock hints). The saved unlock list is not changed, so the music cape still needs the OSRS unlocks.
+ *
+ * An explicit world.json / world.local.json value wins. When unset, Val's live server (ValMusicUnlocked
+ * loaded) has it on, while the base unit tests keep the OSRS unlocks: they run under node --test
+ * (NODE_TEST_CONTEXT), or load only part of the plugins.
+ */
+function valMusicUnlocked() {
+  const { PluginManager } = require("../../src/main/typescript/elvarg/plugins/PluginManager");
+  const configured = PluginManager.getPluginConfig("Music:unlockAll", undefined);
+  if (typeof configured === "boolean") return configured;
+  if (process.env.NODE_TEST_CONTEXT !== undefined) return false;
+  const path = require("node:path");
+  return PluginManager.getLoadedPluginFiles?.(path.resolve("plugins"))?.has(path.resolve("plugins/world/ValMusicUnlocked.plugin.js")) === true;
+}
+
+/** Whether the player may play trackId (its canonical slot id): unlocked, or every track is (Val). */
+function trackPlayable(player, trackId) {
+  return valMusicUnlocked() || Progress.isUnlocked(player, trackId);
+}
+
 function enableMusicActions(player) {
   const rowCount = core.CacheDefinitions.getDbTableRows(44).length;
   const sender = player.getPacketSender();
@@ -101,7 +123,8 @@ function slotKey(slot) {
 
 function syncMusicVarps(player) {
   for (const trackId of autoUnlockTrackIds) Progress.unlock(player, trackId);
-  for (const [id, value] of Object.entries(Progress.varpsFor(Progress.unlockedTracks(player), slotByTrackId))) {
+  const tracks = valMusicUnlocked() ? allTrackIds : Progress.unlockedTracks(player);
+  for (const [id, value] of Object.entries(Progress.varpsFor(tracks, slotByTrackId))) {
     player.getPacketSender().sendConfig(Number(id), value);
   }
   const airGuitarUnlocked = Progress.refreshCapeUnlock(player, nonHolidayTrackIds);
@@ -342,7 +365,7 @@ function selectMusicTrack(event) {
   if (!track || !track.released) return;
   const { player } = event;
   const slot = slotByTrackId[track.id];
-  if (!slot || !Progress.isUnlocked(player, canonicalTrackBySlot[slot.key])) {
+  if (!slot || !trackPlayable(player, canonicalTrackBySlot[slot.key])) {
     // Captured locked-track refusal, rsprox 226/01702 L14857 (if_button1 music:frame, then this message_game).
     player.sendMessage("You have not unlocked this track yet.");
     return;
@@ -389,7 +412,7 @@ function onMusicLogin({ player }) {
     const selected = player.getAttribute(SELECTED_TRACK_ATTRIBUTE);
     const track = selectableTracks.find(track => track.id === selected && track.released);
     const slot = slotByTrackId[selected];
-    if (track && slot && Progress.isUnlocked(player, canonicalTrackBySlot[slot.key])) {
+    if (track && slot && trackPlayable(player, canonicalTrackBySlot[slot.key])) {
       player.getSession().setCurrentMusicTrack(selected);
       player.getPacketSender().sendSong(selected);
     } else {
@@ -434,7 +457,7 @@ function currentPlaylist(player) {
  */
 function shuffleTracks(player, playlist = currentPlaylist(player)) {
   const inPlaylist = playlist > 0 ? new Set(Playlists.values(player, playlist)) : null;
-  const unlocked = new Set(Progress.unlockedTracks(player));
+  const unlocked = valMusicUnlocked() ? new Set(allTrackIds) : new Set(Progress.unlockedTracks(player));
   const ids = new Set();
   for (const track of selectableTracks) {
     const slot = slotByTrackId[track.id];
@@ -534,7 +557,7 @@ function sendUnlockHint(player, track) {
   // Ours: a track without a cache hint says nothing.
   if (!hint) return;
   const slot = slotByTrackId[track.id];
-  const unlocked = slot && Progress.isUnlocked(player, canonicalTrackBySlot[slot.key]);
+  const unlocked = slot && trackPlayable(player, canonicalTrackBySlot[slot.key]);
   player.sendMessage(`This track ${unlocked ? "was unlocked" : "unlocks"} ${hint}`);
 }
 
@@ -547,7 +570,7 @@ function nowPlayingAction(event) {
 function togglePlaylistTrack(player, track, playlist) {
   const value = Playlists.valueOf(track);
   const unlockSlot = track && slotByTrackId[track.id];
-  if (value === undefined || !unlockSlot || !Progress.isUnlocked(player, canonicalTrackBySlot[unlockSlot.key])) return;
+  if (value === undefined || !unlockSlot || !trackPlayable(player, canonicalTrackBySlot[unlockSlot.key])) return;
   // Ours: a full playlist (100 tracks) takes no more, without a message.
   const result = Playlists.toggle(player, playlist, value);
   if (result === "full") return;
@@ -757,6 +780,7 @@ module.exports = {
     unlockTrack, syncMusicVarps, allDiariesComplete, canTrim, buyMusicCape, answerOlafCondition, olafCapeAction, capeAction,
     enableMusicActions, removeInvalidEquippedCape,
     getCatalog: () => ({ allTrackIds, nonHolidayTrackIds, slotByTrackId, canonicalTrackBySlot, autoUnlockTrackIds, questUnlocks }),
+    valMusicUnlocked,
     canEquipMusicCape, onMusicLogin, onMusicWelcomeAction, answerAirGuitarUnlock,
     onTrackPlayed, questComplete, unlockQuestTracks, onQuestCompleted, unlockCompletedQuestTracks,
     musicSettingsVarp, pickShuffleTrack, chooseMusicMode, skipTrack, selectMusicTrack, chooseMusicSettingOption,
