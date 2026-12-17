@@ -142,6 +142,36 @@ test("Val:bingo switch defaults OFF under node --test and official monthly mode 
   }
 });
 
+test("Official monthly XP tiles are 1m-3m XP, practice XP tiles stay 250k-750k, and official PvM/Slayer tiles are tougher than practice", () => {
+  const pool = Bingo._test.TILE_POOL;
+  const xpTiles = pool.filter((t) => t.kind === "skill-xp");
+  assert.ok(xpTiles.length >= 14, "pool has the XP tiles");
+  for (const t of xpTiles) {
+    assert.ok(t.target >= 1_000_000 && t.target <= 3_000_000, t.id + " official XP target " + t.target + " within 1,000,000-3,000,000");
+    assert.ok(t.practiceTarget >= 250_000 && t.practiceTarget <= 750_000, t.id + " practice XP target " + t.practiceTarget + " within 250,000-750,000");
+    assert.ok(/\d/.test(t.title) && t.title.length <= 16, t.id + " title short for the grid: " + t.title);
+  }
+  // Generated official 5x5 boards carry the tuned monthly targets
+  for (let i = 0; i < 20; i++) {
+    for (const tile of Bingo._test.generateBoard(5, false)) {
+      if (tile.kind !== "skill-xp") continue;
+      assert.ok(tile.target >= 1_000_000 && tile.target <= 3_000_000, "board XP tile " + tile.id + " = " + tile.target);
+    }
+  }
+  const byId = new Map(pool.map((t) => [t.id, t]));
+  const tougher = {
+    "pvm-boss-15": 40, "pvm-gwd-10": 25, "pvm-zulrah-vorkath-10": 30, "pvm-wildy-10": 25, "pvm-dragons-40": 100,
+    "pvm-clog-2": 4, "slayer-tasks-3": 8, "slayer-kills-100": 300, "slayer-superior-1": 3, "slayer-casket-1": 2,
+    "slayer-boss-10": 30, "slayer-unique-1": 2, "pvm-gwd-unique": 2,
+  };
+  for (const [id, want] of Object.entries(tougher)) {
+    const t = byId.get(id);
+    assert.ok(t, id + " still in pool (stable id for saved boards)");
+    assert.equal(t.target, want, id + " official monthly target");
+    assert.ok(t.target > t.practiceTarget, id + " monthly tougher than practice");
+  }
+});
+
 test("Official 2v2 monthly match (odd month Jan 2027): shared team board, real hooks, live UI refresh, 100m split 50m/50m, monthly cap persisted", (t) => {
   mockSwitch(t, true);
   const val = makeMockPlayer("Val");
@@ -170,6 +200,16 @@ test("Official 2v2 monthly match (odd month Jan 2027): shared team board, real h
   match.board[2] = { index: 2, id: "skill-wc-250k", category: "skilling", title: "250k WC XP", kind: "skill-xp", target: 250_000 };
   match.board[3] = { index: 3, id: "pvm-clog-2", category: "pvm", title: "2 C-Log Slots", kind: "clog-slot", target: 2 };
   match.board[4] = { index: 4, id: "slayer-superior-1", category: "slayer", title: "1 Superior Kill", kind: "npc-kill", target: 1 };
+  // Keep row 0 tile ids unique: progress is keyed by tile id, so a duplicate of one of these ids elsewhere on the
+  // randomly generated board would share (and steal) progress increments and make this test flaky.
+  const rowIds = new Set(match.board.slice(0, 5).map((t) => t.id));
+  const spare = Bingo._test.TILE_POOL.filter((t) => !match.board.some((b) => b.id === t.id));
+  for (let i = 5; i < match.board.length; i++) {
+    if (rowIds.has(match.board[i].id)) {
+      const rep = spare.shift();
+      match.board[i] = { index: i, id: rep.id, category: rep.category, title: rep.title, kind: rep.kind, target: 999_999_999 };
+    }
+  }
 
   // Val opens ::bingo -> real 5x5 square tile grid UI opens
   assert.equal(runCmd(val, "bingo"), true);
