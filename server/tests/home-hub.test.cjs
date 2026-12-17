@@ -66,7 +66,9 @@ test("the four home shops: no bronze at Vannaka, ranger boots at 5m, nothing fro
   for (const entry of [melee, magic, ranged, supplies]) {
     // Val (MAR-77): Vannaka's Edgeville Melee Shop (40) now sells Dharok's set with the other Barrows pieces.
     const dharoks = entry.id === 40 ? [4716, 4718, 4720, 4722] : [];
-    const found = entry.originalStock.filter((row) => banned.includes(row.id) && !dharoks.includes(row.id)).map((row) => row.id);
+    // Val (MAR-73): Lowe's Edgeville Ranged Shop (42) now sells the Armadyl crossbow at 30,000,000.
+    const armadyl = entry.id === 42 ? [11785] : [];
+    const found = entry.originalStock.filter((row) => banned.includes(row.id) && !dharoks.includes(row.id) && !armadyl.includes(row.id)).map((row) => row.id);
     assert.deepEqual(found, [], entry.name + " sells a boss or raid drop");
     // Val asked for these amulets in the home shops: fury and torture in melee (40), occult in magic (41),
     // anguish in ranged (42). Each may appear only in its own shop.
