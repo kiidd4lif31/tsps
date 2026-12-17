@@ -71,6 +71,25 @@ function scrollPrayerLocked(prayer) {
 let api = null;
 let core = null;
 
+/**
+ * Val: "Prayers:unlockScrollPrayers" - Chivalry, Piety, Rigour and Augury need only their Prayer and Defence
+ * levels (PrayerHandler.canUse still checks those): no King's Ransom / Knight Waves, no Dexterous or Arcane
+ * prayer scroll. Saved scroll attributes are left alone; the scrolls just stop being needed. Preserve, Deadeye
+ * and Mystic Vigour are unchanged.
+ *
+ * An explicit world.json / world.local.json value wins. When unset, Val's live server (ValPrayersUnlocked
+ * loaded) has it on, while the base unit tests keep the OSRS unlocks: they run under `node --test`
+ * (NODE_TEST_CONTEXT), or load only part of the plugins.
+ */
+function valPrayersUnlocked() {
+  const { PluginManager } = require("../../src/main/typescript/elvarg/plugins/PluginManager");
+  const configured = PluginManager.getPluginConfig("Prayers:unlockScrollPrayers", undefined);
+  if (typeof configured === "boolean") return configured;
+  if (process.env.NODE_TEST_CONTEXT !== undefined) return false;
+  const path = require("node:path");
+  return PluginManager.getLoadedPluginFiles?.(path.resolve("plugins"))?.has(path.resolve("plugins/world/ValPrayersUnlocked.plugin.js")) === true;
+}
+
 /** The scroll, prayer and state for a prayer that is learned from a scroll. */
 function scrolls() {
   const { ItemIdentifiers, PrayerData } = core;
@@ -138,11 +157,14 @@ function unlocksBypassed(player, prayer) {
  */
 function scrollUnlocked(player, scroll) {
   if (player.getAttribute(scroll.attribute) === true) return true;
+  // Val: Rigour and Augury count as learnt (drives varbits 5451 / 5452). Preserve stays scroll-locked.
+  if (valPrayersUnlocked() && (scroll.prayer === core.PrayerData.RIGOUR || scroll.prayer === core.PrayerData.AUGURY)) return true;
   return unlocksBypassed(player, scroll.prayer);
 }
 
 /** The varbit is shared by Chivalry and Piety, so a bypass on either reveals both. */
 function knightWavesUnlocked(player) {
+  if (valPrayersUnlocked()) return true; // Val
   if (unlocksBypassed(player, core.PrayerData.CHIVALRY)
     || unlocksBypassed(player, core.PrayerData.PIETY)) return true;
   const request = { player, complete: null };
@@ -163,6 +185,11 @@ function sendKnightWaves(player) {
   // describes earned waves, so the bypass answers first.
   if (unlocksBypassed(player, core.PrayerData.CHIVALRY)
     || unlocksBypassed(player, core.PrayerData.PIETY)) {
+    player.getPacketSender().sendVarbit(KNIGHT_WAVES_STATE_VARBIT, KNIGHT_WAVES_COMPLETE);
+    return;
+  }
+  if (valPrayersUnlocked()) {
+    // Val: the client reveals Chivalry and Piety at Knight Waves state 8.
     player.getPacketSender().sendVarbit(KNIGHT_WAVES_STATE_VARBIT, KNIGHT_WAVES_COMPLETE);
     return;
   }
@@ -229,6 +256,9 @@ function prayerRequirements(event) {
   if (!knightPrayer && !scroll) return;
   // Minigames that hand everyone the prayers (Last Man Standing) and PvP mode say so here.
   if (unlocksBypassed(player, prayer)) return;
+  // Val: Chivalry, Piety, Rigour and Augury are gated by levels only (Preserve still needs its scroll).
+  if ((knightPrayer || scroll.prayer === core.PrayerData.RIGOUR || scroll.prayer === core.PrayerData.AUGURY)
+    && valPrayersUnlocked()) return;
   if (knightPrayer) {
     if (knightWavesUnlocked(player)) return;
     event.message = knightPrayerLocked(prayer);
@@ -367,5 +397,6 @@ module.exports._test = {
   unlocksBypassed,
   scrollUnlocked,
   knightWavesUnlocked,
+  valPrayersUnlocked,
   scrolls,
 };
