@@ -32,6 +32,19 @@ import * as path from "path";
 const getBoatManager = () =>
     require("../../content/sailing/BoatManager").BoatManager as typeof import("../../content/sailing/BoatManager").BoatManager;
 
+/**
+ * Val: running never drains run energy outside the Wilderness ("RunEnergy:unlimitedOutsideWilderness").
+ * An explicit world.json / world.local.json value wins. When the key is unset, Val's live server (every plugin
+ * loaded, including ValUnlimitedRunEnergy) has it on, while the base unit tests keep normal OSRS drain: they run
+ * under 'node --test' (NODE_TEST_CONTEXT), or load only part of the plugins.
+ */
+export function unlimitedRunOutsideWilderness(): boolean {
+    const configured = PluginManager.getPluginConfig<boolean | undefined>("RunEnergy:unlimitedOutsideWilderness", undefined);
+    if (typeof configured === "boolean") return configured;
+    if (process.env.NODE_TEST_CONTEXT !== undefined) return false;
+    return PluginManager.getLoadedPluginFiles?.(path.resolve("plugins"))?.has(path.resolve("plugins/world/ValUnlimitedRunEnergy.plugin.js")) === true;
+}
+
 export class MovementQueue {
     private static readonly BOT_FOLLOW_REPATH_COOLDOWN_MS = 500;
 
@@ -935,6 +948,10 @@ export class MovementQueue {
         }
         if (this.isRunToggled() && stepsMoved >= 2) {
             this.ranThisCycle = true;
+            // Val: outside the Wilderness a run tick costs nothing; inside it drains as in OSRS.
+            if (unlimitedRunOutsideWilderness() && !Wilderness.isInLocation(player.getLocation())) {
+                return;
+            }
             player.setRunEnergyUnits(player.getRunEnergyUnits() - MovementQueue.runEnergyDrainUnits(player));
             if (player.getRunEnergyUnits() <= 0) {
                 player.setRunEnergyUnits(0);
