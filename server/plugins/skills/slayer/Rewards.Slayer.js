@@ -27,6 +27,7 @@ const Data = require("./Data.Slayer");
 const State = require("./State.Slayer");
 const Tasks = require("./Tasks.Slayer");
 const Storage = require("./Storage.Slayer");
+const BlockSlots = require("./BlockSlots.Slayer");
 
 const REWARDS = 426;
 const TASK_LIST = 924;
@@ -116,6 +117,7 @@ function open({ player, master }) {
   sender.sendInterfaceFlagsRange(CONFIRM_BUTTON, 0, 78, op(1));
   sender.sendInterfaceFlagsRange(VIEW_TASKS, 0, 1, op(1));
   sender.sendInterfaceFlagsRange(BUY_ITEMS, 0, 5, op(2) | op(3) | op(4) | op(5) | op(10));
+  BlockSlots.syncUi(player);
 }
 
 /** The Tasks tab's current task (if1-if3) and stored task (if4-if6): count, task id, boss id. */
@@ -199,6 +201,8 @@ function cancelEvent(request) {
 }
 
 function slotOpen(player, slot) {
+  // Val (MAR-96): every block slot open without quest points or the diary.
+  if (BlockSlots.unlocked()) return true;
   if (slot === "diary") return player.getPacketSender().getVarbit(LUMBRIDGE_ELITE_VARBIT) === 1;
   return player.getPacketSender().getVarp(QUEST_POINTS_VARP) >= SLOT_QUEST_POINTS[slot];
 }
