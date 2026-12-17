@@ -17,6 +17,7 @@ const RECHARGE_PAYMENT_ACTION_ID = "LfIGD_";
 const IBAN_BLAST_SPELL = "IBAN_BLAST";
 
 let core;
+let pluginApi = null;
 
 /** Wiki (Iban's staff (o), Iban's staff (u) (o)): the ornament kit only changes the look. */
 function isUpgraded(itemId) {
@@ -55,7 +56,7 @@ function refuseEmptyStaff(event) {
   const { player, spell } = event;
   if (event.disabled !== null || !isIbanBlast(spell)) return;
   const staff = wieldedStaff(player);
-  if (staff && chargesOf(staff) <= 0) {
+  if (staff && chargesOf(staff) <= 0 && !keepsCharge(player, staff)) {
     player.sendMessage("Your staff has no charges left.");
     event.disabled = true;
   }
@@ -66,6 +67,8 @@ function spendCharges({ player, spell }) {
   const staff = wieldedStaff(player);
   if (!staff) return;
   const target = player.getCombat().getTarget();
+  // "magic:iban-charge": content may keep the staff's charge (Val: unlimited Iban's staff charges).
+  if (keepsCharge(player, staff)) return;
   const cost = target?.isPlayer?.() ? PLAYER_CAST_COST : NPC_CAST_COST;
   setCharges(staff, Math.max(0, chargesOf(staff) - cost));
   player.getEquipment().refreshItems();
@@ -124,6 +127,12 @@ function fillCharges(event) {
   event.handled = true;
 }
 
+function keepsCharge(player, staff) {
+  const consume = { player, itemId: staff.getId(), skip: false };
+  pluginApi?.emitCustomEvent?.("magic:iban-charge", consume);
+  return consume.skip === true;
+}
+
 function initialize(coreApi) {
   core = coreApi;
 }
@@ -136,6 +145,7 @@ module.exports = {
   register(api) {
     // Set now, not only at startup: a test that loads plugins without emitting startup still runs the hooks below.
     core = api.core;
+    pluginApi = api;
     api.onServerStartup(initialize.bind(null, api.core));
     api.onSpellDisabled(refuseEmptyStaff);
     api.onCustomEvent("magic:cast-committed", spendCharges);
