@@ -120,7 +120,8 @@ test("every shop's own stock of food, potions, ammo, runes and armour is unlimit
   assert.ok(stockOf(EDGEVILLE_RANGED, RUNE_ARROW) >= UNLIMITED);
   assert.ok(stockOf(EDGEVILLE_RANGED, GREEN_DHIDE_BODY) >= UNLIMITED - 100_000);
   assert.ok(stockOf(EDGEVILLE_MELEE, RUNE_PLATEBODY) >= UNLIMITED - 100_000);
-  assert.equal(stockOf(EDGEVILLE_MELEE, RUNE_SCIMITAR), 10);
+  // Val (MAR-77): every weapon in Vannaka's Edgeville Melee Shop (40) now has unlimited stock.
+  assert.ok(stockOf(EDGEVILLE_MELEE, RUNE_SCIMITAR) >= UNLIMITED, "rune scimitar unlimited at Vannaka");
   assert.ok(stockOf(EDGEVILLE_MAGIC, LAW_RUNE) >= UNLIMITED - 100_000);
   assert.ok(stockOf(EDGEVILLE_FOOD, LOBSTER) >= UNLIMITED - 100_000);
   const axe = ShopDefinition.forId(SKILLING).getOriginalStock().find((r) => r.id === 1359);
