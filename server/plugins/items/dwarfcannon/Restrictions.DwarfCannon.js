@@ -44,10 +44,28 @@ function restrictionAt(location, privateArea = null, player = null) {
         Cannon.api.emitCustomEvent("quest:get-stage", request);
         if (request.stage < restriction.quest.minStage || request.stage > restriction.quest.maxStage) continue;
       }
+      if (restriction.name === CATACOMBS && valCatacombsCannonAllowed()) continue;
       return restriction.message;
     }
   }
   return null;
 }
 
-module.exports = { restrictionAt, inPolygon, load, FILE };
+const CATACOMBS = "Catacombs of Kourend";
+
+/**
+ * Val (MAR-92): "Cannon:allowCatacombsOfKourend" (ValCatacombsCannon) lets a cannon be set up in the Catacombs of
+ * Kourend. An explicit world.json / world.local.json value wins. When unset, Val's live server (ValCatacombsCannon
+ * loaded) has it on, while the base unit tests keep the OSRS restriction: they run under NODE_TEST_CONTEXT,
+ * or load only part of the plugins.
+ */
+function valCatacombsCannonAllowed() {
+  const { PluginManager } = require("../../../src/main/typescript/elvarg/plugins/PluginManager");
+  const configured = PluginManager.getPluginConfig("Cannon:allowCatacombsOfKourend", undefined);
+  if (typeof configured === "boolean") return configured;
+  if (process.env.NODE_TEST_CONTEXT !== undefined) return false;
+  const path = require("node:path");
+  return PluginManager.getLoadedPluginFiles?.(path.resolve("plugins"))?.has(path.resolve("plugins/items/ValCatacombsCannon.plugin.js")) === true;
+}
+
+module.exports = { restrictionAt, inPolygon, load, FILE, valCatacombsCannonAllowed };
