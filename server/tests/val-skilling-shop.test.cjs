@@ -33,6 +33,8 @@ const STOCK = {
   bushSeeds: [5101, 5102, 5103, 5104, 5105, 5106, 5280],
   grimyHerbs: [199, 201, 203, 205, 207, 3049, 209, 211, 213, 3051, 215, 2485, 217, 219],
   cleanHerbs: [249, 251, 253, 255, 257, 2998, 259, 261, 263, 3000, 265, 2481, 267, 269],
+  // Val: Molten glass (1775), unlimited, at a flat 80 each instead of the guide price.
+  glassblowing: [1775],
 };
 
 test("shop 44 stocks the skilling supplies, priced at the GE guide price", () => {
@@ -48,6 +50,7 @@ test("shop 44 stocks the skilling supplies, priced at the GE guide price", () =>
   assert.deepEqual(ids.slice().sort((a, b) => a - b), Object.values(STOCK).flat().sort((a, b) => a - b), "nothing extra");
   const guide = read("item-guide-prices.json").data;
   for (const row of shop.originalStock) {
+    if (row.id === 1775) { assert.equal(row.price, 80, "molten glass at 80"); continue; }
     assert.equal(row.price, Math.max(1, guide[String(row.id)]), "price of " + row.id);
     assert.ok(row.amount > 0);
   }
