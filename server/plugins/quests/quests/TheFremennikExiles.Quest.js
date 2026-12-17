@@ -2123,6 +2123,7 @@ module.exports = function registerTheFremennikExilesQuest(api) {
     const { player } = event;
     if (!isWaterbirthSupportDestroy(event)) return;
     player.decrementSpecialPercentage(10);
+    api.core.CombatSpecial?.ensureRestoreTask?.(player);
     const nearby = World.getNpcsNear?.(WATERBIRTH_SUPPORT_TILE, 8, null) ?? [];
     for (const support of nearby) {
       const id = support?.getContentId?.(player) ?? support?.getId?.();

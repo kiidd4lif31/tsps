@@ -601,6 +601,12 @@ export class LunarSpells {
                 target.setRunEnergy(100);
                 target.getPacketSender().updateSpecialAttackOrb().sendRunEnergy();
                 player.getPacketSender().updateSpecialAttackOrb();
+                // The caster's bar was emptied without a special, so no restore is running: start one.
+                // Lazily, so this module does not join CombatSpecial's require cycle.
+                const { CombatSpecial } = require("../CombatSpecial");
+                if (typeof (player as any).isRecoveringSpecialAttack === "function") {
+                    CombatSpecial.ensureRestoreTask(player);
+                }
             });
         }
         if (key === "heal other") {

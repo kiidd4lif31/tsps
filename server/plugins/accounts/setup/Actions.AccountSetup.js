@@ -231,6 +231,7 @@ function setRunEnergy(player, value) {
 
 function setSpecialEnergy(player, value) {
   player.setSpecialPercentage(value);
+  core().CombatSpecial?.ensureRestoreTask?.(player);
   core().CombatSpecial?.updateBar?.(player);
 }
 

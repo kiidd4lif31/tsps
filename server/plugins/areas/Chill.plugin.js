@@ -51,6 +51,8 @@ function drain(player, first) {
   if (!first) return;
   player.setRunEnergy(0);
   player.setSpecialPercentage(0);
+  // Zeroing the bar outside a special starts no restore on its own: start one so it refills.
+  core.CombatSpecial.ensureRestoreTask?.(player);
   core.CombatSpecial.updateBar(player);
 }
 
