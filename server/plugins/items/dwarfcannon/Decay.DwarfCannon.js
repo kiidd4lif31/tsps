@@ -97,6 +97,8 @@ function reattach({ player }) {
     return;
   }
   const saved = player.getAttribute(Cannon.STATE_ATTRIBUTE);
+  // Val: a restart returns the cannon to its owner instead of losing it (ValCannonRestartRecovery).
+  if (saved && Cannon.KINDS[saved.kind] && typeof Cannon.restartRecovery === "function" && Cannon.restartRecovery(player, saved)) return;
   if (saved && Cannon.KINDS[saved.kind]) markLost(player, saved.kind, saved.stage ?? 4, saved.steel ?? 0, saved.granite ?? 0);
 }
 
