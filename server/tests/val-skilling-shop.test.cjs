@@ -35,7 +35,12 @@ const STOCK = {
   cleanHerbs: [249, 251, 253, 255, 257, 2998, 259, 261, 263, 3000, 265, 2481, 267, 269],
   // Val: Molten glass (1775), unlimited, at a flat 80 each instead of the guide price.
   glassblowing: [1775],
+  // Val (MAR-125): Hunter supplies, grouped after the molten glass.
+  hunter: [10006, 10008, 10031, 10025, 10010, 11259, 10012, 11260, 10150, 21126, 10092, 10029, 29305, 954, 34631,
+    10142, 10143, 10144, 10145, 9994, 9996, 29166, 31712, 1511, 8792, 21512, 21652, 2162, 11334],
 };
+// No GE guide price: magic butterfly net 1,000, ferret 500.
+const HUNTER_FIXED_PRICE = { 11259: 1000, 10092: 500 };
 
 test("shop 44 stocks the skilling supplies, priced at the GE guide price", () => {
   const shop = read("custom-shops.json").find((entry) => entry.id === 44);
@@ -51,6 +56,7 @@ test("shop 44 stocks the skilling supplies, priced at the GE guide price", () =>
   const guide = read("item-guide-prices.json").data;
   for (const row of shop.originalStock) {
     if (row.id === 1775) { assert.equal(row.price, 80, "molten glass at 80"); continue; }
+    if (row.id in HUNTER_FIXED_PRICE) { assert.equal(row.price, HUNTER_FIXED_PRICE[row.id], "fixed Hunter price of " + row.id); continue; }
     assert.equal(row.price, Math.max(1, guide[String(row.id)]), "price of " + row.id);
     assert.ok(row.amount > 0);
   }

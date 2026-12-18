@@ -379,6 +379,94 @@ function onRunecraftSuccess(event) {
 
 /** Pyromancer: "firemaking:logs-per-action" - no material saving hook; the outfit still gives its XP bonus. */
 
+// ---------------------------------------------------------------- MAR-125: full-outfit skilling pet boost
+/**
+ * Wearing the FULL skilling outfit of a skill (every piece: 4/4, or 5/5 for Rogue's; partial outfits get nothing)
+ * doubles that skill's skilling pet chance while Val:skillingRewardShop is on.
+ * Pets.plugin.js rolls every skilling pet from "<skill>:success" / "pets:skilling-roll" in registration order, so this
+ * plugin moves its own listener to the front of those hook lists (PluginManager.customEventHooks) and, before the roll,
+ * halves the roll's 1-in denominator: a petChance is halved, a petBase becomes the exact halved denominator as petChance.
+ *   Spirit angler -> Heron, Prospector -> Rock golem, Lumberjack -> Beaver, Farmer's -> Tangleroot, Rogue's -> Rocky,
+ *   Raiments of the Eye -> Rift guardian, Guild hunter -> Baby chinchompa / Herbi / Quetzin.
+ * Pyromancer -> Phoenix: the Wintertodt reward cart rolls the phoenix first (1/2500); Rewards.roll is wrapped so the
+ * first random draw (the phoenix check) hits on twice the range when the full Pyromancer outfit is worn.
+ */
+const PET_BOOST = 2;
+const MAX_XP = 200_000_000;
+const PET_ROLL_EVENTS = [
+  "fishing:success", "woodcutting:success", "mining:success", "hunter:success", "farming:success", "thieving:success",
+  "runecrafting:success", "agility:success", "sailing:success", "firemaking:success", "pets:skilling-roll",
+];
+
+function fullOutfitWorn(player, skill) {
+  const outfit = outfitForSkill(skill);
+  return outfit && wornPieces(player, outfit) === outfit.pieces.length ? outfit : null;
+}
+
+/** Runs before Pets.plugin.js on the same event: 2x pet chance for a full outfit of that skill. */
+function boostPetRoll(event) {
+  if (!event?.player || event.petRolled === true || !isEnabled() || !core?.Skill) return;
+  try {
+    if (!fullOutfitWorn(event.player, event.skill)) return;
+    if (Number.isFinite(event.petChance) && event.petChance > 0) {
+      event.petChance = event.petChance / PET_BOOST;
+      return;
+    }
+    if (Number.isFinite(event.petBase) && event.petBase > 0) {
+      const skills = event.player.getSkillManager();
+      const denom = (event.petBase - skills.getMaxLevel(event.skill) * 25) / (skills.getExperience(event.skill) >= MAX_XP ? 15 : 1);
+      if (denom > 0) event.petChance = denom / PET_BOOST;
+    }
+  } catch {
+    // Never break a pet roll.
+  }
+}
+
+function prioritizePetHooks() {
+  const pm = pluginManager();
+  const map = pm?.customEventHooks;
+  if (!map || typeof map.get !== "function") return false;
+  let moved = 0;
+  for (const name of PET_ROLL_EVENTS) {
+    const hooks = map.get(name);
+    if (!Array.isArray(hooks)) continue;
+    const idx = hooks.findIndex((h) => h?.handler === boostPetRoll);
+    if (idx > 0) hooks.unshift(hooks.splice(idx, 1)[0]);
+    if (idx >= 0) moved++;
+  }
+  return moved > 0;
+}
+
+function phoenixBoosted(player) {
+  if (!player || !isEnabled()) return false;
+  const outfit = outfitByKey("pyromancer");
+  return wornPieces(player, outfit) === outfit.pieces.length;
+}
+
+function installPhoenixBoost() {
+  try {
+    const Rewards = require("../minigames/wintertodt/Rewards.Wintertodt");
+    if (Rewards.__valPhoenixBoost) return true;
+    const original = Rewards.roll;
+    Rewards.roll = function (player, random = Math.random, boost) {
+      if (!phoenixBoosted(player)) return original.call(this, player, random, boost);
+      let first = true;
+      const adjusted = () => {
+        const v = random();
+        if (!first) return v;
+        first = false;
+        // Phoenix check: hit when floor(v * 2500) === 0. Returning 0 makes it hit; later draws are untouched.
+        return v * 2500 < PET_BOOST ? 0 : v;
+      };
+      return original.call(this, player, adjusted, boost);
+    };
+    Rewards.__valPhoenixBoost = { original };
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // ---------------------------------------------------------------- NPC, shop, dialogues
 
 function isOurNpc(npc) {
@@ -432,7 +520,8 @@ function bonusLines(player) {
     const xp = Math.round(xpBonus(player, outfit) * 1000) / 10;
     const perk = Math.round(procChance(player, outfit.key) * 1000) / 10;
     lines.push(outfit.name + ": " + worn + "/" + outfit.pieces.length + " worn, +" + xp + "% XP, " + perk + "% "
-      + (outfit.kind === "gather" ? "double resource" : "save/extra"));
+      + (outfit.kind === "gather" ? "double resource" : "save/extra")
+      + (worn === outfit.pieces.length ? ", 2x skilling pet chance" : ""));
   }
   return lines;
 }
@@ -444,6 +533,7 @@ function showStatus(player) {
   if (!lines.length) player.sendMessage("<col=006600>[Skilling Reward Shop]</col> You aren't wearing any skilling outfit pieces.");
   for (const line of lines) player.sendMessage("<col=006600>[Skilling Reward Shop]</col> " + line);
   player.sendMessage("<col=006600>[Skilling Reward Shop]</col> Full 4-piece set: +10% XP, 12% double resource (gathering) or 10% save/extra (production).");
+  player.sendMessage("<col=006600>[Skilling Reward Shop]</col> Full outfit (every piece, 5/5 for Rogue's): 2x chance at that skill's skilling pet. Partial outfits get no pet boost.");
 }
 
 function talkToWithShop(event) {
@@ -506,6 +596,8 @@ module.exports = {
     api.onCustomEvent("prayer:scatter-consumption", onScatterConsumption);
     api.onCustomEvent("thieving:loot", onThievingLoot);
     api.onCustomEvent("runecrafting:success", onRunecraftSuccess);
+    for (const name of PET_ROLL_EVENTS) api.onCustomEvent(name, boostPetRoll);
+    api.onServerStartup(() => { prioritizePetHooks(); installPhoenixBoost(); });
     api.onNpcInteraction(NPC_NAME, { "Talk-to": talkToWithShop, Trade: openShop });
     api.registerCommand("skillpoints", skillpointsCommand, undefined, "Show your Skilling points and outfit bonuses");
     api.persistAttribute?.(POINTS_ATTRIBUTE, 0);
@@ -519,6 +611,7 @@ module.exports = {
     onStorageGather, onFarmingPick, onHunterRewards, onSmeltOutcome, onConstructionMaterials, onScatterConsumption,
     onThievingLoot, onRunecraftSuccess, spawnNpc, isOurNpc, registerShop, openShop, talkToWithShop, showStatus,
     skillpointsCommand, onStartup, creditBuyer,
+    PET_BOOST, PET_ROLL_EVENTS, boostPetRoll, prioritizePetHooks, installPhoenixBoost, phoenixBoosted, fullOutfitWorn,
     setRandom: (fn) => { random = fn ?? Math.random; },
     setNow: (fn) => { now = fn ?? (() => Date.now()); },
   },

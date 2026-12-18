@@ -4710,6 +4710,188 @@
       "icon": "airrune",
       "description": "The mysterious ruins of the air altar.",
       "terms": "runecraft"
+    },
+    {
+      "key": "hunter-north-falador",
+      "name": "North Falador hunting",
+      "tab": "skilling",
+      "group": "Hunter",
+      "tile": [
+        2986,
+        3403,
+        0
+      ],
+      "icon": "hunting_box_trap",
+      "description": "Copper longtails and ruby harvest butterflies north of Falador.",
+      "terms": "hunter birds butterflies falador"
+    },
+    {
+      "key": "hunter-east-al-kharid",
+      "name": "Al Kharid hunting",
+      "tab": "skilling",
+      "group": "Hunter",
+      "tile": [
+        3320,
+        3296,
+        0
+      ],
+      "icon": "hunting_box_trap",
+      "description": "Golden warblers east of the Al Kharid mine.",
+      "terms": "hunter birds al kharid"
+    },
+    {
+      "key": "hunter-musa-point",
+      "name": "Musa Point hunting",
+      "tab": "skilling",
+      "group": "Hunter",
+      "tile": [
+        2856,
+        3146,
+        0
+      ],
+      "icon": "hunting_box_trap",
+      "description": "Tropical wagtails and crimson swifts west of Musa Point on Karamja.",
+      "terms": "hunter birds karamja musa"
+    },
+    {
+      "key": "hunter-piscatoris-chinchompas",
+      "name": "Piscatoris chinchompas",
+      "tab": "skilling",
+      "group": "Hunter",
+      "tile": [
+        2313,
+        3543,
+        0
+      ],
+      "icon": "huntguide_chinchompa_big_captured",
+      "description": "Grey chinchompas, wild kebbits and ruby harvest butterflies by Piscatoris.",
+      "terms": "hunter chinchompa grey piscatoris"
+    },
+    {
+      "key": "hunter-piscatoris-kebbits",
+      "name": "Piscatoris kebbits",
+      "tab": "skilling",
+      "group": "Hunter",
+      "tile": [
+        2370,
+        3586,
+        0
+      ],
+      "icon": "hunting_box_trap",
+      "description": "Spotted, dark and dashing kebbit tracking west of the falconry.",
+      "terms": "hunter kebbit tracking noose piscatoris"
+    },
+    {
+      "key": "hunter-rellekka",
+      "name": "Rellekka hunting",
+      "tab": "skilling",
+      "group": "Hunter",
+      "tile": [
+        2705,
+        3778,
+        0
+      ],
+      "icon": "hunting_box_trap",
+      "description": "Sabre-toothed kebbits and kyatt, cerulean twitch birds and snow butterflies north of Rellekka.",
+      "terms": "hunter kebbit kyatt fremennik rellekka tracking"
+    },
+    {
+      "key": "hunter-canifis-swamp-lizards",
+      "name": "Canifis swamp lizards",
+      "tab": "skilling",
+      "group": "Hunter",
+      "tile": [
+        3535,
+        3448,
+        0
+      ],
+      "icon": "hunting_box_trap",
+      "description": "Swamp lizards in the Mort Myre swamp south of Canifis.",
+      "terms": "hunter swamp lizard morytania canifis net trap"
+    },
+    {
+      "key": "hunter-uzer-orange-salamanders",
+      "name": "Uzer orange salamanders",
+      "tab": "skilling",
+      "group": "Hunter",
+      "tile": [
+        3400,
+        3136,
+        0
+      ],
+      "icon": "hunting_box_trap",
+      "description": "Orange salamanders and golden warblers by Uzer.",
+      "terms": "hunter salamander orange uzer desert net trap"
+    },
+    {
+      "key": "hunter-red-salamanders",
+      "name": "Red salamanders",
+      "tab": "skilling",
+      "group": "Hunter",
+      "tile": [
+        2447,
+        3224,
+        0
+      ],
+      "icon": "hunting_box_trap",
+      "description": "Red salamanders south of the Eagles' Peak hunting area.",
+      "terms": "hunter salamander red net trap"
+    },
+    {
+      "key": "hunter-kharazi-graahk",
+      "name": "Kharazi Jungle graahk",
+      "tab": "skilling",
+      "group": "Hunter",
+      "tile": [
+        2766,
+        3006,
+        0
+      ],
+      "icon": "hunting_box_trap",
+      "description": "Horned graahk pitfall hunting in the Kharazi Jungle.",
+      "terms": "hunter graahk pitfall kharazi jungle"
+    },
+    {
+      "key": "hunter-varlamore-sunlight-moths",
+      "name": "Varlamore sunlight moths",
+      "tab": "skilling",
+      "group": "Hunter",
+      "tile": [
+        1560,
+        3000,
+        0
+      ],
+      "icon": "hunting_box_trap",
+      "description": "Sunlight moths around the Hunter Guild on Varlamore.",
+      "terms": "hunter moth sunlight varlamore guild"
+    },
+    {
+      "key": "hunter-auburnvale-jerboas",
+      "name": "Auburnvale jerboas",
+      "tab": "skilling",
+      "group": "Hunter",
+      "tile": [
+        1510,
+        3045,
+        0
+      ],
+      "icon": "hunting_box_trap",
+      "description": "Embertailed jerboa box trapping at Auburnvale.",
+      "terms": "hunter jerboa auburnvale varlamore box trap"
+    },
+    {
+      "key": "hunter-sunlight-antelopes",
+      "name": "Sunlight antelopes",
+      "tab": "skilling",
+      "group": "Hunter",
+      "tile": [
+        1736,
+        3005,
+        0
+      ],
+      "icon": "hunting_box_trap",
+      "description": "Sunlight antelope pitfall hunting on Varlamore.",
+      "terms": "hunter antelope sunlight pitfall varlamore"
     }
   ]
 }
