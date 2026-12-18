@@ -7,6 +7,10 @@
  *   bastion potion(4) 24635 at 720, Overload (4) 11730 (Nightmare Zone's) at 275 and Overload (+)(4) 20996 at 50.
  *   Added to the live shop's stock, order and price table at server startup (and when shop 3 opens), so
  *   custom-shops.json stays as it is.
+ * - The Edgeville Food, Potions & Supplies Shop (43, the Fishmonger) sells the same ten, unlimited stock, in shop
+ *   43's price style (GE guide prices): the divines at 3,644-18,490, and the overloads, which have no guide price,
+ *   at 11,600, shop 43's Super combat potion(4) price. Shop 43 buys nothing of the ten back, so nothing bought
+ *   cheaper in Potion Shop (3) can be sold to it.
  * - Overload (4) 11730-11733 (Nightmare Zone's, normally drunk only in a dream) is registered as a potion drunk
  *   anywhere: more than 50 Hitpoints, 5 hits of 10 damage, Attack/Strength/Defence/Ranged/Magic +5 + 15% of base,
  *   again every 15 seconds for 5 minutes, 50 Hitpoints back at the end (Potions.plugin.js's overload).
@@ -70,17 +74,34 @@ function isEnabled() {
   return process.env.NODE_TEST_CONTEXT === undefined;
 }
 
-function shop() {
-  return core?.ShopManager?.shopsById?.get?.(SHOP_ID) ?? null;
+const EDGEVILLE_SHOP_ID = 43;
+
+/** [item id, coin price] for the Edgeville Food, Potions & Supplies Shop (43). */
+const EDGEVILLE_STOCK = [
+  [23685, 17107], // Divine super combat potion(4)
+  [23697, 3644], // Divine super attack potion(4)
+  [23709, 5034], // Divine super strength potion(4)
+  [23721, 5248], // Divine super defence potion(4)
+  [23733, 7354], // Divine ranging potion(4)
+  [23745, 3815], // Divine magic potion(4)
+  [24623, 17968], // Divine battlemage potion(4)
+  [24635, 18490], // Divine bastion potion(4)
+  [11730, 11600], // Overload (4)
+  [20996, 11600], // Overload (+)(4)
+];
+const SHOPS = [[SHOP_ID, STOCK], [EDGEVILLE_SHOP_ID, EDGEVILLE_STOCK]];
+const ADDED_IDS = new Set(STOCK.map(([id]) => id));
+
+function shop(shopId) {
+  return core?.ShopManager?.shopsById?.get?.(shopId) ?? null;
 }
 
-/** Add the divine potions and overloads to the live Potion Shop (3) once. */
-function addStock() {
-  if (!isEnabled()) return false;
-  const s = shop();
+/** Add the divine potions and overloads to one live shop once. */
+function addStockTo(shopId, stock) {
+  const s = shop(shopId);
   if (!s?.originalAmounts || !s.stock || !s.order || !s.itemPrices) return false;
   let added = false;
-  for (const [id, price] of STOCK) {
+  for (const [id, price] of stock) {
     if (s.originalAmounts.has(id)) continue;
     s.originalAmounts.set(id, UNLIMITED);
     s.stock.set(id, Math.max(UNLIMITED, s.stock.get(id) ?? 0));
@@ -91,9 +112,29 @@ function addStock() {
   return added;
 }
 
+/** Add them to the live Potion Shop (3) and Edgeville Food, Potions & Supplies Shop (43) once. */
+function addStock() {
+  if (!isEnabled()) return false;
+  let added = false;
+  for (const [shopId, stock] of SHOPS) if (addStockTo(shopId, stock)) added = true;
+  // ShopManager's unlimited-resale cap remembers the lowest unlimited price; forget it so it sees the new stock.
+  if (added && core?.ShopManager) core.ShopManager.lowestUnlimitedPrices = null;
+  return added;
+}
+
 function onShopOpened(event) {
-  if (Number(event?.shopId) !== SHOP_ID) return;
-  if (addStock()) core?.ShopManager?.refresh?.(SHOP_ID);
+  const shopId = Number(event?.shopId);
+  if (!SHOPS.some(([id]) => id === shopId)) return;
+  if (addStock()) core?.ShopManager?.refresh?.(shopId);
+}
+
+/** "shop:can-sell": shop 43 does not buy back any of the ten (or their noted forms). */
+function refuseEdgevilleBuyback(request) {
+  if (!request || Number(request.shopId) !== EDGEVILLE_SHOP_ID || !isEnabled()) return;
+  const ItemDefinition = core?.ItemDefinition;
+  const id = Number(request.itemId);
+  const base = ItemDefinition?.forId?.(id)?.unNote?.() ?? id;
+  if (ADDED_IDS.has(id) || ADDED_IDS.has(base)) request.sellable = false;
 }
 
 function hitpoints(player) {
@@ -154,7 +195,7 @@ function clearOverloadOnDeath({ player }) {
 
 module.exports = {
   name: "ValDivineOverloads",
-  description: "Potion Shop (3) sells the divine super potions (4) and Overload (4) / Overload (+)(4); overloads can be drunk anywhere (Val).",
+  description: "Potion Shop (3) and the Edgeville Fishmonger shop (43) sell the divine super potions (4) and Overload (4) / Overload (+)(4); overloads can be drunk anywhere (Val).",
   config: {
     [SWITCH]: {
       type: "boolean",
@@ -163,12 +204,13 @@ module.exports = {
       help: "Adds the divine super potions (4) and Overload (4) / Overload (+)(4) to the ::shops Potion Shop (3), and lets Nightmare Zone and Chambers of Xeric overloads be drunk outside.",
     },
   },
-  _test: { isEnabled, addStock, onShopOpened, registerNmzOverload, waiveArea, clearOverloadOnDeath, startup, STOCK, SHOP_ID, SWITCH, UNLIMITED, NMZ_OVERLOAD },
+  _test: { isEnabled, addStock, onShopOpened, refuseEdgevilleBuyback, EDGEVILLE_STOCK, EDGEVILLE_SHOP_ID, registerNmzOverload, waiveArea, clearOverloadOnDeath, startup, STOCK, SHOP_ID, SWITCH, UNLIMITED, NMZ_OVERLOAD },
   register(pluginApi) {
     api = pluginApi;
     core = api.core ?? null;
     api.onServerStartup?.(startup);
     api.onCustomEvent("shop:opened", onShopOpened);
+    api.onCustomEvent("shop:can-sell", refuseEdgevilleBuyback);
     api.onCustomEvent("potions:area-waived", waiveArea);
     api.onCustomEvent("player:died", clearOverloadOnDeath);
   },

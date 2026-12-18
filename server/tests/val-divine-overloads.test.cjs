@@ -37,11 +37,14 @@ let switchValue;
 function setSwitch(value) {
   switchValue = value;
 }
+let notedValue;
+const NOTED_SWITCH = "Val:skillingShopsNoted";
 let core, S, next = 9600;
 
 before(async () => {
   PM.getPluginConfig = function (key, fallback) {
     if (key === Val._test.SWITCH) return switchValue === undefined ? fallback : switchValue;
+    if (key === NOTED_SWITCH && notedValue !== undefined) return notedValue;
     return realGetPluginConfig.call(this, key, fallback);
   };
   await CachePipeline.initialize(path.resolve(__dirname, ".."));
@@ -231,4 +234,124 @@ test("divine super potions drink cleanly: 10 damage, the super boost, held for 5
   await drink(low, 23685);
   assert.equal(low.p.getInventory().getItems()[0]?.getId(), 23685, "10 Hitpoints: divine refused");
   void World;
+});
+
+// Shop 43: the Edgeville Food, Potions & Supplies Shop (the Fishmonger).
+const EDGEVILLE_SHOP = 43;
+const EDGEVILLE_PRICES = new Map([[23685, 17107], [23697, 3644], [23709, 5034], [23721, 5248], [23733, 7354],
+  [23745, 3815], [24623, 17968], [24635, 18490], [NMZ_OVERLOAD_4, 11600], [OVERLOAD_PLUS_4, 11600]]);
+
+function shopBuyer(coins = 100_000_000) {
+  const p = new Player(null);
+  p.setUsername("valdivinebuyer" + Math.floor(Math.random() * 1e6));
+  const messages = [];
+  const sender = new Proxy({}, { get: (_t, key) => key === "sendMessage" ? (m) => { messages.push(String(m)); return sender; } : () => sender });
+  p.getPacketSender = () => sender;
+  p.getSession = () => ({ sendClientPacket: () => true });
+  p.messages = messages;
+  p.getInventory().add(new core.Item(COINS, coins), false);
+  return p;
+}
+
+function buy(p, shopId, itemId, option) {
+  const slot = ShopManager.getOpenShop(p).stock.findIndex((entry) => entry.itemId === itemId);
+  assert.ok(slot >= 0, itemId + " is on display in shop " + shopId);
+  ShopManager.handleWidgetAction(p, { groupId: ShopManager.MAIN_INTERFACE_ID, childId: 16, buttonNum: 0, option, slot: slot + 1, itemId });
+}
+
+test("with the switch off, the Edgeville Fishmonger shop (43) has none of the ten", () => {
+  setSwitch(false);
+  for (const shopId of [SHOP, EDGEVILLE_SHOP]) {
+    const s = ShopManager.shopsById.get(shopId);
+    for (const [id] of [...DIVINES, ...OVERLOADS]) {
+      s.originalAmounts.delete(id); s.stock.delete(id); s.itemPrices.delete(id);
+      const i = s.order.indexOf(id); if (i >= 0) s.order.splice(i, 1);
+    }
+  }
+  Val._test.startup();
+  const s = ShopManager.shopsById.get(EDGEVILLE_SHOP);
+  for (const [id] of [...DIVINES, ...OVERLOADS]) assert.equal(s.stock.has(id), false, id + " not stocked");
+});
+
+test("with the switch on, shop 43 stocks all ten, unlimited, all displayed, and buys them for coins noted where possible", () => {
+  setSwitch(true);
+  Val._test.startup();
+  const s = ShopManager.shopsById.get(EDGEVILLE_SHOP);
+  assert.equal(s.definition.getName(), "Edgeville Food, Potions & Supplies Shop");
+  for (const [id, name] of [...DIVINES, ...OVERLOADS]) {
+    assert.equal(s.originalAmounts.get(id), UNLIMITED, name + " unlimited");
+    assert.equal(s.stock.get(id), UNLIMITED, name + " stock");
+    assert.equal(s.itemPrices.get(id), EDGEVILLE_PRICES.get(id), name + " price");
+    assert.equal(s.order.filter((x) => x === id).length, 1, name + " listed once");
+  }
+  assert.equal(s.order.length, 47 + 10, "shop 43 shows its 47 items plus the ten (limit 1,000)");
+  const viewer = shopBuyer();
+  assert.equal(ShopManager.open(viewer, EDGEVILLE_SHOP, true), true);
+  assert.equal(ShopManager.getOpenShop(viewer).stock.length, 57, "all 57 on display");
+  for (const [id, name] of [...DIVINES, ...OVERLOADS]) {
+    const p = shopBuyer(); // a fresh buyer per item: overloads don't stack or note
+    assert.equal(ShopManager.open(p, EDGEVILLE_SHOP, true), true);
+    const price = EDGEVILLE_PRICES.get(id);
+    const note = ItemDefinition.forId(id).getNoteId();
+    const noteable = note > 0 && ItemDefinition.forId(note).isNoted();
+    let before = p.getInventory().getAmount(COINS);
+    buy(p, EDGEVILLE_SHOP, id, "Buy 1");
+    // Buy 1 comes unnoted; more than one at a time comes noted when the item has a noted form.
+    const got1 = p.getInventory().getAmount(id) + (noteable ? p.getInventory().getAmount(note) : 0);
+    assert.equal(got1, 1, "Buy 1 gives one " + name + " (inventory: " + JSON.stringify(p.getInventory().getItems().filter(Boolean).map((i) => [i.getId(), i.getAmount()])) + ")");
+    assert.equal(before - p.getInventory().getAmount(COINS), price, name + " Buy 1 costs " + price);
+    before = p.getInventory().getAmount(COINS);
+    buy(p, EDGEVILLE_SHOP, id, "Buy 10");
+    const total = p.getInventory().getAmount(id) + (noteable ? p.getInventory().getAmount(note) : 0);
+    assert.equal(total, 11, "Buy 10 gives ten more " + name);
+    if (noteable) assert.equal(p.getInventory().getAmount(note), 10, name + ": the Buy 10 delivered noted from shop 43");
+    else assert.equal(p.getInventory().getAmount(id), 11, name + " has no noted form, delivered as is");
+    assert.equal(before - p.getInventory().getAmount(COINS), 10 * price, name + " Buy 10 costs 10 x " + price);
+    assert.equal(s.stock.get(id), UNLIMITED, name + " stock stays unlimited");
+  }
+});
+
+test("with shop 43's noted delivery on (as on the live server), Buy 1 and Buy 10 come noted for divines and as is for overloads", () => {
+  setSwitch(true);
+  notedValue = true;
+  Val._test.startup();
+  try {
+    for (const [id, name] of [...DIVINES, ...OVERLOADS]) {
+      const price = EDGEVILLE_PRICES.get(id);
+      const note = ItemDefinition.forId(id).getNoteId();
+      const noteable = note > 0 && ItemDefinition.forId(note).isNoted();
+      const p = shopBuyer();
+      assert.equal(ShopManager.open(p, EDGEVILLE_SHOP, true), true);
+      buy(p, EDGEVILLE_SHOP, id, "Buy 1");
+      buy(p, EDGEVILLE_SHOP, id, "Buy 10");
+      if (noteable) {
+        assert.equal(p.getInventory().getAmount(note), 11, name + " delivered noted");
+        assert.equal(p.getInventory().getAmount(id), 0);
+      } else {
+        assert.equal(p.getInventory().getAmount(id), 11, name + " has no noted form, delivered as is");
+      }
+      assert.equal(100_000_000 - p.getInventory().getAmount(COINS), 11 * price, name + " charged 11 x " + price);
+    }
+  } finally {
+    notedValue = undefined;
+  }
+});
+
+test("shop 43 does not buy back any of the ten or their notes, so cheap Potion Shop (3) stock can't be sold to it", () => {
+  setSwitch(true);
+  Val._test.startup();
+  const SIDE = ShopManager.SIDE_INTERFACE_ID;
+  for (const [id, name] of [...DIVINES, ...OVERLOADS]) {
+    const note = ItemDefinition.forId(id).getNoteId();
+    const forms = note > 0 && ItemDefinition.forId(note).isNoted() ? [id, note] : [id];
+    for (const form of forms) {
+      const p = shopBuyer(0);
+      p.getInventory().add(new core.Item(form, 5), false);
+      assert.equal(ShopManager.open(p, EDGEVILLE_SHOP, true), true);
+      const slot = p.getInventory().getItems().findIndex((item) => item && item.getId() === form);
+      ShopManager.handleWidgetAction(p, { groupId: SIDE, childId: 0, buttonNum: 0, option: "Sell 1", slot, itemId: form });
+      assert.equal(p.getInventory().getAmount(form), 5, name + " (" + form + ") not bought by shop 43: " + p.messages.join(" | "));
+      assert.equal(p.getInventory().getAmount(COINS), 0);
+    }
+  }
 });
