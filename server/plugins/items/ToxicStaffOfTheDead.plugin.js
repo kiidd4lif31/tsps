@@ -25,6 +25,18 @@ let unchargedByCharged = new Map();
 let chargedByUncharged = new Map();
 let snakeHelmIds = new Set();
 let zulrahScalesId = 0;
+let pluginApi = null;
+
+/**
+ * "toxic-staff:unlimited-charges" { player, item, itemId, unlimited }: Val's live server (ValVannakaWeapons)
+ * answers unlimited, so the staff never uses scales. Nobody answering keeps the OSRS charges.
+ */
+function unlimited(player, item) {
+  if (!pluginApi?.emitCustomEvent) return false;
+  const request = { player, item, itemId: Number(item?.getId?.() ?? -1), unlimited: false };
+  pluginApi.emitCustomEvent("toxic-staff:unlimited-charges", request);
+  return request.unlimited === true;
+}
 
 function charges(item) {
   const saved = Number(item.getMetaValue?.(CHARGES_META_KEY));
@@ -63,8 +75,20 @@ function consumeCharges(player, item, amount) {
 
 /** Ten scales on entering combat, then ten for every full minute in combat. */
 function processCombatUpkeep(player) {
-  const item = weaponItem(player);
+  let item = weaponItem(player);
+  // Val (MAR-110): with unlimited charges an uncharged staff wielded in combat becomes charged without scales.
+  if (!isWieldingCharged(player) && item && chargedByUncharged.has(Number(item.getId?.() ?? -1))
+    && player.getCombat?.()?.getTarget?.() != null && unlimited(player, item)) {
+    item.setId(chargedByUncharged.get(Number(item.getId())));
+    refresh(player);
+  }
   if (!isWieldingCharged(player)) {
+    player.setAttribute(COMBAT_CHARGE_AT_ATTRIBUTE, null);
+    return;
+  }
+  item = weaponItem(player);
+  if (unlimited(player, item)) {
+    // Never drains scales and never runs out, even at 0 stored charges.
     player.setAttribute(COMBAT_CHARGE_AT_ATTRIBUTE, null);
     return;
   }
@@ -100,6 +124,10 @@ function onHitResolved({ attacker, target, hit }) {
 }
 
 function checkCharges({ player, item }) {
+  if (unlimited(player, item)) {
+    player.sendMessage("Your toxic staff has unlimited charges.");
+    return;
+  }
   player.sendMessage(`Your toxic staff has ${charges(item).toLocaleString("en-US")} charges left.`);
 }
 
@@ -220,6 +248,7 @@ module.exports = {
   _test: { charges, isWieldingCharged, consumeCharges, processCombatUpkeep, onHitResolved, chargeStaff, uncharge, fillCharges, MAX_CHARGES },
   register(api) {
     core = api.core;
+    pluginApi = api;
     zulrahScalesId = core.ItemIdentifiers.ZULRAHS_SCALES;
     unchargedByCharged = new Map([
       [core.ItemIdentifiers.TOXIC_STAFF_OF_THE_DEAD, core.ItemIdentifiers.TOXIC_STAFF_UNCHARGED_],
