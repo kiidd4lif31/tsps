@@ -105,6 +105,21 @@
           null
         ]
       }
+    },
+    {
+      "kind": "loc",
+      "id": 65001,
+      "baseId": 884,
+      "fields": {
+        "name": "Well of Goodwill",
+        "actions": [
+          "Inspect",
+          "Donate",
+          null,
+          null,
+          null
+        ]
+      }
     }
   ]
 }
