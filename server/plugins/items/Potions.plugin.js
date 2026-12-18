@@ -801,6 +801,8 @@ function applyOverload(player, flat = 5, percent = 0.15, area = null, tier = 0) 
     flat,
     percent,
     ...(area ? { area } : {}),
+    // An overload drunk where its area was waived (Val: overloads anywhere) keeps running outside that area.
+    ...(area && areaWaived(player, { name: "Overload", area }, null) ? { anywhere: true } : {}),
     ...(tier ? { tier } : {}),
   });
 }
@@ -832,7 +834,7 @@ function drinkPermissionRefusal(player, entry) {
   if (isBlightedItem(pluginApi.core, itemId) && !allowsBlightedItems(pluginApi.core, player)) {
     return "The blighted potion can be used only in the Wilderness.";
   }
-  if (entry.potion.area && !inArea(player, entry.potion.area)) return AREA_MESSAGES[entry.potion.area] ?? "You cannot use that here.";
+  if (entry.potion.area && !inArea(player, entry.potion.area) && !areaWaived(player, entry.potion, itemId)) return AREA_MESSAGES[entry.potion.area] ?? "You cannot use that here.";
   if (entry.potion.requiresFoodPermission && !canEat(player, itemId)) return "You cannot eat here.";
   const permission = { player, itemId, allowed: true, message: null };
   pluginApi.emitCustomEvent("potions:validate-drink", permission);
@@ -2227,7 +2229,17 @@ function inArea(player, area) {
 const RAID_AREA = "chambers-of-xeric";
 
 function leftItsArea(player, state) {
-  return typeof state.area === "string" && !inArea(player, state.area);
+  return typeof state.area === "string" && !inArea(player, state.area) && !state.anywhere;
+}
+
+/**
+ * Content may waive a potion's area (Val: overloads anywhere): "potions:area-waived"
+ * { player, potion, itemId, area, waived }, answered by setting `waived`.
+ */
+function areaWaived(player, potion, itemId) {
+  const request = { player, potion: potion?.name, itemId, area: potion?.area ?? null, waived: false };
+  pluginApi.emitCustomEvent("potions:area-waived", request);
+  return request.waived === true;
 }
 
 function processPrayerEnhance(player) {
