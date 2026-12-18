@@ -18,6 +18,11 @@
  * - The Chambers of Xeric gourd overloads (20985-20996) may be sipped outside the raid, and keep running after
  *   leaving it ("potions:area-waived").
  * - Dying ends a running overload.
+ * - Val (MAR-117): divine super potions bought from Potion Shop (3) come noted, even one at a time (switch
+ *   "Val:divinePotionsNoted"). Overload (4) / Overload (+)(4), which have no noted form, bought from Potion Shop (3)
+ *   or shop 43 in more than the free inventory slots can hold go straight to the bank, with a chat message;
+ *   coins are charged only for what the bank takes (switch "Val:overloadBankDelivery"). Both switches: on for the
+ *   live server when unset, off under node --test.
  *
  * Switch "Val:divineOverloads" (unset in world.json): on for the live server, off under node --test so the base
  * potion, Nightmare Zone and raid tests keep their behaviour; an explicit world.json / world.local.json value wins.
@@ -137,6 +142,155 @@ function refuseEdgevilleBuyback(request) {
   if (ADDED_IDS.has(id) || ADDED_IDS.has(base)) request.sellable = false;
 }
 
+// --- Val (MAR-117): noted divine super potions from Potion Shop (3); overloads that don't fit go to the bank ---
+
+const DIVINE_IDS = new Set(STOCK.filter(([id]) => id !== 11730 && id !== 20996).map(([id]) => id));
+const OVERLOAD_IDS = new Set([11730, 20996]);
+const NOTED_SWITCH = "Val:divinePotionsNoted";
+const BANK_SWITCH = "Val:overloadBankDelivery";
+let wrappedBuyItem = null;
+
+/** Same live-server default as SWITCH, for a second key. */
+function switchOn(key) {
+  const pm = pluginManager();
+  if (pm && typeof pm.getPluginConfig === "function") {
+    const configured = pm.getPluginConfig(key, undefined);
+    if (typeof configured === "boolean") return configured;
+  }
+  return process.env.NODE_TEST_CONTEXT === undefined;
+}
+
+/** The note id for an unstackable item with a valid noted form, or -1. */
+function noteFor(itemId) {
+  const ItemDefinition = core?.ItemDefinition;
+  if (!ItemDefinition) return -1;
+  const definition = ItemDefinition.forId(itemId);
+  if (!definition || definition.isStackable() || definition.isNoted()) return -1;
+  const noteId = definition.getNoteId();
+  if (!Number.isInteger(noteId) || noteId <= 0 || noteId === itemId) return -1;
+  const note = ItemDefinition.forId(noteId);
+  return note && note.isNoted() && note.isStackable() && note.unNote() === itemId ? noteId : -1;
+}
+
+/** "shop:delivery": divine super potions bought from Potion Shop (3), even one, come noted. */
+function deliverDivinesNoted(request) {
+  if (!request || Number(request.shopId) !== SHOP_ID) return;
+  const itemId = Number(request.itemId);
+  if (!DIVINE_IDS.has(itemId) || request.deliverId !== request.itemId) return;
+  if (!isEnabled() || !switchOn(NOTED_SWITCH)) return;
+  const noteId = noteFor(itemId);
+  if (noteId > 0) request.deliverId = noteId;
+}
+
+function bankHolds(player, itemId) {
+  const Bank = core?.Bank;
+  for (let tab = 0; tab < Bank.BANK_SEARCH_TAB_INDEX; tab++) {
+    if (player.getBank(tab)?.contains?.(itemId)) return true;
+  }
+  return false;
+}
+
+/** How many of an unstackable item the bank can take (it stacks them in one slot). */
+function bankRoom(player, itemId) {
+  const Bank = core?.Bank;
+  if (!Bank || typeof player.getBank !== "function") return { tab: -1, room: 0 };
+  const tab = Bank.getTabForItem(player, itemId);
+  const bank = player.getBank(tab);
+  if (!bank) return { tab: -1, room: 0 };
+  const room = bankHolds(player, itemId) ? bank.getAddableAmount(new core.Item(itemId, 1_000_000)) : (Bank.freeSlots(player) > 0 ? 2_147_483_647 : 0);
+  return { tab, room: Math.max(0, room) };
+}
+
+/**
+ * Overload (4) / Overload (+)(4) bought from Potion Shop (3) or shop 43 when the inventory can't hold them all:
+ * the whole purchase goes to the bank instead (overloads have no noted form). Coins are charged only for what
+ * the bank takes. Returns true when handled; false falls back to the normal inventory purchase.
+ */
+function buyOverloadsToBank(player, shop, itemId, amount) {
+  const SM = core.ShopManager;
+  const ItemDefinition = core.ItemDefinition;
+  const definition = ItemDefinition.forId(itemId);
+  if (SM.itemPrice(shop, definition) <= 0 || !SM.stockVisible(player, shop, itemId)) return false;
+  const inventory = player.getInventory();
+  let quantity = Math.min(SM.normalizeAmount(amount), 5000);
+  if (quantity <= 0) return false;
+  const free = inventory.getFreeSlots();
+  if (quantity <= free) return false; // fits in the inventory: the normal purchase
+  let available = shop.stock.get(itemId) ?? 0;
+  if (available <= 0) return false;
+  const limit = {
+    player, shopId: shop.definition.getId(), itemId, available,
+    original: shop.originalAmounts.get(itemId) ?? 0, limit: available, message: null,
+  };
+  core.PluginManager.emitCustomEvent("shop:buy-limit", limit);
+  if (limit.limit < available) {
+    available = Math.max(0, limit.limit);
+    if (available <= 0) {
+      if (limit.message) player.sendMessage(limit.message);
+      return true;
+    }
+  }
+  quantity = Math.min(quantity, available);
+  const price = SM.buyPrice(player, shop, definition);
+  const unitPrices = SM.affordablePrices(player, shop, definition, price, quantity);
+  quantity = unitPrices.length;
+  if (quantity <= 0) return false; // the normal purchase says the player can't afford it
+  const { tab, room } = bankRoom(player, itemId);
+  const toBank = Math.min(quantity, room);
+  if (toBank <= 0) {
+    if (free > 0) return false; // bank full: the normal purchase fills the free inventory slots
+    player.sendMessage("Your inventory and bank are full.");
+    return true;
+  }
+  const removed = SM.takeStock(player, shop, itemId, toBank);
+  if (removed <= 0) return true;
+  const due = unitPrices.slice(0, removed).reduce((total, each) => total + each, 0);
+  const payment = {
+    player, shopId: shop.definition.getId(), shopName: shop.definition.getName(),
+    currency: shop.definition.getCurrency(), amount: due, handled: false,
+  };
+  core.PluginManager.emitCustomEvent("shop:pay", payment);
+  if (payment.handled !== true) SM.removeCurrency(player, shop.definition.getCurrency(), due);
+  const bank = player.getBank(tab);
+  const before = bank.getAmount(itemId);
+  bank.add(new core.Item(itemId, removed), true);
+  const banked = Math.max(0, bank.getAmount(itemId) - before);
+  const rest = removed - banked;
+  if (rest > 0) inventory.adds(itemId, rest); // never lose a paid-for item
+  if (banked > 0) {
+    player.sendMessage(`Your ${definition.getName()} x${banked} ${banked === 1 ? "has" : "have"} been sent to your bank (overloads cannot be noted).`);
+  }
+  core.PluginManager.emitCustomEvent("shop:purchase", {
+    player, shopId: shop.definition.getId(), shopName: shop.definition.getName(),
+    itemId, amount: removed, originalStock: (shop.originalAmounts.get(itemId) ?? 0) > 0,
+    currency: shop.definition.getCurrency(),
+  });
+  try { core.Sounds?.sendSound?.(player, core.Sound?.PICK_UP_ITEM); } catch {}
+  SM.refresh(shop.definition.getId());
+  SM.ensureRestockTask();
+  return true;
+}
+
+/** Wrap ShopManager.buyItem once, so Buy X (entered amount) is covered too. */
+function installOverloadBankDelivery() {
+  const SM = core?.ShopManager;
+  if (!SM || typeof SM.buyItem !== "function" || SM.buyItem === wrappedBuyItem) return;
+  const original = SM.buyItem;
+  wrappedBuyItem = function buyItem(player, shop, itemId, amount) {
+    try {
+      const shopId = Number(shop?.definition?.getId?.());
+      if ((shopId === SHOP_ID || shopId === EDGEVILLE_SHOP_ID) && OVERLOAD_IDS.has(Number(itemId))
+        && player && isEnabled() && switchOn(BANK_SWITCH)) {
+        if (buyOverloadsToBank(player, shop, Number(itemId), amount)) return;
+      }
+    } catch (error) {
+      console.error("[ValDivineOverloads] overload bank delivery failed, using the normal purchase:", error);
+    }
+    return original.call(this, player, shop, itemId, amount);
+  };
+  SM.buyItem = wrappedBuyItem;
+}
+
 function hitpoints(player) {
   return player.getSkillManager().getCurrentLevel(core.Skill.HITPOINTS);
 }
@@ -175,6 +329,7 @@ function registerNmzOverload() {
 function startup() {
   registerNmzOverload();
   addStock();
+  installOverloadBankDelivery();
 }
 
 function isCoxOverload(itemId) {
@@ -203,14 +358,27 @@ module.exports = {
       defaultText: "On for Val's live server when unset; off under the base unit tests",
       help: "Adds the divine super potions (4) and Overload (4) / Overload (+)(4) to the ::shops Potion Shop (3), and lets Nightmare Zone and Chambers of Xeric overloads be drunk outside.",
     },
+    [NOTED_SWITCH]: {
+      type: "boolean",
+      label: "Divine super potions from Potion Shop (3) come noted",
+      defaultText: "On for Val's live server when unset; off under the base unit tests",
+      help: "Divine super potions (4) bought from the ::shops Potion Shop (3) come noted, even one at a time.",
+    },
+    [BANK_SWITCH]: {
+      type: "boolean",
+      label: "Overloads that don't fit in the inventory go to the bank",
+      defaultText: "On for Val's live server when unset; off under the base unit tests",
+      help: "Overload (4) / Overload (+)(4) bought from Potion Shop (3) or the Fishmonger shop (43) in more than the free inventory slots can hold are sent to the bank.",
+    },
   },
-  _test: { isEnabled, addStock, onShopOpened, refuseEdgevilleBuyback, EDGEVILLE_STOCK, EDGEVILLE_SHOP_ID, registerNmzOverload, waiveArea, clearOverloadOnDeath, startup, STOCK, SHOP_ID, SWITCH, UNLIMITED, NMZ_OVERLOAD },
+  _test: { isEnabled, addStock, onShopOpened, refuseEdgevilleBuyback, EDGEVILLE_STOCK, EDGEVILLE_SHOP_ID, registerNmzOverload, deliverDivinesNoted, installOverloadBankDelivery, buyOverloadsToBank, noteFor, NOTED_SWITCH, BANK_SWITCH, waiveArea, clearOverloadOnDeath, startup, STOCK, SHOP_ID, SWITCH, UNLIMITED, NMZ_OVERLOAD },
   register(pluginApi) {
     api = pluginApi;
     core = api.core ?? null;
     api.onServerStartup?.(startup);
     api.onCustomEvent("shop:opened", onShopOpened);
     api.onCustomEvent("shop:can-sell", refuseEdgevilleBuyback);
+    api.onCustomEvent("shop:delivery", deliverDivinesNoted);
     api.onCustomEvent("potions:area-waived", waiveArea);
     api.onCustomEvent("player:died", clearOverloadOnDeath);
   },
