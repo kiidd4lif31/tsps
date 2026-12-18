@@ -12,6 +12,8 @@
  *     * Option 2 ("Last-teleport", right-click): teleports directly to the player's last used teleport.
  * - Moves the Edgeville Emblem Trader (NPC 308) 2 tiles south from (3096, 3505, 0) to (3096, 3503, 0)
  *   so he no longer overlaps the shopkeepers along y=3506.
+ * - MAR-124: splits the row into two: Combat & Gear on y=3506 (x=3090..3097, facing South) and Skilling &
+ *   Utility on y=3504 (Farmer Bea 3099, Unique Grinder 3100, facing North).
  * - MAR-108: Moves all 10 Edgeville shop-row NPCs 3 tiles west, still shoulder to shoulder along y=3506:
  *   Vannaka (403), Elven Crystal Merchant (50003), Wizard Akutha (3247), Untradeables (50002), Lowe (2883),
  *   Fishmonger (775), Farmer Bea (3218), Partyhat Merchant (50004), Endgame Armour Merchant (50005) and
@@ -39,19 +41,25 @@ const NEW_EMBLEM_TRADER = { x: 3096, y: 3503, z: 0 };
 
 const SHOP_ROW_Y = 3506;
 const SHOP_ROW_SHIFT_X = -3;
-// West to east, in the same order as the original row.
+// MAR-124: two neat rows.
+// Row 1 (Combat & Gear), y=3506 facing South, west to east: Vannaka, Elven Crystal Merchant, Wizard Akutha,
+//   Untradeables, Lowe, Fishmonger, Partyhat Merchant, Endgame Armour Merchant at x=3090..3097.
+// Row 2 (Skilling & Utility), y=3504 facing North across the walkway at y=3505: Farmer Bea (skilling supplies,
+//   shop 44) at x=3099 and the Unique Grinder at x=3100, then the Resource Buyer (3101), the altar-teleport
+//   Wizard (3102) and the Skilling Reward Shop (3103), which spawn themselves.
+const SKILLING_ROW_Y = 3504;
 const SHOP_ROW = [
-  { name: "Vannaka", id: 403, oldX: 3093 },
-  { name: "Elven Crystal Merchant", id: 50003, oldX: 3094 },
-  { name: "Wizard Akutha", id: 3247, oldX: 3095 },
-  { name: "Untradeables", id: 50002, oldX: 3096 },
-  { name: "Lowe", id: 2883, oldX: 3097 },
-  { name: "Fishmonger", id: 775, oldX: 3098 },
-  { name: "Farmer Bea", id: 3218, oldX: 3099 },
-  { name: "Partyhat Merchant", id: 50004, oldX: 3100 },
-  { name: "Endgame Armour Merchant", id: 50005, oldX: 3101 },
-  { name: "Unique Grinder", id: 50006, oldX: 3102 },
-].map((entry) => ({ ...entry, newX: entry.oldX + SHOP_ROW_SHIFT_X, y: SHOP_ROW_Y, z: 0 }));
+  { name: "Vannaka", id: 403, oldX: 3093, newX: 3090, y: SHOP_ROW_Y },
+  { name: "Elven Crystal Merchant", id: 50003, oldX: 3094, newX: 3091, y: SHOP_ROW_Y },
+  { name: "Wizard Akutha", id: 3247, oldX: 3095, newX: 3092, y: SHOP_ROW_Y },
+  { name: "Untradeables", id: 50002, oldX: 3096, newX: 3093, y: SHOP_ROW_Y },
+  { name: "Lowe", id: 2883, oldX: 3097, newX: 3094, y: SHOP_ROW_Y },
+  { name: "Fishmonger", id: 775, oldX: 3098, newX: 3095, y: SHOP_ROW_Y },
+  { name: "Partyhat Merchant", id: 50004, oldX: 3100, newX: 3096, y: SHOP_ROW_Y },
+  { name: "Endgame Armour Merchant", id: 50005, oldX: 3101, newX: 3097, y: SHOP_ROW_Y },
+  { name: "Farmer Bea", id: 3218, oldX: 3099, newX: 3099, y: SKILLING_ROW_Y, face: "NORTH" },
+  { name: "Unique Grinder", id: 50006, oldX: 3102, newX: 3100, y: SKILLING_ROW_Y, face: "NORTH" },
+].map((entry) => ({ ...entry, z: 0 }));
 
 const EDGEVILLE_TELEPORT_SPAWNS = [
   { label: "world.spawn / ::home / respawn", x: 3089, y: 3502, z: 0 },
@@ -146,13 +154,14 @@ function applyLayout(core) {
       for (const npc of Array.from(npcs)) {
         if (!npc) continue;
         const pos = npc.getSpawnPosition?.() ?? npc.getLocation?.();
-        if (!pos || pos.getZ() !== 0 || pos.getY() !== SHOP_ROW_Y) continue;
+        if (!pos || pos.getZ() !== 0) continue;
         const id = npc.getId?.();
         const entry = SHOP_ROW.find((e) => e.id === id);
         if (!entry) continue;
-        if (pos.getX() === entry.newX) {
+        if (pos.getY() === entry.y && pos.getX() === entry.newX) {
           atNewSpot.add(id);
-        } else if (pos.getX() === entry.oldX) {
+        } else if ((pos.getY() === SHOP_ROW_Y && pos.getX() === entry.oldX)
+          || (pos.getY() === SHOP_ROW_Y && pos.getX() === entry.oldX + SHOP_ROW_SHIFT_X)) {
           World.getNpcs().remove(npc);
         }
       }
@@ -161,7 +170,8 @@ function applyLayout(core) {
       if (atNewSpot.has(entry.id)) continue;
       const npc = NPC.create(entry.id, new Location(entry.newX, entry.y, entry.z));
       npc.getMovementCoordinator?.()?.setRadius?.(0);
-      if (Direction?.SOUTH) npc.setFace?.(Direction.SOUTH);
+      const face = Direction?.[entry.face ?? "SOUTH"];
+      if (face) npc.setFace?.(face);
       World.getNpcs().add(npc);
     }
   }
@@ -234,6 +244,7 @@ module.exports = {
     NEW_EMBLEM_TRADER,
     SHOP_ROW_Y,
     SHOP_ROW_SHIFT_X,
+    SKILLING_ROW_Y,
     SHOP_ROW,
     EDGEVILLE_TELEPORT_SPAWNS,
     isEnabled,

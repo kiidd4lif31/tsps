@@ -135,6 +135,21 @@
           null
         ]
       }
+    },
+    {
+      "kind": "npc",
+      "id": 50011,
+      "baseId": 2821,
+      "fields": {
+        "name": "Skilling Reward Shop",
+        "actions": [
+          "Talk-to",
+          null,
+          "Trade",
+          null,
+          null
+        ]
+      }
     }
   ]
 }

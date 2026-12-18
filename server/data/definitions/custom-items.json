@@ -192,5 +192,25 @@
     "itemDef": {
       "tradeable": false
     }
+  },
+  {
+    "id": 50010,
+    "baseItemId": 8851,
+    "objType": {
+      "name": "Skilling token",
+      "examine": "A token earned by training your skills. Hand it in at the Skilling Reward Shop in Edgeville for Skilling points.",
+      "inventoryActions": [
+        null,
+        null,
+        null,
+        null,
+        "Drop"
+      ],
+      "isTradable": false,
+      "isUntradable": true
+    },
+    "itemDef": {
+      "tradeable": false
+    }
   }
 ]
