@@ -132,17 +132,27 @@ function catchRefusal(player, remove, add) {
  * fits, an open meat or fur pouch takes what it has room for (`storage:gather`, skill Hunter) and
  * the rest goes to the inventory.
  */
+/** Val auto-note gathering: a catch's items as delivered (noted form when auto-note is on), for the room check and delivery. */
+function autoNoteCatch(player, add) {
+  return add.map(([id, amount]) => {
+    const request = { player, itemId: id, notedId: id };
+    H.api.emitCustomEvent("val:autonote", request);
+    return [Number.isInteger(request.notedId) && request.notedId > 0 ? request.notedId : id, amount];
+  });
+}
+
 function catchExchange(player, remove, add, commit = true) {
-  if (!exchange(player, remove, add, false)) return false;
+  const notedAdd = autoNoteCatch(player, add);
+  if (!exchange(player, remove, notedAdd, false)) return false;
   if (!commit) return true;
   const inv = player.getInventory();
   for (const [id, amount] of remove) inv.deleteNumber(id, amount);
-  for (const [id, amount] of add) {
+  add.forEach(([id, amount], index) => {
     const request = { player, itemId: id, amount, stored: 0, skill: H.core.Skill.HUNTER };
     H.api.emitCustomEvent("storage:gather", request);
     const left = amount - request.stored;
-    if (left > 0) inv.adds(id, left);
-  }
+    if (left > 0) inv.adds(notedAdd[index][0], left);
+  });
   return true;
 }
 

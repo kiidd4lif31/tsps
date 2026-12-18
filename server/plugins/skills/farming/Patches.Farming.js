@@ -179,7 +179,29 @@ function award(player, xp, patch) {
     const adjusted = patch?.type === "HERB" ? actionExperience(core.PluginManager, player, "FARMING", null, xp) : xp;
     player.getSkillManager().addExperiences(core.Skill.FARMING, adjusted * (diary.complete === true ? 1.1 : 1) * (1 + bonus));
 }
+/** Val auto-note gathering: the noted form of a Farming produce for this player, or the id itself. */
+let autoNoteProduce = null;
+function isHarvestProduce(id) {
+    if (!autoNoteProduce) {
+        autoNoteProduce = new Set([...Data.CROPS.values()].map((crop) => crop.produce).filter((produce) => produce > 0));
+        for (const crop of Data.CROPS.values()) {
+            const roots = crop.type === "TREE" ? Data.itemId(crop.name + " roots") : -1;
+            if (roots > 0) autoNoteProduce.add(roots);
+        }
+        const grapes = Data.itemId("Zamorak's grapes");
+        if (grapes > 0) autoNoteProduce.add(grapes);
+    }
+    return autoNoteProduce.has(id);
+}
+function autoNoteId(player, id) {
+    if (!isHarvestProduce(id)) return id;
+    const request = { player, itemId: id, notedId: id };
+    core.PluginManager.emitCustomEvent("val:autonote", request);
+    return Number.isInteger(request.notedId) && request.notedId > 0 ? request.notedId : id;
+}
+
 function give(player, id, count = 1) {
+    id = autoNoteId(player, id);
     const inventory = player.getInventory();
     const stackable = core.CacheDefinitions.getItem(id).stackability !== 0;
     if ((!stackable && inventory.getFreeSlots() < count) || (stackable && (inventory.getAmount(id) + count > 2147483647 || inventory.isFull() && !inventory.contains(id)))) {

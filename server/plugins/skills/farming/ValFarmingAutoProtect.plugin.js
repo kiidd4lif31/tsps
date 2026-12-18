@@ -19,6 +19,16 @@
  */
 
 const SWITCH = "Val:farmingAutoProtect";
+
+/**
+ * Val: 15x farming growth speed on the live server.
+ * Switch "Val:farmingGrowthMultiplier": unset in world.json; 15 live outside node --test, untouched (Farming's own
+ * Farming:growthMultiplier, 1) under node --test. An explicit world.json Farming:growthMultiplier always wins, and an
+ * explicit Val:farmingGrowthMultiplier value is used as the rate.
+ */
+const GROWTH_SWITCH = "Val:farmingGrowthMultiplier";
+const FARMING_GROWTH_CONFIG = "Farming:growthMultiplier";
+const LIVE_GROWTH_MULTIPLIER = 15;
 const COINS = 995;
 
 /** Grand Exchange guide prices of the gardener protection payment items. */
@@ -110,6 +120,33 @@ function isEnabled() {
   return process.env.NODE_TEST_CONTEXT === undefined;
 }
 
+/** The growth rate Val wants, or null to leave Farming's own setting alone. */
+function wantedGrowthMultiplier() {
+  const pm = pluginManager();
+  if (!pm || typeof pm.getPluginConfig !== "function") return null;
+  const farmingOwn = pm.getPluginConfig(FARMING_GROWTH_CONFIG, undefined);
+  if (farmingOwn !== undefined && farmingOwn !== null) return null;
+  const configured = pm.getPluginConfig(GROWTH_SWITCH, undefined);
+  if (configured !== undefined && configured !== null) {
+    const n = Number(configured);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  }
+  return process.env.NODE_TEST_CONTEXT === undefined ? LIVE_GROWTH_MULTIPLIER : null;
+}
+
+/** Runs after every server-startup hook (Farming reads Farming:growthMultiplier at startup). */
+function applyGrowthMultiplier() {
+  const rate = wantedGrowthMultiplier();
+  if (rate === null) return null;
+  const { Model } = farmingModules();
+  Model.setGrowthMultiplier(rate);
+  return rate;
+}
+
+function onStartupGrowth() {
+  setImmediate(applyGrowthMultiplier);
+}
+
 function farmingModules() {
   if (!farming) {
     require("./Core.Farming").init(api);
@@ -180,9 +217,19 @@ module.exports = {
   name: "ValFarmingAutoProtect",
   description: "On planting, charges coins worth the gardener's protection payment and protects the crop from disease and death.",
   members: true,
+  config: {
+    [GROWTH_SWITCH]: {
+      type: "number",
+      label: "Val's farming growth speed",
+      defaultText: "15 on Val's live server when unset; Farming's own speed under the base unit tests",
+      help: "Crops grow this many times faster. An explicit Farming:growthMultiplier in world.json wins.",
+    },
+  },
   register(pluginApi) {
     api = pluginApi;
     api.onCustomEvent("farming:planted", onPlanted);
+    api.onServerStartup?.(onStartupGrowth);
   },
-  _test: { SWITCH, isEnabled, onPlanted, protectionCost, PAYMENT_ITEM_VALUE, NO_PAYMENT_COSTS, COINS },
+  _test: { SWITCH, isEnabled, onPlanted, protectionCost, PAYMENT_ITEM_VALUE, NO_PAYMENT_COSTS, COINS,
+    GROWTH_SWITCH, FARMING_GROWTH_CONFIG, LIVE_GROWTH_MULTIPLIER, wantedGrowthMultiplier, applyGrowthMultiplier },
 };

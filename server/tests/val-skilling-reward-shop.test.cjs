@@ -188,6 +188,7 @@ test("shop 49 sells the Spirit angler outfit (not regular angler), outfits group
       [27023, 27025, 27029, 27027], // Smiths'
       [29263, 29265, 29267, 29269], // Guild hunter
       [25582, 28140, 12019, 12020, 13226, 24882, 22994], // bags
+      [50012], // Auto-note gathering scroll, 150 Skilling points
     ].flat();
     assert.deepEqual(order, expected);
     for (const id of [13258, 13259, 13260, 13261]) assert.ok(!order.includes(id), "no regular angler " + id);

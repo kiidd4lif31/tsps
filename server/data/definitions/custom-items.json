@@ -212,5 +212,25 @@
     "itemDef": {
       "tradeable": false
     }
+  },
+  {
+    "id": 50012,
+    "baseItemId": 29455,
+    "objType": {
+      "name": "Auto-note gathering scroll",
+      "examine": "Read it to have the resources you gather go into your inventory noted.",
+      "inventoryActions": [
+        "Read",
+        null,
+        null,
+        null,
+        "Drop"
+      ],
+      "isTradable": false,
+      "isUntradable": true
+    },
+    "itemDef": {
+      "tradeable": false
+    }
   }
 ]

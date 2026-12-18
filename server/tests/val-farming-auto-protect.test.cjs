@@ -140,3 +140,64 @@ test('every crop with a gardener payment is priced at its payment items\' guide 
         } else assert.ok(Val._test.NO_PAYMENT_COSTS[crop.key] > 0, crop.key + ' has a tier cost');
     }
 });
+
+// Val: 15x farming growth speed on the live server (Val:farmingGrowthMultiplier).
+test('growth speed: 15x live when unset, untouched (1x) under node --test, explicit config respected', async () => {
+    const V = Val._test;
+    const world = require('../data/definitions/world.json').pluginConfig ?? {};
+    assert.equal(V.GROWTH_SWITCH in world, false, 'unset in world.json');
+    assert.equal(V.LIVE_GROWTH_MULTIPLIER, 15);
+    const readConfig = PluginManager.getPluginConfig;
+    const overrides = new Map();
+    PluginManager.getPluginConfig = (key, fallback) => overrides.has(key) ? overrides.get(key) : readConfig(key, fallback);
+    const ctx = process.env.NODE_TEST_CONTEXT;
+    const herb = Data.CROPS.get('GUAM');
+    const herbMinutes = herb.minutes * (herb.stages - 1);
+    try {
+        Model.setGrowthMultiplier(1);
+        assert.equal(V.wantedGrowthMultiplier(), null, 'node --test: untouched');
+        assert.equal(V.applyGrowthMultiplier(), null);
+        assert.equal(Model.worldGrowthDuration(herbMinutes), herbMinutes * Model.MINUTE, '1x under node --test');
+
+        delete process.env.NODE_TEST_CONTEXT; // as on the live server
+        assert.equal(V.wantedGrowthMultiplier(), 15);
+        assert.equal(V.applyGrowthMultiplier(), 15);
+        assert.equal(Model.worldGrowthDuration(herbMinutes), herbMinutes * Model.MINUTE / 15, 'herbs grow 15x faster');
+        assert.ok(Math.abs(Model.worldGrowthDuration(80) / Model.MINUTE - 80 / 15) < 1e-9, '80 min -> ~5.3 min');
+
+        overrides.set('Farming:growthMultiplier', 3);
+        assert.equal(V.wantedGrowthMultiplier(), null, 'explicit Farming:growthMultiplier wins');
+        overrides.delete('Farming:growthMultiplier');
+
+        overrides.set(V.GROWTH_SWITCH, 5);
+        assert.equal(V.wantedGrowthMultiplier(), 5, 'explicit Val rate live');
+        process.env.NODE_TEST_CONTEXT = ctx;
+        assert.equal(V.wantedGrowthMultiplier(), 5, 'explicit Val rate under node --test');
+        overrides.set(V.GROWTH_SWITCH, 0);
+        assert.equal(V.wantedGrowthMultiplier(), null, 'invalid explicit rate ignored');
+    } finally {
+        process.env.NODE_TEST_CONTEXT = ctx;
+        PluginManager.getPluginConfig = readConfig;
+        Model.setGrowthMultiplier(1);
+    }
+});
+
+test('growth speed: after server startup the live 15x is applied (Farming read its own setting first)', async () => {
+    const V = Val._test;
+    const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../plugins/skills/farming/ValFarmingAutoProtect.plugin.js'), 'utf8');
+    assert.match(src, /onServerStartup\?\.\(onStartupGrowth\)/);
+    assert.match(src, /function onStartupGrowth\(\) \{\s*setImmediate\(applyGrowthMultiplier\);/);
+    const ctx = process.env.NODE_TEST_CONTEXT;
+    try {
+        delete process.env.NODE_TEST_CONTEXT;
+        Model.setGrowthMultiplier(1);
+        PluginManager.emitServerStartup({});
+        assert.equal(Model.worldGrowthDuration(15), 15 * Model.MINUTE, 'Farming startup leaves 1x when unset');
+        V.applyGrowthMultiplier(); // what the deferred startup step does
+        assert.equal(Model.worldGrowthDuration(15), Model.MINUTE, '15 growth minutes take 1 minute at 15x');
+    } finally {
+        process.env.NODE_TEST_CONTEXT = ctx;
+        Model.setGrowthMultiplier(1);
+    }
+});
+

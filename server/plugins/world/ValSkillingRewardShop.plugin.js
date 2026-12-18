@@ -93,6 +93,8 @@ const BAGS = [
 const STOCK = [
   ...OUTFITS.flatMap((o) => o.pieces.map(([id, name]) => ({ id, name, price: o.price, group: o.name }))),
   ...BAGS.map(([id, name, price]) => ({ id, name, price, group: "Skilling bags" })),
+  // Auto-note gathering scroll (custom item 50012, ValAutoNoteGathering plugin), last.
+  { id: 50012, name: "Auto-note gathering scroll", price: 150, group: "Scrolls" },
 ];
 
 const XP_PER_PIECE = 0.02;
