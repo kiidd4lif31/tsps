@@ -165,6 +165,12 @@ function go(player, entry, tile) {
 /** Where a destination lands now: its tile, or what its owning plugin answers for a live one. */
 function tileOf(player, entry) {
   if (entry.key === "gwd-entrance" && GodWarsRules.valGodWarsUnlocked()) return GWD_ENTRANCE_LANDING;
+  // Val: ValTormentedDemonsTeleport.plugin.js can land "Tormented Demons" inside the temple; unanswered, the tile stays.
+  if (entry.key === "tormented-demons") {
+    const request = { player };
+    pluginApi.emitCustomEvent("val:tormented-demons-teleport", request);
+    if (Array.isArray(request.tile)) return request.tile;
+  }
   if (!entry.live) return entry.tile;
   const request = { player };
   pluginApi.emitCustomEvent(entry.live, request);
