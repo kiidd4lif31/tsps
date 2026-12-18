@@ -8,6 +8,9 @@
  *   Daeyalt essence 34603 (the cache gives Daeyalt essence a noted form). A bulk buy needs one free slot, or none
  *   when the note is already held ("shop:delivery").
  * - Neither shop buys the three essences back (or their notes), so nothing can be flipped through them.
+ * - Follow-up: shops 44 and 21 also sell the Small (5509), Medium (5510), Large (5512), Giant (5514) and Colossal
+ *   (26784) essence pouches for 1,000,000 coins each, unlimited stock, delivered unnoted (they have no noted form).
+ *   Neither shop buys any pouch copy (degraded forms included) back.
  * - Runecrafting itself already binds Daeyalt essence at every altar that binds pure essence (and at Ourania) for
  *   1.5 times the XP (Runecrafting.plugin.js), so it needs no change.
  * - A "Wizard" (NPC 4399, Talk-to) stands in the Edgeville hub at (3089, 3500, 0), two tiles south of world spawn.
@@ -37,6 +40,25 @@ const ESSENCE_STOCK = [
   [DAEYALT_ESSENCE, 250],
 ];
 const ESSENCE_IDS = new Set(ESSENCE_STOCK.map(([id]) => id));
+
+// Val follow-up: the five essence pouches, 1,000,000 coins each, delivered unnoted (pouches have no noted form).
+const POUCH_PRICE = 1_000_000;
+const POUCH_STOCK = [
+  [5509, POUCH_PRICE], // Small pouch
+  [5510, POUCH_PRICE], // Medium pouch
+  [5512, POUCH_PRICE], // Large pouch
+  [5514, POUCH_PRICE], // Giant pouch
+  [26784, POUCH_PRICE], // Colossal pouch
+];
+const POUCH_IDS = new Set(POUCH_STOCK.map(([id]) => id));
+/** Every pouch copy, degraded forms included, so none can be sold back. */
+const POUCH_FORMS = new Set([
+  ...POUCH_IDS,
+  5511, 5513, 5515, // degraded medium, large, giant
+  6819, 17178, 19238, 19239, 19240, 19241, // other pouch copies / placeholders
+  26785, 26786, 26787, 26906, 26907, // degraded colossal pouch forms
+]);
+const SHOP_STOCK = [...ESSENCE_STOCK, ...POUCH_STOCK];
 
 const WIZARD_ID = 4399;
 const WIZARD_NAME = "Wizard";
@@ -108,7 +130,7 @@ function addItems(shopId) {
   const s = shop(shopId);
   if (!s?.originalAmounts || !s.stock || !s.order || !s.itemPrices) return false;
   let added = false;
-  for (const [id, price] of ESSENCE_STOCK) {
+  for (const [id, price] of SHOP_STOCK) {
     if (s.originalAmounts.has(id)) continue;
     s.originalAmounts.set(id, UNLIMITED);
     s.stock.set(id, Math.max(UNLIMITED, s.stock.get(id) ?? 0));
@@ -158,7 +180,7 @@ function deliverNoted(request) {
 /** "shop:keep-stock": buying an essence never lowers its stock (shop 44 is kept unlimited by the home hub too). */
 function keepStock(request) {
   if (!request || request.selling || !SHOPS.includes(Number(request.shopId)) || !isEnabled()) return;
-  if (ESSENCE_IDS.has(Number(request.itemId))) request.keep = true;
+  if (ESSENCE_IDS.has(Number(request.itemId)) || POUCH_IDS.has(Number(request.itemId))) request.keep = true;
 }
 
 /** "shop:can-sell": shops 44 and 21 never buy the essences (or their notes) back. */
@@ -166,7 +188,7 @@ function refuseBuyback(request) {
   if (!request || !SHOPS.includes(Number(request.shopId)) || !isEnabled()) return;
   const id = Number(request.itemId);
   const base = core?.ItemDefinition?.forId?.(id)?.unNote?.() ?? id;
-  if (ESSENCE_IDS.has(id) || ESSENCE_IDS.has(base)) request.sellable = false;
+  if (ESSENCE_IDS.has(id) || ESSENCE_IDS.has(base) || POUCH_FORMS.has(id) || POUCH_FORMS.has(base)) request.sellable = false;
 }
 
 // ---------------------------------------------------------------- altar wizard
@@ -286,7 +308,7 @@ module.exports = {
     api.onBeforeObjectInteraction?.(liftCraftQuestLock);
   },
   _test: {
-    SWITCH, SHOPS, UNLIMITED, ESSENCE_STOCK, RUNE_ESSENCE, PURE_ESSENCE, DAEYALT_ESSENCE,
+    SWITCH, SHOPS, UNLIMITED, ESSENCE_STOCK, POUCH_STOCK, POUCH_PRICE, POUCH_FORMS, RUNE_ESSENCE, PURE_ESSENCE, DAEYALT_ESSENCE,
     WIZARD_ID, WIZARD_NAME, WIZARD_POS, ALTARS, PAGE_SIZE,
     isEnabled, addStock, spawnWizard, isOurWizard, deliverNoted, refuseBuyback, noteFor, talkToWizard, showPage,
     teleportToAltar, liftCraftQuestLock,

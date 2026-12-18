@@ -123,6 +123,7 @@ test("with the switch off, shops 44 and 21 are unchanged, nothing is noted by th
   for (const shopId of [SHOP44, SHOP21]) {
     const s = ShopManager.shopsById.get(shopId);
     for (const [id] of ESSENCES) assert.equal(s.originalAmounts.has(id), false, shopId + " has no " + id);
+    for (const [id] of POUCHES) assert.equal(s.originalAmounts.has(id), false, shopId + " has no pouch " + id);
     const request = { shopId, itemId: RUNE, deliverId: RUNE };
     Val._test.deliverNoted(request);
     assert.equal(request.deliverId, RUNE);
@@ -283,3 +284,92 @@ test("switch on: another Wizard named 'Wizard' elsewhere is not taken over", () 
   assert.equal(Val._test.talkToWizard({ player: p, npc: other, npcId: 4399, clickType: 1, handled: false }), false);
   setSwitch(SWITCH, undefined);
 });
+
+// Val follow-up: Small, Medium, Large, Giant and Colossal essence pouches, 1,000,000 each, unnoted.
+const { ItemActionPacketListener } = require("../dist/net/packet/impl/ItemActionPacketListener");
+const { Inventory } = require("../dist/game/model/container/impl/Inventory");
+const POUCHES = [[5509, "small", 3, 1], [5510, "medium", 6, 25], [5512, "large", 9, 50], [5514, "giant", 12, 75], [26784, "colossal", 40, 25]];
+const Pouches = require("../plugins/skills/runecrafting/Pouches.Runecrafting");
+
+function pouchAction(p, item, option) {
+  const slot = p.getInventory().getSlotForItemId(item);
+  const op = core.CacheDefinitions.getItem(item).inventoryActions.indexOf(option) + 1;
+  assert.ok(slot >= 0 && op > 0, option + " available on " + item);
+  assert.equal(ItemActionPacketListener.handleAction(p, Inventory.INTERFACE_ID, item, slot, op), true);
+}
+
+for (const shopId of [SHOP44, SHOP21]) {
+  test("switch on: shop " + shopId + " sells all five essence pouches for 1,000,000 each, unlimited, unnoted, no buyback", () => {
+    setSwitch(SWITCH, true);
+    setSwitch("Val:skillingShopsNoted", true);
+    Val._test.addStock();
+    const s = ShopManager.shopsById.get(shopId);
+    assert.ok(s.order.length < 1000, "shop " + shopId + " within the 1000-item limit: " + s.order.length);
+    for (const [id, key] of POUCHES) {
+      assert.equal(ItemDefinition.forId(id).getNoteId(), -1, id + " has no noted form");
+      assert.equal(s.originalAmounts.get(id), UNLIMITED, id + " unlimited");
+      assert.equal(s.itemPrices.get(id), 1_000_000, id + " price");
+      assert.equal(s.order.filter((x) => x === id).length, 1, id + " listed once");
+      const p = player(2_000_003);
+      buy(p, shopId, id, "Buy 1");
+      assert.equal(p.getInventory().getAmount(id), 1, key + " bought unnoted: " + p.messages.join(" | "));
+      assert.equal(p.getInventory().getAmount(COINS), 1_000_003, "charged exactly 1,000,000");
+      buy(p, shopId, id, "Buy 1");
+      assert.equal(p.getInventory().getAmount(id), 2, "second " + key + ": " + p.messages.join(" | "));
+      assert.equal(s.stock.get(id), UNLIMITED, id + " stock stays unlimited");
+      const poor = player(999_999);
+      buy(poor, shopId, id, "Buy 1");
+      assert.equal(poor.getInventory().getAmount(id), 0, "too few coins");
+    }
+    for (const id of Val._test.POUCH_FORMS) {
+      const request = { shopId, itemId: id, sellable: true };
+      Val._test.refuseBuyback(request);
+      assert.equal(request.sellable, false, id + " buyback refused");
+    }
+    for (const [id] of POUCHES) {
+      const p = player(0);
+      p.getInventory().add(new Item(id, 1), false);
+      sell(p, shopId, id);
+      assert.equal(p.getInventory().getAmount(id), 1, id + " stays");
+      assert.equal(p.getInventory().getAmount(COINS), 0, id + " pays nothing");
+    }
+    setSwitch("Val:skillingShopsNoted", undefined);
+    setSwitch(SWITCH, undefined);
+  });
+}
+
+for (const essence of [PURE, DAEYALT]) {
+  test("every essence pouch fills with " + (essence === PURE ? "pure" : "daeyalt") + " essence, empties, and the essence crafts at an altar, with no quests", () => {
+    setSwitch(SWITCH, true);
+    for (const [id, key, capacity, level] of POUCHES) {
+      const p = player();
+      p.getInventory().add(new Item(id, 1), false);
+      for (let i = 0; i < 27; i++) p.getInventory().add(new Item(essence, 1), false);
+      pouchAction(p, id, "Fill");
+      const stored = Pouches._test.states(p)[key]?.amount ?? 0;
+      const held = Math.min(capacity, 27);
+      assert.equal(stored, held, key + " holds " + held + " at 99: " + p.messages.join(" | "));
+      assert.equal(p.getInventory().getAmount(essence), 27 - held, key + " took essence from the inventory");
+      pouchAction(p, id, "Empty");
+      assert.equal(Pouches._test.states(p)[key]?.amount ?? 0, 0, key + " emptied");
+      assert.equal(p.getInventory().getAmount(essence), 27, key + " returned its essence");
+      p.moveTo(new core.Location(2844, 4832, 0));
+      craft(p, [34760, 2843, 4833]);
+      assert.equal(p.getInventory().getAmount(essence), 0, key + ": essence crafts at the Air altar: " + p.messages.join(" | "));
+      assert.ok(p.xp.length > 0 && p.xp[0] > 0, key + " gives RC XP");
+
+      // Level requirement: one below the pouch's Runecrafting level refuses to fill.
+      if (level > 1) {
+        const low = player();
+        low.getSkillManager().setMaxLevel(Skill.RUNECRAFTING, level - 1);
+        low.getSkillManager().setCurrentLevel(Skill.RUNECRAFTING, level - 1, true);
+        low.getInventory().add(new Item(id, 1), false);
+        low.getInventory().add(new Item(essence, 5), false);
+        pouchAction(low, id, "Fill");
+        assert.equal(Pouches._test.states(low)[key]?.amount ?? 0, 0, key + " needs " + level + " Runecrafting");
+        assert.ok(low.messages.some((m) => m.includes("Runecrafting level of at least " + level)), low.messages.join(" | "));
+      }
+    }
+    setSwitch(SWITCH, undefined);
+  });
+}
