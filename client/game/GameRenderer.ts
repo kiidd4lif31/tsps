@@ -713,7 +713,7 @@ export abstract class GameRenderer<T extends MapSquare = MapSquare> extends Rend
         const inputManager = this.osrsClient.inputManager;
         const camera = this.osrsClient.camera;
 
-        // controller
+        // controller (disabled: getGamepad() returns null while GAMEPAD_INPUT_ENABLED is false)
         const gamepad = inputManager.getGamepad();
 
         if (gamepad && gamepad.connected && gamepad.mapping === "standard") {

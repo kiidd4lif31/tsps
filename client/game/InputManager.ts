@@ -277,6 +277,12 @@ export interface InputMouseHandler {
  */
 export const TOUCH_HOVER_RELEASE_FRAMES = 4;
 
+/**
+ * Controller/gamepad input is disabled in the live client: plugged-in controllers are ignored,
+ * so a controller used for another game never moves this game's camera or inputs.
+ */
+export const GAMEPAD_INPUT_ENABLED = false;
+
 export class InputManager {
     private static readonly SYNTHETIC_MOUSE_SUPPRESS_MS = 700;
 
@@ -572,8 +578,10 @@ export class InputManager {
         }
         this.element = element;
 
-        window.addEventListener("gamepadconnected", this.onGamepadConnected);
-        window.addEventListener("gamepaddisconnected", this.onGamepadDisconnected);
+        if (GAMEPAD_INPUT_ENABLED) {
+            window.addEventListener("gamepadconnected", this.onGamepadConnected);
+            window.addEventListener("gamepaddisconnected", this.onGamepadDisconnected);
+        }
 
         element.addEventListener("dblclick", this.onDoubleClick);
         element.addEventListener("keydown", this.onKeyDown);
@@ -596,8 +604,10 @@ export class InputManager {
     cleanUp() {
         if (!this.element) return;
 
-        window.removeEventListener("gamepadconnected", this.onGamepadConnected);
-        window.removeEventListener("gamepaddisconnected", this.onGamepadDisconnected);
+        if (GAMEPAD_INPUT_ENABLED) {
+            window.removeEventListener("gamepadconnected", this.onGamepadConnected);
+            window.removeEventListener("gamepaddisconnected", this.onGamepadDisconnected);
+        }
 
         this.element.removeEventListener("dblclick", this.onDoubleClick);
         this.element.removeEventListener("keydown", this.onKeyDown);
@@ -985,6 +995,7 @@ export class InputManager {
     }
 
     getGamepad(): Gamepad | null {
+        if (!GAMEPAD_INPUT_ENABLED) return null;
         if (this.gamepadIndex === undefined) return null;
         const gamepads = navigator.getGamepads();
         return gamepads ? gamepads[this.gamepadIndex] : null;
