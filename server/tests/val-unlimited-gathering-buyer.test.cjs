@@ -380,17 +380,17 @@ test("Resource Buyer NPC 50010 is defined, spawns once at (3092, 3502) on a walk
 
 const EXPECTED = {
   // Logs
-  1511: 150, 2862: 150, 1521: 250, 1519: 400, 6333: 600, 1517: 800, 6332: 1100, 1515: 1500, 1513: 2500, 19669: 3500,
+  1511: 750, 2862: 750, 1521: 1250, 1519: 2000, 6333: 3000, 1517: 4000, 6332: 5500, 1515: 7500, 1513: 12500, 19669: 17500,
   // Raw fish
-  317: 100, 327: 150, 335: 250, 11328: 250, 331: 350, 11330: 350, 359: 500, 377: 700, 371: 900, 3142: 900,
-  7944: 1200, 11332: 1200, 383: 1800, 13439: 2600, 11934: 3000,
+  317: 500, 327: 750, 335: 1250, 11328: 1250, 331: 1750, 11330: 1750, 359: 2500, 377: 3500, 371: 4500, 3142: 4500,
+  7944: 6000, 11332: 6000, 383: 9000, 13439: 13000, 11934: 15000,
   // Cooked fish
-  315: 150, 325: 225, 333: 375, 329: 525, 361: 750, 379: 1050, 373: 1350, 3144: 1350, 7946: 1800, 385: 2700,
-  13441: 3900, 11936: 4500,
+  315: 750, 325: 1125, 333: 1875, 329: 2625, 361: 3750, 379: 5250, 373: 6750, 3144: 6750, 7946: 9000, 385: 13500,
+  13441: 19500, 11936: 22500,
   // Ores
-  436: 150, 438: 150, 434: 150, 440: 400, 442: 600, 453: 700, 444: 900, 447: 1300, 449: 2200, 21347: 3500, 451: 4500,
+  436: 750, 438: 750, 434: 750, 440: 2000, 442: 3000, 453: 3500, 444: 4500, 447: 6500, 449: 11000, 21347: 17500, 451: 22500,
   // Bars
-  2349: 350, 2351: 700, 2355: 1000, 2353: 1400, 2357: 1800, 2359: 2600, 2361: 4200, 2363: 8000,
+  2349: 1750, 2351: 3500, 2355: 5000, 2353: 7000, 2357: 9000, 2359: 13000, 2361: 21000, 2363: 40000,
 };
 
 test("Resource Buyer pays the exact tier price for every item, unnoted and noted", () => {
@@ -415,22 +415,22 @@ test("Resource Buyer sells a mixed inventory of noted and unnoted resources in o
   setSwitch(true);
   const f = player();
   const p = f.player;
-  give(p, 1512, 10);   // Logs (noted) 150
-  give(p, 1513, 2);    // Magic logs 2,500
-  give(p, 11329, 5);   // Leaping trout (noted) 250
-  give(p, 11332, 1);   // Leaping sturgeon 1,200
-  give(p, 385, 4);     // Shark 2,700
-  give(p, 452, 3);     // Runite ore (noted) 4,500
-  give(p, 2363, 1);    // Runite bar 8,000
+  give(p, 1512, 10);   // Logs (noted) 750
+  give(p, 1513, 2);    // Magic logs 12,500
+  give(p, 11329, 5);   // Leaping trout (noted) 1,250
+  give(p, 11332, 1);   // Leaping sturgeon 6,000
+  give(p, 385, 4);     // Shark 13,500
+  give(p, 452, 3);     // Runite ore (noted) 22,500
+  give(p, 2363, 1);    // Runite bar 40,000
   give(p, 995, 100);
   give(p, 590, 1);     // tinderbox, not bought
-  const expected = 10 * 150 + 2 * 2500 + 5 * 250 + 1200 + 4 * 2700 + 3 * 4500 + 8000;
+  const expected = 10 * 750 + 2 * 12500 + 5 * 1250 + 6000 + 4 * 13500 + 3 * 22500 + 40000;
   const buyer = { getId: () => 50010, getSpawnPosition: () => new Location(3092, 3502, 0) };
   assert.equal(V.sellNow({ player: p, npc: buyer }), true);
   assert.equal(amount(p, COINS), 100 + expected);
   for (const id of [1512, 1513, 11329, 11332, 385, 452, 2363]) assert.equal(amount(p, id), 0, "sold " + id);
   assert.equal(amount(p, 590), 1, "tinderbox kept");
-  assert.ok(p.messages.some((m) => m.includes("10 x Logs (noted) at 150 = 1,500 coins")), p.messages.join("\n"));
+  assert.ok(p.messages.some((m) => m.includes("10 x Logs (noted) at 750 = 7,500 coins")), p.messages.join("\n"));
   assert.ok(p.messages.some((m) => m.includes("Paid you") && m.includes(expected.toLocaleString("en-US"))), p.messages.join("\n"));
 
   // Nothing to sell.
