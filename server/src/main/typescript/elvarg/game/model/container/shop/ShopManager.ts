@@ -1112,7 +1112,7 @@ export class ShopManager {
      */
     private static buysItem(shop: RuntimeShop, itemId: number): boolean {
         // Wiki StoreLines all "buy=N/A": Farming Supplies, the inns and pubs refuse every sale.
-        if (shop.definition.getSalesPolicy().buysNothing === true) return false;
+        if (shop.definition.getSalesPolicy().buysNothing === true && !this.buysNothingBuyback(shop, itemId)) return false;
         if (!this.BUYBACK_CURRENCIES.has(String(shop.definition.getCurrency()).toUpperCase())) {
             const request = {
                 shopId: shop.definition.getId(), shopName: shop.definition.getName(),
@@ -1122,6 +1122,20 @@ export class ShopManager {
             if (request.buys !== true) return false;
         }
         return this.isGeneralStore(shop) || shop.originalAmounts.has(itemId);
+    }
+
+    /**
+     * Content may let a shop marked buysNothing buy back specific items anyway ("shop:buys-nothing-buyback"
+     * { shopId, shopName, currency, itemId, buys }, e.g. Val's Endgame Armour Shop buying its own stock back).
+     * The shop still only buys what it lists (or, for a general store, anything), so it never becomes a general store.
+     */
+    private static buysNothingBuyback(shop: RuntimeShop, itemId: number): boolean {
+        const request = {
+            shopId: shop.definition.getId(), shopName: shop.definition.getName(),
+            currency: shop.definition.getCurrency(), itemId, buys: false,
+        };
+        PluginManager.emitCustomEvent("shop:buys-nothing-buyback", request);
+        return request.buys === true;
     }
 
     /**
@@ -1142,7 +1156,9 @@ export class ShopManager {
      * item to this shop." (cache script9714's wording; no recording).
      */
     private static sellRefusal(shop: RuntimeShop): string {
-        if (shop.definition.getSalesPolicy().buysNothing === true) return "You cannot sell to this shop.";
+        if (shop.definition.getSalesPolicy().buysNothing === true && !this.buysNothingBuyback(shop, -1)) {
+            return "You cannot sell to this shop.";
+        }
         const buysAnything = this.BUYBACK_CURRENCIES.has(String(shop.definition.getCurrency()).toUpperCase())
             || [...shop.originalAmounts.keys()].some((stocked) => this.buysItem(shop, stocked));
         return buysAnything ? "You can't sell this item to this shop." : "You cannot sell to this shop.";
@@ -1264,7 +1280,15 @@ export class ShopManager {
     /** What this player is paid for one; `additionalStock` is how many of it this sale has already handed over. */
     private static sellPrice(shop: RuntimeShop, definition: ItemDefinition, player: any = null, additionalStock = 0): number {
         const price = this.uncappedSellPrice(shop, definition, player, additionalStock);
-        return this.capUnlimitedResale(shop, definition, price);
+        const capped = this.capUnlimitedResale(shop, definition, price);
+        // Content may set a final sale price after the unlimited-resale cap ("shop:sell-price-final",
+        // e.g. Val's Endgame Armour Shop paying exactly its own buy price). Unchanged when nobody answers.
+        const request = {
+            player, shopId: shop.definition.getId(), shopName: shop.definition.getName(), currency: shop.definition.getCurrency(),
+            itemId: definition.getId(), price: capped,
+        };
+        PluginManager.emitCustomEvent("shop:sell-price-final", request);
+        return Number.isSafeInteger(request.price) && request.price >= 0 ? request.price : capped;
     }
 
     /** The lowest price, in each currency, any shop charges for an item it stocks without limit (built on first use). */
