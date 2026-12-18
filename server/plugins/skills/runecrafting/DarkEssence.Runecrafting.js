@@ -33,6 +33,26 @@ const { pauseForLevelUp } = require("../SkillActions");
 const FRAGMENTS_META = "dark-essence-fragments";
 const FRAGMENTS_PER_BLOCK = 4;
 const MAX_FRAGMENTS = 108;
+/** Val: with "Val:rcEssenceAndAltarWizard" on (live server by default), up to 500 fragments are held. */
+const VAL_MAX_FRAGMENTS = 500;
+function maxFragments() {
+  let configured;
+  try {
+    configured = api?.getPluginConfig?.("Val:rcEssenceAndAltarWizard", undefined);
+  } catch {
+    configured = undefined;
+  }
+  if (typeof configured !== "boolean") {
+    try {
+      const pm = require("../../../dist/plugins/PluginManager").PluginManager;
+      configured = pm.getPluginConfig?.("Val:rcEssenceAndAltarWizard", undefined);
+    } catch {
+      configured = undefined;
+    }
+  }
+  const on = typeof configured === "boolean" ? configured : process.env.NODE_TEST_CONTEXT === undefined;
+  return on ? VAL_MAX_FRAGMENTS : MAX_FRAGMENTS;
+}
 const CHISEL_LEVEL = 38;
 const CHISEL_XP = 8;
 /** synth chisel (rsprox_transcripts/226/01672.txt). */
@@ -79,7 +99,7 @@ function chiselOne(player) {
   const blockSlot = inventory.getSlotForItemId(ids.block);
   if (blockSlot < 0 || !hasChisel(player)) return false;
   const held = heldFragments(player);
-  if (held + FRAGMENTS_PER_BLOCK > MAX_FRAGMENTS) {
+  if (held + FRAGMENTS_PER_BLOCK > maxFragments()) {
     itemBox(player, CAP_TEXT);
     return false;
   }
@@ -202,4 +222,4 @@ function attach(pluginApi) {
   api.onCustomEvent("items:never-kept-on-death", answerNeverKept);
 }
 
-module.exports = { attach, fragmentsIn, heldFragments, takeFragments, chiselOne, sessions, FRAGMENTS_META, MAX_FRAGMENTS };
+module.exports = { attach, fragmentsIn, heldFragments, takeFragments, chiselOne, sessions, FRAGMENTS_META, MAX_FRAGMENTS, VAL_MAX_FRAGMENTS, maxFragments };

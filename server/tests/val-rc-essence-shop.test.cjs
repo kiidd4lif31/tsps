@@ -394,7 +394,7 @@ test("switch off: Dark essence fragments are not in shops 44 or 21", () => {
 });
 
 for (const shopId of [SHOP44, SHOP21]) {
-  test("switch on: shop " + shopId + " sells Dark essence fragments at 2,000 each; Buy 1/10/50 add that many fragments to one item, capped at 108, no buyback", () => {
+  test("switch on: shop " + shopId + " sells Dark essence fragments at 2,000 each; Buy 1/10/50 add that many fragments to one item, capped at 500, no buyback", () => {
     setSwitch(SWITCH, true);
     Val._test.addStock();
     Val._test.installDarkFragmentsDelivery();
@@ -412,14 +412,22 @@ for (const shopId of [SHOP44, SHOP21]) {
     }
     assert.equal(1_000_000 - p.getInventory().getAmount(COINS), expected * 2_000, "charged 2,000 per fragment");
     ShopManager.handleItemContainerAction(p, { kind: "buy_sell", containerId: ShopManager.ITEMS_INTERFACE_ID,
-      slot: ShopManager.getOpenShop(p).stock.findIndex((e) => e.itemId === DARK), itemId: DARK, amount: 60 });
-    assert.equal(DarkEssence.heldFragments(p), 108, "Buy X 60 stops at 108: " + p.messages.join(" | "));
-    assert.equal(1_000_000 - p.getInventory().getAmount(COINS), 108 * 2_000, "charged only for the 47 delivered");
+      slot: ShopManager.getOpenShop(p).stock.findIndex((e) => e.itemId === DARK), itemId: DARK, amount: 500 });
+    assert.equal(DarkEssence.heldFragments(p), 500, "Buy X 500 stops at 500: " + p.messages.join(" | "));
+    assert.equal(1_000_000 - p.getInventory().getAmount(COINS), 61 * 2_000 + 439 * 2_000, "charged only for the 439 delivered");
     const coins = p.getInventory().getAmount(COINS);
     buy(p, shopId, DARK, "Buy 1");
-    assert.equal(DarkEssence.heldFragments(p), 108, "at the cap nothing more is bought");
+    assert.equal(DarkEssence.heldFragments(p), 500, "at the cap nothing more is bought");
     assert.equal(p.getInventory().getAmount(COINS), coins, "nothing charged at the cap");
     assert.equal(s.stock.get(DARK), UNLIMITED);
+    // All 500 bind at once at the Kourend Blood Altar and the Soul Altar.
+    for (const [altar, rune] of [[ZEAH.altar, BLOOD_RUNE], [[27980, 1813, 3853], 566]]) {
+      const q = player();
+      q.getInventory().add(new core.Item(DARK, 1, { "dark-essence-fragments": 500 }), false);
+      craft(q, altar);
+      assert.equal(q.getInventory().getAmount(rune), 500, "500 fragments bind into 500 runes " + rune + ": " + q.messages.join(" | "));
+      assert.equal(DarkEssence.heldFragments(q), 0);
+    }
 
     // Full inventory without fragments: refused, nothing charged.
     const full = player(100_000);
@@ -510,5 +518,62 @@ test("switch on: Medium, Large, Giant and Colossal pouches never degrade past th
     pouchAction(p, id, "Fill");
     assert.equal(Pouches._test.states(p)[key]?.amount ?? 0, Math.min(capacity, 27), key + " keeps capacity " + capacity);
   }
+  setSwitch(SWITCH, undefined);
+});
+
+test("fragment cap: 500 while the switch is on, the original 108 while it is off", () => {
+  setSwitch(SWITCH, true);
+  assert.equal(DarkEssence.maxFragments(), 500);
+  setSwitch(SWITCH, false);
+  assert.equal(DarkEssence.maxFragments(), 108);
+  setSwitch(SWITCH, undefined);
+  assert.equal(DarkEssence.maxFragments(), 108, "off under node --test");
+});
+
+test("fragment cap 500: chiselling goes past 108 up to 500 with the switch on, and stops at 108 with it off", () => {
+  const chisel = (p) => {
+    const inv = p.getInventory();
+    const a = inv.getSlotForItemId(1755), b = inv.getSlotForItemId(BLOCK);
+    return PM.emitItemOnItem({ player: p, usedItem: inv.getItems()[a], usedItemId: 1755, usedItemSlot: a,
+      usedWithItem: inv.getItems()[b], usedWithItemId: BLOCK, usedWithItemSlot: b, handled: false });
+  };
+  const BLOCK = core.ItemIdentifiers.DARK_ESSENCE_BLOCK;
+  const make = (held) => {
+    const p = player();
+    p.getSkillManager().setCurrentLevels(core.Skill.CRAFTING, 99);
+    p.getInventory().add(new Item(1755, 1), false);
+    p.getInventory().add(new core.Item(DARK, 1, { "dark-essence-fragments": held }), false);
+    p.getInventory().add(new Item(BLOCK, 2), false);
+    return p;
+  };
+  setSwitch(SWITCH, true);
+  const on = make(120);
+  chisel(on);
+  for (let i = 0; i < 12; i++) core.TaskManager.process();
+  assert.equal(DarkEssence.heldFragments(on), 128, "chiselling continues past 108: " + on.messages.join(" | "));
+  const nearCap = make(496);
+  chisel(nearCap);
+  for (let i = 0; i < 12; i++) core.TaskManager.process();
+  assert.equal(DarkEssence.heldFragments(nearCap), 500, "chiselling stops exactly at 500");
+  assert.equal(nearCap.getInventory().getAmount(BLOCK), 1);
+
+  setSwitch(SWITCH, false);
+  const off = make(108);
+  chisel(off);
+  for (let i = 0; i < 12; i++) core.TaskManager.process();
+  assert.equal(DarkEssence.heldFragments(off), 108, "switch off keeps the original 108 cap");
+  assert.equal(off.getInventory().getAmount(BLOCK), 2);
+  for (const p of [on, nearCap, off]) core.TaskManager.cancelTasks(p.getIndex());
+  setSwitch(SWITCH, undefined);
+});
+
+test("fragment cap 500: a saved 500-fragment item keeps its count when copied for saving", () => {
+  setSwitch(SWITCH, true);
+  const item = new core.Item(DARK, 1, { "dark-essence-fragments": 500 });
+  const saved = core.Item.migrateSavedMeta(core.Item.cloneMeta(JSON.parse(JSON.stringify(item.getMeta()))));
+  assert.equal(DarkEssence.fragmentsIn(new core.Item(DARK, 1, saved)), 500, "reloaded save keeps 500");
+  const roundTrip = saved;
+  assert.equal(roundTrip["dark-essence-fragments"], 500);
+  assert.equal(DarkEssence.fragmentsIn(item), 500);
   setSwitch(SWITCH, undefined);
 });

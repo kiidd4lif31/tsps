@@ -67,7 +67,7 @@ const POUCH_FORMS = new Set([
 const DARK_ESSENCE_FRAGMENTS = 7938;
 const DARK_FRAGMENTS_PRICE = 2_000;
 /** DarkEssence.Runecrafting's cap: no more than 108 fragments are held. */
-const MAX_FRAGMENTS = 108;
+const MAX_FRAGMENTS = 500; // DarkEssence.Runecrafting allows 500 while this switch is on (108 otherwise).
 const FRAGMENTS_META = "dark-essence-fragments";
 const DARK_STOCK = [[DARK_ESSENCE_FRAGMENTS, DARK_FRAGMENTS_PRICE]];
 const SHOP_STOCK = [...ESSENCE_STOCK, ...POUCH_STOCK, ...DARK_STOCK];
