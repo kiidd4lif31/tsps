@@ -607,12 +607,87 @@ test("fishing (real Harpoon and barbarian Use-rod): raw fish and leaping fish ar
   const d = NpcDefinition.forId(leaping);
   const click = d.getActions().findIndex((a) => a && /use-rod/i.test(a)) + 1;
   await fishAt(t, q, leaping, "Use-rod", click, [3104, 3424], [11323, 314], 80);
+  // MAR-124: with the switch on, barbarian fishing gives no leaping fish (covered in the MAR-124 test below).
   const leap = [11328, 11330, 11332].map((id) => [id, amount(q, id)]).filter(([, n]) => n > 0);
-  assert.ok(leap.length > 0, "caught leaping fish: " + q.messages.slice(-5).join(" | "));
+  assert.equal(leap.length, 0, "no leaping fish given: " + q.messages.slice(-5).join(" | "));
+  assert.ok(xpOf(q, core.Skill.STRENGTH) > 0, "barbarian catches happened (Strength XP)");
+  // Switch off: leaping fish are caught as usual, credited and bought at 5x.
+  setSwitch(false);
+  const h = player();
+  const w = h.player;
+  t.after(() => { w.setRegistered(false); core.TaskManager.cancelTasks(w.getIndex()); });
+  w.setAttribute("barbarian-training", { fishingRod: 2 });
+  await fishAt(t, w, leaping, "Use-rod", click, [3104, 3424], [11323, 314], 80);
+  const leapOff = [11328, 11330, 11332].map((id) => [id, amount(w, id)]).filter(([, n]) => n > 0);
+  assert.ok(leapOff.length > 0, "switch off: caught leaping fish: " + w.messages.slice(-5).join(" | "));
   let expectLeap = 0;
-  for (const [id, n] of leap) { assert.equal(earned(q, id), n, "earned leaping " + id); expectLeap += n * V.PRICES.get(id).price; }
-  const r2 = V.sellAll(q);
-  assert.equal(r2.coins, expectLeap, "leaping fish paid at 5x");
+  // (Earned-allowance crediting only happens with the switch on, so it is not checked here.)
+  setSwitch(undefined);
+});
+
+// ------------------------------------------------------------------ MAR-124: barbarian fishing, no fish + 2x XP
+
+const LEAPING = [11328, 11330, 11332];
+const xpOf = (p, skill) => p.getSkillManager().getExperience(skill);
+const leapingHeld = (p) => LEAPING.reduce((n, id) => n + amount(p, id), 0);
+
+async function barbarianFish(t, p, ticks, fill = false) {
+  const leaping = leapingSpotId();
+  const d = NpcDefinition.forId(leaping);
+  const click = d.getActions().findIndex((a) => a && /use-rod/i.test(a)) + 1;
+  core.RegionManager.loadMapFiles(3104, 3424);
+  p.setLocation(new Location(3104, 3424, 0));
+  p.needsPlacement = false;
+  give(p, 11323, 1);
+  give(p, 314, 500);
+  p.setAttribute("barbarian-training", { fishingRod: 2 }); // Otto's rod training, so the switch-off runs can fish
+  if (fill) while (p.getInventory().getFreeSlots() > 0) give(p, 1511, 1);
+  const npc = core.NPC.create(leaping, new Location(3105, 3424, 0));
+  assert.equal(World.getNpcs().add(npc), true);
+  npc.setNeedsPlacement(false);
+  t.after(() => { if (npc.isRegistered()) World.getNpcs().remove(npc); });
+  t.mock.method(Math, "random", () => 0.002);
+  PM.emitNpcInteraction({ player: p, npc, npcId: leaping, option: "Use-rod", clickType: click, handled: false });
+  for (let i = 0; i < ticks; i++) { core.TaskManager.processWalkTo(p.getIndex()); p.getMovementQueue().process(); core.TaskManager.process(); }
+  t.mock.restoreAll();
+}
+
+test("MAR-124 barbarian fishing (switch on): no leaping fish, full inventory keeps fishing, 2x Fishing/Strength/Agility XP", async (t) => {
+  const run = async (on, fill) => {
+    setSwitch(on ? true : false);
+    const p = player().player;
+    t.after(() => { p.setRegistered(false); core.TaskManager.cancelTasks(p.getIndex()); });
+    p.spam = [];
+    const ps = p.getPacketSender();
+    const typed = ps.sendTypedMessage.bind(ps);
+    ps.sendTypedMessage = (type, text, ...rest) => { p.spam.push(String(text)); return typed(type, text, ...rest); };
+    const before = [core.Skill.FISHING, core.Skill.STRENGTH, core.Skill.AGILITY].map((s) => xpOf(p, s));
+    await barbarianFish(t, p, 80, fill);
+    const gained = [core.Skill.FISHING, core.Skill.STRENGTH, core.Skill.AGILITY].map((s, i) => xpOf(p, s) - before[i]);
+    return { p, gained, fish: leapingHeld(p), catches: p.spam.filter((m) => /^You catch /.test(m)).length };
+  };
+  const off = await run(false, false); 
+  assert.ok(off.fish > 0, "switch off: leaping fish go to the inventory");
+  for (const [i, name] of ["Fishing", "Strength", "Agility"].entries()) assert.ok(off.gained[i] > 0, "switch off " + name + " XP");
+
+  const on = await run(true, false);
+  assert.equal(on.fish, 0, "switch on: no leaping fish in the inventory");
+  assert.ok(on.gained[1] > 0, "switch on: catches happened: " + on.p.messages.slice(-5).join(" | "));
+  for (const id of LEAPING) assert.equal(earned(on.p, id), 0, "nothing credited to the Resource Buyer");
+  for (const [i, name] of ["Fishing", "Strength", "Agility"].entries()) {
+    assert.ok(Math.abs(on.gained[i] / on.catches - 2 * (off.gained[i] / off.catches)) < 1e-6,
+      name + " XP per catch doubled: off " + off.gained[i] / off.catches + " on " + on.gained[i] / on.catches);
+  }
+
+  const full = await run(true, true);
+  assert.equal(full.p.getInventory().getFreeSlots(), 0, "inventory is full");
+  assert.ok(full.gained[1] >= on.gained[1], "full inventory keeps barbarian fishing: " + full.p.messages.slice(-5).join(" | "));
+  assert.equal(full.fish, 0);
+  assert.ok(!full.p.messages.some((m) => /can't carry any more fish/.test(m)), "no inventory-full stop");
+  assert.ok(full.gained[0] > 0 && full.gained[1] > 0 && full.gained[2] > 0, "XP with a full inventory");
+
+  const fullOff = await run(false, true);
+  assert.equal(fullOff.fish, 0, "switch off: full inventory stops barbarian fishing as usual");
   setSwitch(undefined);
 });
 

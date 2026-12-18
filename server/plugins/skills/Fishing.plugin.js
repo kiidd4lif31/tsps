@@ -931,6 +931,31 @@ function statement(player, text) {
   player.getDialogueManager().startDialogues(new DialogueChainBuilder().add(new StatementDialogue(0, text), new EndDialogue(1)));
 }
 
+// Val (MAR-124): while "Val:unlimitedGatheringAndBuyer" is on (unset in world.json: ON live outside node --test,
+// OFF under node --test), barbarian rod fishing gives no leaping fish (nothing to the inventory or fish barrel, no
+// Spirit angler / Rada's blessing / spirit flakes / bonus extra) and works with a full inventory, and each catch
+// gives 2x Fishing, Strength and Agility XP.
+const VAL_BARBARIAN_SWITCH = "Val:unlimitedGatheringAndBuyer";
+const VAL_BARBARIAN_XP_MULTIPLIER = 2;
+function valBarbarianXpOnly() {
+  let pm = null;
+  try { pm = require("../../dist/plugins/PluginManager").PluginManager; } catch {
+    try { pm = require("../../src/main/typescript/elvarg/plugins/PluginManager").PluginManager; } catch { pm = null; }
+  }
+  if (pm && typeof pm.getPluginConfig === "function") {
+    const configured = pm.getPluginConfig(VAL_BARBARIAN_SWITCH, undefined);
+    if (typeof configured === "boolean") return configured;
+  }
+  return process.env.NODE_TEST_CONTEXT === undefined;
+}
+function valNoLeapingFish(fish) {
+  return fish != null && (fish.id === ItemIds.LEAPING_TROUT || fish.id === ItemIds.LEAPING_SALMON
+    || fish.id === ItemIds.LEAPING_STURGEON) && valBarbarianXpOnly();
+}
+function valBarbarianTool(tool) {
+  return tool === TOOLS.BARBARIAN_ROD && valBarbarianXpOnly();
+}
+
 /** Whether this fish has somewhere to go: a free slot, its own stack, or an open fish barrel. */
 function hasRoom(player, fish) {
   const inventory = player.getInventory();
@@ -941,6 +966,7 @@ function hasRoom(player, fish) {
 /** A full inventory only stops fishing when the catch has nowhere to stack. */
 function inventoryBlocks(player, tool) {
   const inventory = player.getInventory();
+  if (valBarbarianTool(tool)) return false; // Val (MAR-124): no fish given, so a full inventory never stops it.
   return inventory.isFull() &&
     !tool.fish.some((fish) => inventory.contains(fish.id) && pluginApi.core.ItemDefinition.forId(fish.id).isStackable()) &&
     !tool.fish.some((fish) => storageRoom(player, fish.id));
@@ -966,6 +992,7 @@ function landExtra(player, tool, variant, fish, amount, flaked) {
     if (message) spam(player, message);
     return;
   }
+  if (valNoLeapingFish(fish)) return; // Val (MAR-124)
   if (!hasRoom(player, fish)) return;
   giveCatch(player, fish.id, amount, 0, tool);
   countFish(player, amount);
@@ -979,13 +1006,16 @@ function landCatch(player, tool, variant, caught, spotId = null) {
   const landed = [];
   for (const kind of caught) {
     const fish = bigOrFish(kind);
-    if (!hasRoom(player, fish)) break;
+    const released = valNoLeapingFish(fish); // Val (MAR-124)
+    if (!released && !hasRoom(player, fish)) break;
     const amount = fish.amount(player);
     const flaked = tool !== TOOLS.PARK_NET && SpiritFlakes.consumeFlake(player);
     const regularCatch = !fish.junk && spotId !== NpcIds.FISHING_SPOT_43;
-    const xp = fish.experience * xpMultiplier;
+    const xp = fish.experience * xpMultiplier * (released ? VAL_BARBARIAN_XP_MULTIPLIER : 1);
     let credited = 0;
-    if (!variant.infernal || !InfernalHarpoon.tryCookFish(player, fish.id)) {
+    if (released) {
+      spam(player, "You catch " + fish.caught + " and release it.");
+    } else if (!variant.infernal || !InfernalHarpoon.tryCookFish(player, fish.id)) {
       credited = giveCatch(player, fish.id, amount, xp, tool);
       spam(player, fish.message(amount));
       // Junk (a casket, an old boot) is no fish, so it is its own event: "fishing:junk"
@@ -1002,7 +1032,7 @@ function landCatch(player, tool, variant, caught, spotId = null) {
     player.getSkillManager().addExperiences(Skill.FISHING, regularCatch
       ? actionExperience(pluginApi, player, "FISHING", fish.id, xp) : xp);
     for (const [skill, xp] of fish.extraXp) {
-      player.getSkillManager().addExperiences(skill, xp);
+      player.getSkillManager().addExperiences(skill, released ? xp * VAL_BARBARIAN_XP_MULTIPLIER : xp);
     }
   }
   // Rada's blessing and the flakes roll once for each fish, after the whole catch has its slots.

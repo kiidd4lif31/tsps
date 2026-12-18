@@ -359,3 +359,60 @@ test("Edgeville shops 40-45 keep every item and price, now grouped by set, tier 
   assert.equal(ids(41).length, 83);
   assert.equal(ids(43).length, 47);
 });
+
+// ------------------------------------------------------------------ MAR-124: barbarian fishing gives no fish, 2x XP, tokens still accrue
+
+function leapingSpotId() {
+  for (let id = 0; id < 17005; id++) {
+    const d = NpcDefinition.forId(id);
+    if (!d || !/fishing spot/i.test(d.getName?.() ?? "")) continue;
+    if ((d.getActions?.() ?? []).some((a) => a && /use-rod/i.test(a))) return id;
+  }
+  return null;
+}
+
+test("MAR-124 barbarian fishing: Spirit angler double never adds a leaping fish, and Skilling tokens still accrue from its XP", async (t) => {
+  setSwitch(true);
+  switches.set("Val:unlimitedGatheringAndBuyer", true);
+  V.setRandom(() => 0); // every Spirit angler double roll procs
+  try {
+    const leaping = leapingSpotId();
+    assert.ok(leaping, "found a Use-rod (barbarian) fishing spot");
+    const d = NpcDefinition.forId(leaping);
+    const click = d.getActions().findIndex((a) => a && /use-rod/i.test(a)) + 1;
+    const results = {};
+    for (const on of [false, true]) {
+      switches.set("Val:unlimitedGatheringAndBuyer", on);
+      const p = player();
+      t.after(() => { p.setRegistered(false); core.TaskManager.cancelTasks(p.getIndex()); });
+      for (const skill of core.Skill.values()) { p.getSkillManager().setMaxLevel(skill, 99); p.getSkillManager().setCurrentLevel(skill, 99, true); }
+      equipPieces(p, V.OUTFITS.find((o) => o.key === "spiritAngler"), 4);
+      core.RegionManager.loadMapFiles(3104, 3424);
+      p.setLocation(new Location(3104, 3424, 0));
+      p.needsPlacement = false;
+      p.getInventory().add(new Item(11323, 1), false);
+      p.getInventory().add(new Item(314, 500), false);
+      p.setAttribute("barbarian-training", { fishingRod: 2 });
+      const npc = core.NPC.create(leaping, new Location(3105, 3424, 0));
+      assert.equal(World.getNpcs().add(npc), true);
+      npc.setNeedsPlacement(false);
+      t.after(() => { if (npc.isRegistered()) World.getNpcs().remove(npc); });
+      const fishBefore = p.getSkillManager().getExperience(core.Skill.FISHING);
+      t.mock.method(Math, "random", () => 0.002);
+      PM.emitNpcInteraction({ player: p, npc, npcId: leaping, option: "Use-rod", clickType: click, handled: false });
+      for (let i = 0; i < 80; i++) { core.TaskManager.processWalkTo(p.getIndex()); p.getMovementQueue().process(); core.TaskManager.process(); }
+      t.mock.restoreAll();
+      const leap = [11328, 11329, 11330, 11331, 11332, 11333].reduce((n, id) => n + amount(p, id), 0);
+      const progress = (Number(p.getAttribute("val:skillingTokenProgress")) || 0) + amount(p, 50010) * 600;
+      results[on] = { leap, fishXp: p.getSkillManager().getExperience(core.Skill.FISHING) - fishBefore, progress, tokens: amount(p, 50010), messages: p.messages.slice(-4) };
+    }
+    assert.ok(results[false].leap > 0, "switch off: leaping fish (and Spirit angler extras) as usual");
+    assert.equal(results[true].leap, 0, "switch on: no leaping fish, even with a full Spirit angler outfit always proccing: " + results[true].messages.join(" | "));
+    assert.ok(results[true].fishXp > 0, "switch on: Fishing XP granted");
+    assert.ok(results[true].progress > 0, "switch on: Skilling token progress accrues from barbarian fishing XP");
+  } finally {
+    V.setRandom(null);
+    switches.delete("Val:unlimitedGatheringAndBuyer");
+    setSwitch(undefined);
+  }
+});
