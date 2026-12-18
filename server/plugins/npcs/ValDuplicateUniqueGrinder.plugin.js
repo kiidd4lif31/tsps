@@ -5,8 +5,8 @@
  * tradeable Boss mystery box (custom item 50007).
  *
  * Access:
- * - Custom NPC 50006 ("Unique Grinder") at Edgeville home (3102, 3506, 0), beside the Endgame Armour
- *   Merchant (3101, 3506): Talk-to / Exchange opens the grinder menu, or use an eligible item directly
+ * - Custom NPC 50006 ("Unique Grinder") at Edgeville home (3099, 3506, 0), beside the Endgame Armour
+ *   Merchant (3098, 3506): Talk-to / Exchange opens the grinder menu, or use an eligible item directly
  *   on the NPC to grind it.
  * - Command ::grinder (::grinder, ::grinder grind [itemId], ::grinder buy [qty], ::grinder list).
  *
@@ -260,7 +260,7 @@ function sendStatus(player) {
     "Boss mystery box: <col=ff981f>" + BOX_COST + " pts</col> (can buy " + affordable + ")."
   );
   player.sendMessage(
-    "Use ::grinder grind, ::grinder buy [qty], ::grinder list, or use an eligible unique on the Unique Grinder at Edgeville (3102, 3506)."
+    "Use ::grinder grind, ::grinder buy [qty], ::grinder list, or use an eligible unique on the Unique Grinder at Edgeville (3099, 3506)."
   );
 }
 
@@ -309,7 +309,7 @@ module.exports = {
       type: "boolean",
       label: "Enable Duplicate Unique Grinder",
       defaultText: "On for Val's live server when unset; off under node --test",
-      help: "Enables the Unique Grinder NPC (50006) at Edgeville (3102, 3506) and ::grinder command.",
+      help: "Enables the Unique Grinder NPC (50006) at Edgeville (3099, 3506) and ::grinder command.",
     },
   },
   // Exported for targeted tests

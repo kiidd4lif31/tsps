@@ -12,6 +12,11 @@
  *     * Option 2 ("Last-teleport", right-click): teleports directly to the player's last used teleport.
  * - Moves the Edgeville Emblem Trader (NPC 308) 2 tiles south from (3096, 3505, 0) to (3096, 3503, 0)
  *   so he no longer overlaps the shopkeepers along y=3506.
+ * - MAR-108: Moves all 10 Edgeville shop-row NPCs 3 tiles west, still shoulder to shoulder along y=3506:
+ *   Vannaka (403), Elven Crystal Merchant (50003), Wizard Akutha (3247), Untradeables (50002), Lowe (2883),
+ *   Fishmonger (775), Farmer Bea (3218), Partyhat Merchant (50004), Endgame Armour Merchant (50005) and
+ *   Unique Grinder (50006) move from x=3093..3102 to x=3090..3099 (z=0, wanderRadius 0, facing South).
+ *   npc-spawns-custom.json is left unchanged; the old spawns are vetoed via onCanSpawnNpc.
  */
 
 const SWITCH = "Val:edgevilleLayout";
@@ -31,6 +36,22 @@ const TREE_POS = { x: 3086, y: 3500, z: 0, type: 10, face: 0, sizeX: 2, sizeY: 2
 const EMBLEM_TRADER_ID = 308;
 const OLD_EMBLEM_TRADER = { x: 3096, y: 3505, z: 0 };
 const NEW_EMBLEM_TRADER = { x: 3096, y: 3503, z: 0 };
+
+const SHOP_ROW_Y = 3506;
+const SHOP_ROW_SHIFT_X = -3;
+// West to east, in the same order as the original row.
+const SHOP_ROW = [
+  { name: "Vannaka", id: 403, oldX: 3093 },
+  { name: "Elven Crystal Merchant", id: 50003, oldX: 3094 },
+  { name: "Wizard Akutha", id: 3247, oldX: 3095 },
+  { name: "Untradeables", id: 50002, oldX: 3096 },
+  { name: "Lowe", id: 2883, oldX: 3097 },
+  { name: "Fishmonger", id: 775, oldX: 3098 },
+  { name: "Farmer Bea", id: 3218, oldX: 3099 },
+  { name: "Partyhat Merchant", id: 50004, oldX: 3100 },
+  { name: "Endgame Armour Merchant", id: 50005, oldX: 3101 },
+  { name: "Unique Grinder", id: 50006, oldX: 3102 },
+].map((entry) => ({ ...entry, newX: entry.oldX + SHOP_ROW_SHIFT_X, y: SHOP_ROW_Y, z: 0 }));
 
 const EDGEVILLE_TELEPORT_SPAWNS = [
   { label: "world.spawn / ::home / respawn", x: 3089, y: 3502, z: 0 },
@@ -116,6 +137,34 @@ function applyLayout(core) {
       World.getNpcs().add(emblemTrader);
     }
   }
+
+  // 4. MAR-108: move the 10 shop-row NPCs 3 tiles west, (3093..3102, 3506) -> (3090..3099, 3506)
+  if (NPC && World) {
+    const atNewSpot = new Set();
+    const npcs = World.getNpcs?.();
+    if (npcs) {
+      for (const npc of Array.from(npcs)) {
+        if (!npc) continue;
+        const pos = npc.getSpawnPosition?.() ?? npc.getLocation?.();
+        if (!pos || pos.getZ() !== 0 || pos.getY() !== SHOP_ROW_Y) continue;
+        const id = npc.getId?.();
+        const entry = SHOP_ROW.find((e) => e.id === id);
+        if (!entry) continue;
+        if (pos.getX() === entry.newX) {
+          atNewSpot.add(id);
+        } else if (pos.getX() === entry.oldX) {
+          World.getNpcs().remove(npc);
+        }
+      }
+    }
+    for (const entry of SHOP_ROW) {
+      if (atNewSpot.has(entry.id)) continue;
+      const npc = NPC.create(entry.id, new Location(entry.newX, entry.y, entry.z));
+      npc.getMovementCoordinator?.()?.setRadius?.(0);
+      if (Direction?.SOUTH) npc.setFace?.(Direction.SOUTH);
+      World.getNpcs().add(npc);
+    }
+  }
   return true;
 }
 
@@ -143,17 +192,21 @@ function handleCanSpawnNpc(event) {
     event.allow = false;
     return;
   }
+  if (loc.getY() === SHOP_ROW_Y && SHOP_ROW.some((e) => e.id === event.npcId && e.oldX === loc.getX())) {
+    event.allow = false;
+    return;
+  }
 }
 
 module.exports = {
   name: "ValEdgevilleLayout",
-  description: "Moves the Edgeville Ornate pool of Rejuvenation between the two buildings, swaps the Teleport Wizard for a Spiritual Fairy Tree (left-click teleports, right-click last teleport), and moves the Emblem Trader 2 tiles south.",
+  description: "Moves the Edgeville Ornate pool of Rejuvenation between the two buildings, swaps the Teleport Wizard for a Spiritual Fairy Tree (left-click teleports, right-click last teleport), moves the Emblem Trader 2 tiles south, and moves the 10 shop-row NPCs 3 tiles west.",
   config: {
     [SWITCH]: {
       type: "boolean",
       label: "Val's Edgeville home layout polish",
       defaultText: "On for Val's live server when unset; off under the base unit tests",
-      help: "Moves the Ornate pool of Rejuvenation to (3087, 3504), replaces the Teleport Wizard with a Spiritual Fairy Tree at (3086, 3500), and moves the Emblem Trader 2 tiles south to (3096, 3503).",
+      help: "Moves the Ornate pool of Rejuvenation to (3087, 3504), replaces the Teleport Wizard with a Spiritual Fairy Tree at (3086, 3500), moves the Emblem Trader 2 tiles south to (3096, 3503), and moves the 10 shop-row NPCs 3 tiles west from x=3093..3102 to x=3090..3099 along y=3506.",
     },
   },
   register(pluginApi) {
@@ -179,6 +232,9 @@ module.exports = {
     EMBLEM_TRADER_ID,
     OLD_EMBLEM_TRADER,
     NEW_EMBLEM_TRADER,
+    SHOP_ROW_Y,
+    SHOP_ROW_SHIFT_X,
+    SHOP_ROW,
     EDGEVILLE_TELEPORT_SPAWNS,
     isEnabled,
     applyLayout,
