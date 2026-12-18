@@ -373,3 +373,142 @@ for (const essence of [PURE, DAEYALT]) {
     setSwitch(SWITCH, undefined);
   });
 }
+
+// Val follow-up: Dark essence fragments (7938) at 2,000 each; the wizard's "Zeah Blood Altar"; pouches never degrade.
+const DarkEssence = require("../plugins/skills/runecrafting/DarkEssence.Runecrafting");
+const DARK = 7938, BLOOD_RUNE = 565;
+const ZEAH = Val._test.ALTARS.find((a) => a.key === "blood-kourend");
+
+test("the wizard labels the Kourend Blood Altar 'Zeah Blood Altar'", () => {
+  assert.equal(ZEAH.label, "Zeah Blood Altar");
+  assert.deepEqual(ZEAH.tile, [1716, 3827, 0]);
+});
+
+test("switch off: Dark essence fragments are not in shops 44 or 21", () => {
+  // Runs before any switch-on test adds stock only if placed first; check via a fresh addStock with the switch off
+  // on shops that never had it is not possible after later tests, so this asserts addStock adds nothing while off.
+  setSwitch(SWITCH, undefined);
+  const beforeState = [SHOP44, SHOP21].map((id) => ShopManager.shopsById.get(id).originalAmounts.has(DARK));
+  Val._test.addStock();
+  [SHOP44, SHOP21].forEach((id, i) => assert.equal(ShopManager.shopsById.get(id).originalAmounts.has(DARK), beforeState[i]));
+});
+
+for (const shopId of [SHOP44, SHOP21]) {
+  test("switch on: shop " + shopId + " sells Dark essence fragments at 2,000 each; Buy 1/10/50 add that many fragments to one item, capped at 108, no buyback", () => {
+    setSwitch(SWITCH, true);
+    Val._test.addStock();
+    Val._test.installDarkFragmentsDelivery();
+    const s = ShopManager.shopsById.get(shopId);
+    assert.equal(s.originalAmounts.get(DARK), UNLIMITED);
+    assert.equal(s.itemPrices.get(DARK), 2_000);
+    assert.equal(s.order.filter((x) => x === DARK).length, 1);
+    const p = player(1_000_000);
+    let expected = 0;
+    for (const [option, n] of [["Buy 1", 1], ["Buy 10", 10], ["Buy 50", 50]]) {
+      buy(p, shopId, DARK, option);
+      expected += n;
+      assert.equal(DarkEssence.heldFragments(p), expected, option + ": " + p.messages.join(" | "));
+      assert.equal(p.getInventory().getAmount(DARK), 1, "one fragments item");
+    }
+    assert.equal(1_000_000 - p.getInventory().getAmount(COINS), expected * 2_000, "charged 2,000 per fragment");
+    ShopManager.handleItemContainerAction(p, { kind: "buy_sell", containerId: ShopManager.ITEMS_INTERFACE_ID,
+      slot: ShopManager.getOpenShop(p).stock.findIndex((e) => e.itemId === DARK), itemId: DARK, amount: 60 });
+    assert.equal(DarkEssence.heldFragments(p), 108, "Buy X 60 stops at 108: " + p.messages.join(" | "));
+    assert.equal(1_000_000 - p.getInventory().getAmount(COINS), 108 * 2_000, "charged only for the 47 delivered");
+    const coins = p.getInventory().getAmount(COINS);
+    buy(p, shopId, DARK, "Buy 1");
+    assert.equal(DarkEssence.heldFragments(p), 108, "at the cap nothing more is bought");
+    assert.equal(p.getInventory().getAmount(COINS), coins, "nothing charged at the cap");
+    assert.equal(s.stock.get(DARK), UNLIMITED);
+
+    // Full inventory without fragments: refused, nothing charged.
+    const full = player(100_000);
+    while (full.getInventory().getFreeSlots() > 0) full.getInventory().add(new Item(1511, 1), false);
+    buy(full, shopId, DARK, "Buy 10");
+    assert.equal(DarkEssence.heldFragments(full), 0);
+    assert.equal(full.getInventory().getAmount(COINS), 100_000);
+    // Full inventory already holding fragments: added to them.
+    const fullHeld = player(100_000);
+    fullHeld.getInventory().add(new core.Item(DARK, 1, { "dark-essence-fragments": 5 }), false);
+    while (fullHeld.getInventory().getFreeSlots() > 0) fullHeld.getInventory().add(new Item(1511, 1), false);
+    buy(fullHeld, shopId, DARK, "Buy 10");
+    assert.equal(DarkEssence.heldFragments(fullHeld), 15, fullHeld.messages.join(" | "));
+
+    const seller = player(0);
+    seller.getInventory().add(new core.Item(DARK, 1, { "dark-essence-fragments": 4 }), false);
+    sell(seller, shopId, DARK);
+    assert.equal(seller.getInventory().getAmount(DARK), 1, "buyback refused");
+    assert.equal(seller.getInventory().getAmount(COINS), 0);
+    setSwitch(SWITCH, undefined);
+  });
+}
+
+test("bought Dark essence fragments craft the same number of Blood runes at the wizard's Zeah Blood Altar, 23.8 x N x 15 XP at 98 Runecrafting", () => {
+  setSwitch(SWITCH, true);
+  Val._test.addStock();
+  Val._test.installDarkFragmentsDelivery();
+  Val._test.spawnWizard();
+  const wizard = wizards()[0];
+  for (const [option, n] of [["Buy 1", 1], ["Buy 10", 10], ["Buy 50", 50]]) {
+    const p = player(1_000_000);
+    p.getSkillManager().setMaxLevel(Skill.RUNECRAFTING, 98);
+    p.getSkillManager().setCurrentLevel(Skill.RUNECRAFTING, 98, true);
+    buy(p, SHOP44, DARK, option);
+    assert.equal(DarkEssence.heldFragments(p), n);
+    const rcBefore = p.getSkillManager().getExperience(Skill.RUNECRAFTING);
+    ShopManager.close(p);
+    p.setStatus?.(core.PlayerStatus.NONE);
+    p.getDialogueManager().reset();
+    p.setInterfaceId?.(0);
+    Val._test.talkToWizard({ player: p, npc: wizard, npcId: wizard.getId(), clickType: 1, handled: false });
+    const i = Val._test.ALTARS.indexOf(ZEAH);
+    const page = Math.floor(i / Val._test.PAGE_SIZE);
+    Val._test.showPage(p, page);
+    const menu = p.getDialogueManager().getCurrent();
+    const choice = (i % Val._test.PAGE_SIZE) + 1;
+    assert.equal(menu.getOptions()[choice - 1], "Zeah Blood Altar");
+    p.getDialogueManager().handleResume(core.OptionDialogue.OPTIONS_WIDGET_ID, choice);
+    p.getDialogueManager().close?.();
+    p.getPacketSender().sendInterfaceRemoval?.();
+    if (p.getLocation().getX() !== 1716) Val._test.teleportToAltar(p, ZEAH);
+    for (let t = 0; t < 8; t++) core.TaskManager.process();
+    assert.deepEqual([p.getLocation().getX(), p.getLocation().getY()], [1716, 3827], p.messages.join(" | "));
+    craft(p, ZEAH.altar);
+    assert.equal(p.getInventory().getAmount(BLOOD_RUNE), n, option + " crafts " + n + " Blood runes: " + p.messages.join(" | "));
+    assert.equal(p.getInventory().getAmount(DARK), 0, "fragments used up");
+    assert.equal(p.xp.length, 1);
+    assert.ok(Math.abs(p.xp[0] - 23.8 * n) < 1e-6, "base XP " + p.xp[0] + " vs " + 23.8 * n);
+    // The RC XP actually gained carries Val's 15x skilling rate below 99 (23.8 x N x 15).
+    const gained = p.getSkillManager().getExperience(Skill.RUNECRAFTING) - rcBefore;
+    // 15x skilling rate below 99, doubled while a Double XP Weekend is running (today, Fri Dec 18 2026, is one).
+    const rate = gained / (23.8 * n);
+    assert.ok(Math.abs(rate - 15) < 0.01 || Math.abs(rate - 30) < 0.01, "XP rate " + rate + " (gained " + gained + ")");
+  }
+  setSwitch(SWITCH, undefined);
+});
+
+test("switch on: Medium, Large, Giant and Colossal pouches never degrade past their thresholds and keep full capacity", () => {
+  setSwitch(SWITCH, true);
+  const pouches = [[5510, "medium", 6, 5511], [5512, "large", 9, 5513], [5514, "giant", 12, 5515], [26784, "colossal", 40, null]];
+  for (const [id, key, capacity, degraded] of pouches) {
+    const p = player();
+    p.getInventory().add(new Item(id, 1), false);
+    for (let round = 0; round < 80; round++) {
+      const inv = p.getInventory();
+      for (const item of inv.getItems().slice()) if (item && item.getId() === PURE) inv.delete(PURE, item.getAmount());
+      while (inv.getFreeSlots() > 0) inv.add(new Item(PURE, 1), false);
+      pouchAction(p, id, "Fill");
+      pouchAction(p, id, "Empty");
+    }
+    assert.equal(p.getInventory().getAmount(id), 1, key + " still intact: " + p.messages.slice(-3).join(" | "));
+    if (degraded) assert.equal(p.getInventory().getAmount(degraded), 0, key + " not degraded");
+    assert.ok(!p.messages.some((m) => m.includes("decayed")), key + " no decay message");
+    assert.equal(Pouches._test.states(p)[key]?.decay ?? 0, 0, key + " decay counter");
+    const inv = p.getInventory();
+    for (const item of inv.getItems().slice()) if (item && item.getId() === PURE) inv.delete(PURE, item.getAmount());
+    while (inv.getFreeSlots() > 0) inv.add(new Item(PURE, 1), false);
+    pouchAction(p, id, "Fill");
+    assert.equal(Pouches._test.states(p)[key]?.amount ?? 0, Math.min(capacity, 27), key + " keeps capacity " + capacity);
+  }
+  setSwitch(SWITCH, undefined);
+});

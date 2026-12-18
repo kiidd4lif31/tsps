@@ -11,6 +11,11 @@
  * - Follow-up: shops 44 and 21 also sell the Small (5509), Medium (5510), Large (5512), Giant (5514) and Colossal
  *   (26784) essence pouches for 1,000,000 coins each, unlimited stock, delivered unnoted (they have no noted form).
  *   Neither shop buys any pouch copy (degraded forms included) back.
+ * - Follow-up: shops 44 and 21 also sell Dark essence fragments (7938) for 2,000 coins each, unlimited stock, no
+ *   buyback. The fragments are one never-stacking item carrying its count, so a purchase adds the bought number to
+ *   the fragments item held (or gives one holding them), up to the 108 cap, charged only for what is delivered.
+ * - Follow-up: essence pouches (Medium, Large, Giant, Colossal) never degrade while this switch is on
+ *   (Pouches.Runecrafting).
  * - Runecrafting itself already binds Daeyalt essence at every altar that binds pure essence (and at Ourania) for
  *   1.5 times the XP (Runecrafting.plugin.js), so it needs no change.
  * - A "Wizard" (NPC 4399, Talk-to) stands in the Edgeville hub at (3089, 3500, 0), two tiles south of world spawn.
@@ -58,7 +63,14 @@ const POUCH_FORMS = new Set([
   6819, 17178, 19238, 19239, 19240, 19241, // other pouch copies / placeholders
   26785, 26786, 26787, 26906, 26907, // degraded colossal pouch forms
 ]);
-const SHOP_STOCK = [...ESSENCE_STOCK, ...POUCH_STOCK];
+// Val follow-up: Dark essence fragments for Kourend's Blood and Soul altars, 2,000 coins each.
+const DARK_ESSENCE_FRAGMENTS = 7938;
+const DARK_FRAGMENTS_PRICE = 2_000;
+/** DarkEssence.Runecrafting's cap: no more than 108 fragments are held. */
+const MAX_FRAGMENTS = 108;
+const FRAGMENTS_META = "dark-essence-fragments";
+const DARK_STOCK = [[DARK_ESSENCE_FRAGMENTS, DARK_FRAGMENTS_PRICE]];
+const SHOP_STOCK = [...ESSENCE_STOCK, ...POUCH_STOCK, ...DARK_STOCK];
 
 const WIZARD_ID = 4399;
 const WIZARD_NAME = "Wizard";
@@ -83,7 +95,7 @@ const ALTARS = [
   { key: "law", label: "Law altar", altar: [34767, 2463, 4831], tile: [2464, 4830, 0], essence: "pure" },
   { key: "death", label: "Death altar", altar: [34770, 2204, 4835], tile: [2205, 4834, 0], essence: "pure" },
   { key: "blood", label: "Blood altar", altar: [43479, 3231, 4831], tile: [3232, 4830, 0], essence: "pure" },
-  { key: "blood-kourend", label: "Blood altar (Kourend)", altar: [27978, 1715, 3828], tile: [1716, 3827, 0], essence: "dark" },
+  { key: "blood-kourend", label: "Zeah Blood Altar", altar: [27978, 1715, 3828], tile: [1716, 3827, 0], essence: "dark" },
   { key: "soul", label: "Soul altar", altar: [27980, 1813, 3853], tile: [1814, 3852, 0], essence: "dark" },
   { key: "wrath", label: "Wrath altar", altar: [34772, 2334, 4833], tile: [2335, 4832, 0], essence: "pure" },
   { key: "ourania", label: "Ourania altar (ZMI)", altar: [29631, 3059, 5578], tile: [3060, 5577, 0], essence: "pure" },
@@ -180,7 +192,8 @@ function deliverNoted(request) {
 /** "shop:keep-stock": buying an essence never lowers its stock (shop 44 is kept unlimited by the home hub too). */
 function keepStock(request) {
   if (!request || request.selling || !SHOPS.includes(Number(request.shopId)) || !isEnabled()) return;
-  if (ESSENCE_IDS.has(Number(request.itemId)) || POUCH_IDS.has(Number(request.itemId))) request.keep = true;
+  const id = Number(request.itemId);
+  if (ESSENCE_IDS.has(id) || POUCH_IDS.has(id) || id === DARK_ESSENCE_FRAGMENTS) request.keep = true;
 }
 
 /** "shop:can-sell": shops 44 and 21 never buy the essences (or their notes) back. */
@@ -188,7 +201,119 @@ function refuseBuyback(request) {
   if (!request || !SHOPS.includes(Number(request.shopId)) || !isEnabled()) return;
   const id = Number(request.itemId);
   const base = core?.ItemDefinition?.forId?.(id)?.unNote?.() ?? id;
-  if (ESSENCE_IDS.has(id) || ESSENCE_IDS.has(base) || POUCH_FORMS.has(id) || POUCH_FORMS.has(base)) request.sellable = false;
+  if (ESSENCE_IDS.has(id) || ESSENCE_IDS.has(base) || POUCH_FORMS.has(id) || POUCH_FORMS.has(base)
+    || id === DARK_ESSENCE_FRAGMENTS) request.sellable = false;
+}
+
+// ---------------------------------------------------------------- dark essence fragments
+
+const DarkEssence = require("../skills/runecrafting/DarkEssence.Runecrafting");
+
+/**
+ * Dark essence fragments (7938) are one never-stacking item whose fragment count is its own meta
+ * (DarkEssence.Runecrafting). A normal shop purchase would hand over one item per fragment, each
+ * counting as one, so buying from shops 44 and 21 instead adds the bought fragments to the single
+ * fragments item the player holds (or gives one holding them), up to the 108 cap. Coins are charged
+ * only for the fragments delivered. Returns true when handled.
+ */
+function buyDarkFragments(player, shop, amount) {
+  const SM = core.ShopManager;
+  const definition = core.ItemDefinition.forId(DARK_ESSENCE_FRAGMENTS);
+  if (SM.itemPrice(shop, definition) <= 0 || !SM.stockVisible(player, shop, DARK_ESSENCE_FRAGMENTS)) return false;
+  let quantity = Math.min(SM.normalizeAmount(amount), 5000);
+  if (quantity <= 0) return true;
+  const inventory = player.getInventory();
+  const items = inventory.getItems();
+  const held = DarkEssence.heldFragments(player);
+  const slot = items.findIndex((item) => item && item.getId() === DARK_ESSENCE_FRAGMENTS);
+  const room = MAX_FRAGMENTS - held;
+  if (room <= 0) {
+    player.sendMessage(`You can only hold ${MAX_FRAGMENTS} dark essence fragments.`);
+    return true;
+  }
+  if (slot < 0 && inventory.getFreeSlots() <= 0) {
+    inventory.full();
+    return true;
+  }
+  let available = shop.stock.get(DARK_ESSENCE_FRAGMENTS) ?? 0;
+  if (available <= 0) {
+    player.sendMessage("This item is currently out of stock. Come back later.");
+    return true;
+  }
+  const limit = {
+    player, shopId: shop.definition.getId(), itemId: DARK_ESSENCE_FRAGMENTS, available,
+    original: shop.originalAmounts.get(DARK_ESSENCE_FRAGMENTS) ?? 0, limit: available, message: null,
+  };
+  core.PluginManager.emitCustomEvent("shop:buy-limit", limit);
+  if (limit.limit < available) {
+    available = Math.max(0, limit.limit);
+    if (available <= 0) {
+      if (limit.message) player.sendMessage(limit.message);
+      return true;
+    }
+  }
+  quantity = Math.min(quantity, available, room);
+  const price = SM.buyPrice(player, shop, definition);
+  const unitPrices = SM.affordablePrices(player, shop, definition, price, quantity);
+  if (unitPrices.length <= 0) {
+    player.sendMessage("You don't have enough coins.");
+    return true;
+  }
+  quantity = unitPrices.length;
+  SM.takeStock(player, shop, DARK_ESSENCE_FRAGMENTS, quantity);
+  const due = unitPrices.reduce((total, each) => total + each, 0);
+  const payment = {
+    player, shopId: shop.definition.getId(), shopName: shop.definition.getName(),
+    currency: shop.definition.getCurrency(), amount: due, handled: false,
+  };
+  core.PluginManager.emitCustomEvent("shop:pay", payment);
+  if (payment.handled !== true) SM.removeCurrency(player, shop.definition.getCurrency(), due);
+
+  const total = held + quantity;
+  if (slot >= 0) {
+    // Merge every fragments item into the first, carrying the new total.
+    const first = inventory.getItems()[slot];
+    const meta = { ...(first.getMeta?.() ?? {}), [FRAGMENTS_META]: total };
+    inventory.getItems().forEach((item, i) => {
+      if (i !== slot && item && item.getId() === DARK_ESSENCE_FRAGMENTS) inventory.deleteAtSlot(i, 1, false);
+    });
+    inventory.setItem(slot, new core.Item(DARK_ESSENCE_FRAGMENTS, 1, meta));
+  } else {
+    inventory.add(new core.Item(DARK_ESSENCE_FRAGMENTS, 1, { [FRAGMENTS_META]: total }), false);
+  }
+  inventory.refreshItems();
+  if (held + quantity >= MAX_FRAGMENTS && SM.normalizeAmount(amount) > quantity) {
+    player.sendMessage(`You can only hold ${MAX_FRAGMENTS} dark essence fragments.`);
+  }
+  player.sendMessage(`You buy ${quantity} dark essence fragment${quantity === 1 ? "" : "s"} (${DarkEssence.heldFragments(player)} held).`);
+  core.PluginManager.emitCustomEvent("shop:purchase", {
+    player, shopId: shop.definition.getId(), shopName: shop.definition.getName(),
+    itemId: DARK_ESSENCE_FRAGMENTS, amount: quantity, originalStock: (shop.originalAmounts.get(DARK_ESSENCE_FRAGMENTS) ?? 0) > 0,
+    currency: shop.definition.getCurrency(),
+  });
+  try { core.Sounds?.sendSound?.(player, core.Sound?.PICK_UP_ITEM); } catch {}
+  SM.refresh(shop.definition.getId());
+  SM.ensureRestockTask();
+  return true;
+}
+
+let wrappedBuyItem = null;
+function installDarkFragmentsDelivery() {
+  const SM = core?.ShopManager;
+  if (!SM || typeof SM.buyItem !== "function" || SM.buyItem === wrappedBuyItem) return;
+  const original = SM.buyItem;
+  wrappedBuyItem = function buyItem(player, shop, itemId, amount) {
+    try {
+      if (Number(itemId) === DARK_ESSENCE_FRAGMENTS && SHOPS.includes(Number(shop?.definition?.getId?.()))
+        && player && isEnabled()) {
+        if (buyDarkFragments(player, shop, amount)) return;
+      }
+    } catch (error) {
+      console.error("[ValRcEssenceAndAltarWizard] dark essence fragments purchase failed, using the normal purchase:", error);
+    }
+    return original.call(this, player, shop, itemId, amount);
+  };
+  SM.buyItem = wrappedBuyItem;
 }
 
 // ---------------------------------------------------------------- altar wizard
@@ -299,7 +424,7 @@ module.exports = {
   register(pluginApi) {
     api = pluginApi;
     core = pluginApi.core ?? null;
-    api.onServerStartup?.(() => { addStock(); spawnWizard(); });
+    api.onServerStartup?.(() => { addStock(); spawnWizard(); installDarkFragmentsDelivery(); });
     api.onCustomEvent("shop:opened", onShopOpened);
     api.onCustomEvent("shop:delivery", deliverNoted);
     api.onCustomEvent("shop:can-sell", refuseBuyback);
@@ -308,7 +433,7 @@ module.exports = {
     api.onBeforeObjectInteraction?.(liftCraftQuestLock);
   },
   _test: {
-    SWITCH, SHOPS, UNLIMITED, ESSENCE_STOCK, POUCH_STOCK, POUCH_PRICE, POUCH_FORMS, RUNE_ESSENCE, PURE_ESSENCE, DAEYALT_ESSENCE,
+    SWITCH, SHOPS, UNLIMITED, ESSENCE_STOCK, POUCH_STOCK, POUCH_PRICE, POUCH_FORMS, DARK_ESSENCE_FRAGMENTS, DARK_FRAGMENTS_PRICE, MAX_FRAGMENTS, buyDarkFragments, installDarkFragmentsDelivery, RUNE_ESSENCE, PURE_ESSENCE, DAEYALT_ESSENCE,
     WIZARD_ID, WIZARD_NAME, WIZARD_POS, ALTARS, PAGE_SIZE,
     isEnabled, addStock, spawnWizard, isOurWizard, deliverNoted, refuseBuyback, noteFor, talkToWizard, showPage,
     teleportToAltar, liftCraftQuestLock,

@@ -325,9 +325,31 @@ function wearsRedwoodLantern(player) {
   return Number.isInteger(lantern) && shield?.getId?.() === lantern;
 }
 
+/** Val's switch "Val:rcEssenceAndAltarWizard": unset means on for the live server, off under node --test. */
+function valPouchesNeverDegrade() {
+  let configured;
+  try {
+    configured = pluginApi?.getPluginConfig?.("Val:rcEssenceAndAltarWizard", undefined);
+  } catch {
+    configured = undefined;
+  }
+  if (typeof configured !== "boolean") {
+    try {
+      const pm = require("../../../dist/plugins/PluginManager").PluginManager;
+      configured = pm.getPluginConfig?.("Val:rcEssenceAndAltarWizard", undefined);
+    } catch {
+      configured = undefined;
+    }
+  }
+  if (typeof configured === "boolean") return configured;
+  return process.env.NODE_TEST_CONTEXT === undefined;
+}
+
 /** Wiki: pouches decay with stored essence; a worn Runecraft cape or Redwood lantern stops it. */
 function decay(player, pouch, state, stored) {
   if (!pouch.degraded || stored <= 0 || wearsRunecraftCape(player) || wearsRedwoodLantern(player) || isDegraded(player, pouch)) return;
+  // Val: essence pouches never degrade while "Val:rcEssenceAndAltarWizard" is on (live server by default).
+  if (valPouchesNeverDegrade()) return;
   state.decay = (state.decay ?? 0) + stored;
   if (state.decay < pouch.decaysAfter) return;
   const inventory = player.getInventory();
