@@ -1,7 +1,7 @@
 // Run after a build: node --test tests/val-rc-essence-shop.test.cjs
 // Val (MAR-119): Rune essence (1436 -> noted 1437, 15), Pure essence (7936 -> noted 7937, 20) and Daeyalt essence
 // (24704 -> noted 34603, 250) in the Edgeville Skilling Supplies Shop (44) and the ::shops Skilling Shop (21),
-// unlimited, noted, no buyback. A Wizard (4399) at (3089, 3500, 0) in Edgeville teleports beside every Runecrafting
+// unlimited, noted, no buyback. A Wizard (4399) at (3101, 3506, 0) in Edgeville, next to the Resource Buyer and Unique Grinder, teleports beside every Runecrafting
 // altar, where a player with no quests can craft (Daeyalt essence at 1.5x XP). Switch off under node --test unless set.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -185,7 +185,7 @@ for (const shopId of [SHOP44, SHOP21]) {
   });
 }
 
-test("switch on: the Wizard (4399) stands once at (3089, 3500, 0) on a walkable tile clear of other NPCs and objects", () => {
+test("switch on: the Wizard (4399) stands once at (3101, 3506, 0), shoulder to shoulder with the Resource Buyer next to the Unique Grinder", () => {
   setSwitch(SWITCH, true);
   assert.equal(Val._test.spawnWizard(), true);
   Val._test.spawnWizard();
@@ -194,10 +194,16 @@ test("switch on: the Wizard (4399) stands once at (3089, 3500, 0) on a walkable 
   core.RegionManager.loadMapFiles(x, y);
   const L = new core.Location(x, y, z);
   assert.equal(core.RegionManager.blocked(L, null), false, "walkable");
-  assert.equal(ObjectManager.objectsAt(L).length, 0, "no object on the tile");
+  assert.deepEqual([x, y, z], [3101, 3506, 0]);
+  // Same shop-row scenery as the Unique Grinder's tile: only the row's wall/roof decoration objects.
+  assert.ok(ObjectManager.objectsAt(L).every((o) => [1257, 1258, 1259, 1838, 1902].includes(o.getId())), "no blocking object on the tile");
+  assert.equal(core.RegionManager.blocked(new core.Location(x, y - 1, z), null), false, "shop-row walkway to the south is open");
   const others = Array.from(core.World.getNpcs()).filter((n) => n && !Val._test.isOurWizard(n) && n.getLocation().getZ() === z
-    && Math.abs(n.getLocation().getX() - x) <= 1 && Math.abs(n.getLocation().getY() - y) <= 1);
-  assert.equal(others.length, 0, "no NPC beside the wizard");
+    && n.getLocation().getX() === x && n.getLocation().getY() === y);
+  assert.equal(others.length, 0, "no NPC on the wizard's tile");
+  const buyerPos = require("../plugins/world/ValUnlimitedGatheringAndBuyer.plugin.js")._test.BUYER_POS;
+  assert.deepEqual([buyerPos.x, buyerPos.y, buyerPos.z], [3100, 3506, 0], "Resource Buyer beside the wizard");
+  assert.equal(Math.abs(buyerPos.x - x) + Math.abs(buyerPos.y - y), 1, "shoulder to shoulder with the Resource Buyer");
   assert.equal(core.NPC.create(Val._test.WIZARD_ID, L).getDefinition?.()?.getName?.() ?? "Wizard", "Wizard");
   setSwitch(SWITCH, undefined);
 });
@@ -216,7 +222,7 @@ test("switch on: the wizard's menu lists every altar, and each option lands besi
     assert.equal(Val._test.talkToWizard(event), true, "talk handled");
     const page = Math.floor(i / Val._test.PAGE_SIZE);
     for (let k = 0; k < page; k++) Val._test.showPage(p, k + 1);
-    const option = (i % Val._test.PAGE_SIZE) + 1;
+    const option = (i % Val._test.PAGE_SIZE) + 2; // option 1 is "Last teleport"
     // Pick the option through the same page the menu shows.
     Val._test.showPage(p, page);
     const menu = p.getDialogueManager().getCurrent();
@@ -473,7 +479,7 @@ test("bought Dark essence fragments craft the same number of Blood runes at the 
     const page = Math.floor(i / Val._test.PAGE_SIZE);
     Val._test.showPage(p, page);
     const menu = p.getDialogueManager().getCurrent();
-    const choice = (i % Val._test.PAGE_SIZE) + 1;
+    const choice = (i % Val._test.PAGE_SIZE) + 2; // option 1 is "Last teleport"
     assert.equal(menu.getOptions()[choice - 1], "Zeah Blood Altar");
     p.getDialogueManager().handleResume(core.OptionDialogue.OPTIONS_WIDGET_ID, choice);
     p.getDialogueManager().close?.();
@@ -575,5 +581,58 @@ test("fragment cap 500: a saved 500-fragment item keeps its count when copied fo
   const roundTrip = saved;
   assert.equal(roundTrip["dark-essence-fragments"], 500);
   assert.equal(DarkEssence.fragmentsIn(item), 500);
+  setSwitch(SWITCH, undefined);
+});
+
+test("Last teleport: the wizard's menu offers it at the top, remembers the last altar (persisted), and repeats it", () => {
+  const { PlayerSave } = require("../dist/game/entity/impl/player/persistence/PlayerSave");
+  assert.ok(PlayerSave.persistentAttributeKeys.has(Val._test.LAST_ATTRIBUTE), "last teleport is a persisted attribute");
+  setSwitch(SWITCH, true);
+  Val._test.spawnWizard();
+  const wizard = wizards()[0];
+  assert.deepEqual([wizard.getLocation().getX(), wizard.getLocation().getY()], [3101, 3506]);
+  const p = player();
+  const talk = () => Val._test.talkToWizard({ player: p, npc: wizard, npcId: wizard.getId(), clickType: 1, handled: false });
+  const menu = () => p.getDialogueManager().getCurrent();
+  const pick = (n) => { p.getDialogueManager().handleResume(core.OptionDialogue.OPTIONS_WIDGET_ID, n); for (let t = 0; t < 8; t++) core.TaskManager.process(); };
+
+  // Nothing used yet.
+  talk();
+  assert.equal(menu().getOptions()[0], "Last teleport");
+  p.messages.length = 0;
+  pick(1);
+  assert.ok(p.messages.some((m) => m.includes("You haven't used a teleport from me yet.")), p.messages.join(" | "));
+  assert.deepEqual([p.getLocation().getX(), p.getLocation().getY()], [3089, 3502], "stayed at home");
+
+  // Teleport to the Nature altar (page 3? find it), via its page.
+  const nature = Val._test.ALTARS.find((a) => a.key === "nature");
+  const i = Val._test.ALTARS.indexOf(nature);
+  talk();
+  const page = Math.floor(i / Val._test.PAGE_SIZE);
+  Val._test.showPage(p, page);
+  const option = (i % Val._test.PAGE_SIZE) + 2;
+  assert.equal(menu().getOptions()[option - 1], "Nature altar");
+  pick(option);
+  assert.deepEqual([p.getLocation().getX(), p.getLocation().getY()], nature.tile.slice(0, 2), p.messages.join(" | "));
+  assert.equal(p.getAttribute(Val._test.LAST_ATTRIBUTE), "nature");
+
+  // Saved with the player, loaded back after a relog.
+  const saved = JSON.parse(JSON.stringify(PlayerSave.fromPlayer(p)));
+  assert.equal(saved.attributes[Val._test.LAST_ATTRIBUTE], "nature");
+
+  // Go home, then use Last teleport.
+  for (let t = 0; t < 20; t++) core.TaskManager.process();
+  p.moveTo(new core.Location(3089, 3502, 0));
+  p.needsPlacement = false;
+  for (let t = 0; t < 3; t++) core.TaskManager.process();
+  p.getDialogueManager().reset();
+  talk();
+  assert.equal(menu().getOptions()[0], "Last teleport (Nature altar)");
+  pick(1);
+  assert.deepEqual([p.getLocation().getX(), p.getLocation().getY()], nature.tile.slice(0, 2), "last teleport returned to Nature altar: " + p.messages.join(" | "));
+
+  const fresh = player();
+  fresh.setAttribute(Val._test.LAST_ATTRIBUTE, saved.attributes[Val._test.LAST_ATTRIBUTE]);
+  assert.equal(Val._test.lastAltar(fresh).key, "nature");
   setSwitch(SWITCH, undefined);
 });

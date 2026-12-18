@@ -18,7 +18,7 @@
  *   (Pouches.Runecrafting).
  * - Runecrafting itself already binds Daeyalt essence at every altar that binds pure essence (and at Ourania) for
  *   1.5 times the XP (Runecrafting.plugin.js), so it needs no change.
- * - A "Wizard" (NPC 4399, Talk-to) stands in the Edgeville hub at (3089, 3500, 0), two tiles south of world spawn.
+ * - A "Wizard" (NPC 4399, Talk-to) stands in the Edgeville shop row at (3101, 3506, 0), shoulder to shoulder with the Resource Buyer next to the Unique Grinder.
  *   Talk-to opens a paginated menu of every Runecrafting altar: Air, Mind, Water, Earth, Fire, Body, Cosmic, Chaos,
  *   Astral, Nature, Law, Death, Blood (true Blood Altar), Blood (Kourend), Soul, Wrath and Ourania (ZMI). Each lands
  *   on a walkable tile right beside the altar inside its room, with no talisman, tiara or quest needed.
@@ -74,7 +74,8 @@ const SHOP_STOCK = [...ESSENCE_STOCK, ...POUCH_STOCK, ...DARK_STOCK];
 
 const WIZARD_ID = 4399;
 const WIZARD_NAME = "Wizard";
-const WIZARD_POS = { x: 3089, y: 3500, z: 0 };
+// Shoulder to shoulder with the Resource Buyer (3100, 3506, 0), right next to the Unique Grinder (3099, 3506, 0).
+const WIZARD_POS = { x: 3101, y: 3506, z: 0 };
 const PAGE_SIZE = 4;
 
 /**
@@ -331,38 +332,62 @@ function spawnWizard() {
   for (const npc of npcs) if (isOurWizard(npc)) return true;
   const wizard = core.NPC.create(WIZARD_ID, new core.Location(WIZARD_POS.x, WIZARD_POS.y, WIZARD_POS.z));
   wizard.getMovementCoordinator?.()?.setRadius?.(0);
-  if (core.Direction?.NORTH) wizard.setFace?.(core.Direction.NORTH);
+  if (core.Direction?.SOUTH) wizard.setFace?.(core.Direction.SOUTH);
   npcs.add(wizard);
   return true;
+}
+
+/** Persisted per player: the key of the last altar this Wizard teleported the player to. */
+const LAST_ATTRIBUTE = "val:altarWizardLastTeleport";
+
+function lastAltar(player) {
+  const key = player?.getAttribute?.(LAST_ATTRIBUTE);
+  return ALTARS.find((altar) => altar.key === key) ?? null;
 }
 
 function teleportToAltar(player, altar) {
   player.getPacketSender?.()?.sendInterfaceRemoval?.();
   const destination = new core.Location(...altar.tile);
   let landed = false;
+  const remember = () => { try { player.setAttribute(LAST_ATTRIBUTE, altar.key); } catch { /* optional */ } };
   api.emitCustomEvent("lever:teleport", {
     player, destination: destination.clone(),
-    onArrival: () => { landed = true; player.sendMessage(`You have been teleported to the ${altar.label}.`); },
+    onArrival: () => { landed = true; remember(); player.sendMessage(`You have been teleported to the ${altar.label}.`); },
   });
   if (!landed && player.getLocation().getX() === altar.tile[0] && player.getLocation().getY() === altar.tile[1]) {
+    remember();
     player.sendMessage(`You have been teleported to the ${altar.label}.`);
   }
 }
 
-/** A page of up to four altars, "More..." / "Back..." and "Never mind." */
+/** "Last teleport": back to the last altar this Wizard sent the player to. */
+function lastTeleport(player) {
+  player.getPacketSender?.()?.sendInterfaceRemoval?.();
+  const altar = lastAltar(player);
+  if (!altar) {
+    player.sendMessage("You haven't used a teleport from me yet.");
+    return false;
+  }
+  teleportToAltar(player, altar);
+  return true;
+}
+
+/** A page of up to four altars, topped by "Last teleport (<altar>)", then "More..." / "Back..." and "Never mind." */
 function showPage(player, page) {
   const { DialogueChainBuilder, OptionDialogue } = api.core;
   const pages = Math.ceil(ALTARS.length / PAGE_SIZE);
   const current = ((page % pages) + pages) % pages;
   const shown = ALTARS.slice(current * PAGE_SIZE, current * PAGE_SIZE + PAGE_SIZE);
-  const labels = shown.map((altar) => altar.label);
+  const last = lastAltar(player);
+  const labels = ["Last teleport" + (last ? ` (${last.label})` : ""), ...shown.map((altar) => altar.label)];
   if (pages > 1) labels.push(current < pages - 1 ? "More..." : "Back to the start...");
   labels.push("Never mind.");
   player.getDialogueManager().startDialogues(new DialogueChainBuilder().add(
     new OptionDialogue(0, {
       executeOption(option) {
-        const index = Number(option) - 1;
-        if (index >= 0 && index < shown.length) teleportToAltar(player, shown[index]);
+        const index = Number(option) - 2; // option 1 is "Last teleport"
+        if (Number(option) === 1) lastTeleport(player);
+        else if (index >= 0 && index < shown.length) teleportToAltar(player, shown[index]);
         else if (pages > 1 && index === shown.length) showPage(player, current + 1);
         else player.getPacketSender().sendInterfaceRemoval();
       },
@@ -412,13 +437,13 @@ function liftCraftQuestLock(event) {
 
 module.exports = {
   name: "ValRcEssenceAndAltarWizard",
-  description: "Rune, Pure and Daeyalt essence (noted) in the skilling shops 44 and 21, and a Wizard at (3089, 3500) in Edgeville who teleports to every Runecrafting altar (Val).",
+  description: "Rune, Pure and Daeyalt essence (noted) in the skilling shops 44 and 21, and a Wizard at (3101, 3506) in Edgeville who teleports to every Runecrafting altar (Val).",
   config: {
     [SWITCH]: {
       type: "boolean",
       label: "Runecrafting essence in the skilling shops and the Edgeville altar wizard",
       defaultText: "On for Val's live server when unset; off under the base unit tests",
-      help: "Sells Rune essence (15), Pure essence (20) and Daeyalt essence (250), noted, in shops 44 and 21; spawns a Wizard at (3089, 3500) who teleports beside every Runecrafting altar; lets players without Mourning's End Part II or Lunar Diplomacy craft at the Death and Astral altars.",
+      help: "Sells Rune essence (15), Pure essence (20) and Daeyalt essence (250), noted, in shops 44 and 21; spawns a Wizard at (3101, 3506) who teleports beside every Runecrafting altar; lets players without Mourning's End Part II or Lunar Diplomacy craft at the Death and Astral altars.",
     },
   },
   register(pluginApi) {
@@ -429,6 +454,7 @@ module.exports = {
     api.onCustomEvent("shop:delivery", deliverNoted);
     api.onCustomEvent("shop:can-sell", refuseBuyback);
     api.onCustomEvent("shop:keep-stock", keepStock);
+    api.persistAttribute?.(LAST_ATTRIBUTE, null);
     api.onNpcInteraction(WIZARD_NAME, { "Talk-to": talkToWizard });
     api.onBeforeObjectInteraction?.(liftCraftQuestLock);
   },
@@ -436,6 +462,6 @@ module.exports = {
     SWITCH, SHOPS, UNLIMITED, ESSENCE_STOCK, POUCH_STOCK, POUCH_PRICE, POUCH_FORMS, DARK_ESSENCE_FRAGMENTS, DARK_FRAGMENTS_PRICE, MAX_FRAGMENTS, buyDarkFragments, installDarkFragmentsDelivery, RUNE_ESSENCE, PURE_ESSENCE, DAEYALT_ESSENCE,
     WIZARD_ID, WIZARD_NAME, WIZARD_POS, ALTARS, PAGE_SIZE,
     isEnabled, addStock, spawnWizard, isOurWizard, deliverNoted, refuseBuyback, noteFor, talkToWizard, showPage,
-    teleportToAltar, liftCraftQuestLock,
+    teleportToAltar, liftCraftQuestLock, LAST_ATTRIBUTE, lastAltar, lastTeleport,
   },
 };

@@ -1,7 +1,7 @@
 // Run: node --test tests/val-unlimited-gathering-buyer.test.cjs
 // Val (MAR-71): unlimited gathering (trees/rocks never deplete, fishing spots never move or stop), barbarian fishing
 // without Otto Godblessed's training, Barbarian rod (11323) for 5,000 in shop 44, and the Edgeville Resource Buyer
-// (NPC 50010) at (3092, 3502) buying logs, raw/cooked fish, ores and bars, noted or unnoted.
+// (NPC 50010) at (3100, 3506, next to the Unique Grinder) buying logs, raw/cooked fish, ores and bars, noted or unnoted.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -82,6 +82,14 @@ function player(at = [3089, 3502, 0]) {
 }
 const amount = (p, id) => p.getInventory().getAmount(id);
 function give(p, id, n) { p.getInventory().add(new Item(id, n), false); }
+/** Credit the earned (skilled) allowance for everything buyer-eligible the player holds (unnoted or noted). */
+function earnHeld(p) {
+  for (const item of p.getInventory().getItems() ?? []) {
+    const id = item?.getId?.();
+    if (!Number.isInteger(id) || id <= 0) continue;
+    if (V.PRICES.has(V.unnoted(id))) V.credit(p, id, item.getAmount());
+  }
+}
 
 async function ticks(f, count) {
   for (let i = 0; i < count; i++) {
@@ -321,7 +329,7 @@ test("shop 44 sells the Barbarian rod (11323) for 5,000 and stocks feathers (314
 
 const buyers = () => Array.from(World.getNpcs()).filter((n) => n && n.getId() === V.BUYER_ID);
 
-test("Resource Buyer NPC 50010 is defined, spawns once at (3092, 3502) on a walkable tile with no overlap", () => {
+test("Resource Buyer NPC 50010 is defined, spawns once at (3100, 3506), shoulder to shoulder next to the Unique Grinder, with no overlap", () => {
   const def = NpcDefinition.forId(50010);
   assert.equal(def.getName(), "Resource Buyer");
   assert.deepEqual(def.getActions().filter(Boolean), ["Talk-to", "Sell-all", "Trade"]);
@@ -340,13 +348,19 @@ test("Resource Buyer NPC 50010 is defined, spawns once at (3092, 3502) on a walk
   V.spawnBuyer();
   const list = buyers();
   assert.equal(list.length, 1);
-  assert.deepEqual([list[0].getLocation().getX(), list[0].getLocation().getY(), list[0].getLocation().getZ()], [3092, 3502, 0]);
+  assert.deepEqual([list[0].getLocation().getX(), list[0].getLocation().getY(), list[0].getLocation().getZ()], [3100, 3506, 0]);
 
-  const [x, y] = [3092, 3502];
+  const [x, y] = [3100, 3506];
   assert.equal(RegionManager.blocked(new Location(x, y, 0), null), false, "walkable");
-  assert.deepEqual(MapObjects.getObjectsAt(new Location(x, y, 0), null) || [], [], "no object on the tile");
-  // Neighbours open so players can reach it.
-  for (const [nx, ny] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]) {
+  // Same shop-row scenery as the Unique Grinder's tile (3099, 3506): only the row's wall/roof decoration objects.
+  const deco = (o) => [1257, 1258, 1259, 1838, 1902].includes(o.getId());
+  assert.ok((MapObjects.getObjectsAt(new Location(x, y, 0), null) || []).every(deco), "no blocking object on the tile");
+  const grinder = Array.from(World.getNpcs()).find((n) => n && n.getId() === 50006);
+  assert.ok(grinder, "Unique Grinder spawned by the layout");
+  assert.deepEqual([grinder.getLocation().getX(), grinder.getLocation().getY()], [3099, 3506], "Unique Grinder at (3099, 3506)");
+  assert.equal(Math.abs(grinder.getLocation().getX() - x) + Math.abs(grinder.getLocation().getY() - y), 1, "buyer right next to the grinder");
+  // The tile south (the shop-row walkway) is open so players can reach it.
+  for (const [nx, ny] of [[x, y - 1]]) {
     assert.equal(RegionManager.blocked(new Location(nx, ny, 0), null), false, "open " + nx + "," + ny);
   }
   const occupied = new Map();
@@ -356,8 +370,10 @@ test("Resource Buyer NPC 50010 is defined, spawns once at (3092, 3502) on a walk
     }
   }
   for (let sx = 3090; sx <= 3099; sx++) occupied.set(sx + ",3506", "shop row");
+  // npc-spawns-custom.json lists the shop row at its old x (3093..3102); the layout moved it to 3090..3099.
+  for (let sx = 3100; sx <= 3102; sx++) occupied.delete(sx + ",3506");
   occupied.set("3096,3503", "Emblem Trader");
-  occupied.set("3089,3500", "Runecrafting Wizard");
+  occupied.set("3101,3506", "Runecrafting Wizard");
   for (const [ox, oy, what] of [[3089, 3502, "world spawn"], [3087, 3496, "glory landing"],
     [3094, 3502, "Well"], [3095, 3502, "Well"], [3094, 3503, "Well"], [3095, 3503, "Well"],
     [3087, 3504, "pool"], [3088, 3504, "pool"], [3087, 3505, "pool"], [3088, 3505, "pool"],
@@ -401,6 +417,7 @@ test("Resource Buyer pays the exact tier price for every item, unnoted and noted
     for (const form of note > 0 ? [id, note] : [id]) {
       const f = player();
       give(f.player, form, 3);
+      earnHeld(f.player);
       const result = V.sellAll(f.player);
       assert.equal(result.coins, 3 * price, id + " form " + form);
       assert.equal(amount(f.player, COINS), 3 * price);
@@ -424,8 +441,9 @@ test("Resource Buyer sells a mixed inventory of noted and unnoted resources in o
   give(p, 2363, 1);    // Runite bar 40,000
   give(p, 995, 100);
   give(p, 590, 1);     // tinderbox, not bought
+  earnHeld(p);
   const expected = 10 * 750 + 2 * 12500 + 5 * 1250 + 6000 + 4 * 13500 + 3 * 22500 + 40000;
-  const buyer = { getId: () => 50010, getSpawnPosition: () => new Location(3092, 3502, 0) };
+  const buyer = { getId: () => 50010, getSpawnPosition: () => new Location(3100, 3506, 0) };
   assert.equal(V.sellNow({ player: p, npc: buyer }), true);
   assert.equal(amount(p, COINS), 100 + expected);
   for (const id of [1512, 1513, 11329, 11332, 385, 452, 2363]) assert.equal(amount(p, id), 0, "sold " + id);
@@ -452,4 +470,298 @@ test("every priced item in the price table scales up by tier within its category
     for (let i = 1; i < tiers.length; i++) assert.ok(tiers[i].price > tiers[i - 1].price, category + " tier " + tiers[i].tier);
   }
   assert.deepEqual(V.PRICE_TABLE.map((c) => c.category), ["Logs", "Raw fish", "Cooked fish", "Ores", "Bars"]);
+});
+
+// ------------------------------------------------------------------ MAR-71 loop fix: earned (skilled) resources
+
+const { PlayerSave } = require("../dist/game/entity/impl/player/persistence/PlayerSave");
+const earned = (p, id) => V.earnedOf(p, id);
+const SKIP = /only buy resources you've gathered, cooked, or smelted yourself/;
+function noted(id) { const n = ItemDefinition.forId(id).getNoteId(); assert.ok(n > 0, "noted form of " + id); return n; }
+
+test("earned allowance: the attribute is persisted with the player", () => {
+  assert.equal(V.EARNED_ATTRIBUTE, "val:earnedResources");
+  assert.ok(PlayerSave.persistentAttributeKeys.has(V.EARNED_ATTRIBUTE), "val:earnedResources is a persisted attribute");
+});
+
+test("loop fix: shop-bought cooked Dark crabs / Sharks, raw fish, ores and bars are refused (0 gp, items untouched, clear message)", () => {
+  setSwitch(true);
+  const SHOP_BOUGHT = [[11936, 5], [385, 5], [11937, 3], [386, 2], [383, 4], [451, 2], [452, 2], [2363, 1], [2364, 1], [1514, 3], [440, 3]];
+  for (const viaTrade of [false, true]) {
+    const f = player();
+    const p = f.player;
+    for (const [id, n] of SHOP_BOUGHT) give(p, id, n);
+    give(p, COINS, 50);
+    p.messages.length = 0;
+    const buyer = buyers()[0] ?? { getId: () => 50010, getSpawnPosition: () => new Location(3100, 3506, 0) };
+    const result = viaTrade ? (V.sellNow({ player: p, npc: buyer }), null) : V.sellAll(p);
+    if (result) { assert.equal(result.coins, 0); assert.equal(result.sold, 0); }
+    assert.equal(amount(p, COINS), 50, "0 gp paid");
+    for (const [id, n] of SHOP_BOUGHT) assert.equal(amount(p, id), n, id + " untouched");
+    assert.ok(p.messages.some((m) => SKIP.test(m) && /skipped 31 shop-bought\/untracked items/.test(m)), p.messages.join("\n"));
+  }
+  setSwitch(undefined);
+});
+
+test("woodcutting (real chop): logs are credited, and the buyer pays the full 5x price for unnoted and noted logs", async (t) => {
+  setSwitch(true);
+  const f = player();
+  const p = f.player;
+  t.after(() => { p.setRegistered(false); core.TaskManager.cancelTasks(p.getIndex()); });
+  await chopTree(t, f, 40);
+  const logs = amount(p, 1511);
+  assert.ok(logs >= 2, "chopped logs: " + logs);
+  assert.equal(earned(p, 1511), logs, "every chopped log credited");
+  // Bank-note the logs: noted logs sell against the same earned allowance.
+  p.getInventory().delete(1511, logs);
+  give(p, noted(1511), logs);
+  const r = V.sellAll(p);
+  assert.equal(r.coins, logs * 750);
+  assert.equal(amount(p, COINS), logs * 750);
+  assert.equal(amount(p, noted(1511)), 0);
+  assert.equal(earned(p, 1511), 0, "allowance used up");
+  setSwitch(undefined);
+});
+
+test("mining (real Mine action): ores are credited and bought at 5x; switch off credits nothing", (t) => {
+  t.mock.method(Math, "random", () => 0);
+  for (const on of [true, false]) {
+    setSwitch(on ? true : undefined);
+    const h = miningHarness();
+    const p = miningPlayer();
+    const restore = mineRock(h, p, "Runite rocks", 14859);
+    h.tick(80);
+    restore();
+    const ores = amount(p, 451);
+    assert.ok(ores >= 1, "mined runite: " + ores);
+    assert.equal(earned(p, 451), on ? ores : 0, "earned runite ore, switch " + (on ? "on" : "off"));
+    if (on) {
+      p.getInventory().delete(451, ores);
+      give(p, noted(451), ores);
+      const r = V.sellAll(p);
+      assert.equal(r.coins, ores * 22500, "runite ore 5x");
+      assert.equal(earned(p, 451), 0);
+    } else {
+      const r = V.sellAll(p);
+      assert.equal(r.coins, 0, "switch off: buyer does nothing");
+      assert.equal(amount(p, 451), ores);
+    }
+    p.setRegistered(false);
+  }
+  setSwitch(undefined);
+});
+
+async function fishAt(t, p, spotId, option, clickType, tile, toolIds, count) {
+  core.RegionManager.loadMapFiles(tile[0], tile[1]);
+  p.setLocation(new Location(tile[0], tile[1], 0));
+  p.needsPlacement = false;
+  for (const id of toolIds) give(p, id, id === 313 || id === 314 ? 500 : 1);
+  const npc = core.NPC.create(spotId, new Location(tile[0] + 1, tile[1], 0));
+  assert.equal(World.getNpcs().add(npc), true);
+  npc.setNeedsPlacement(false);
+  t.after(() => { if (npc.isRegistered()) World.getNpcs().remove(npc); });
+  t.mock.method(Math, "random", () => 0.002);
+  PM.emitNpcInteraction({ player: p, npc, npcId: spotId, option, clickType, handled: false });
+  for (let i = 0; i < count; i++) { core.TaskManager.processWalkTo(p.getIndex()); p.getMovementQueue().process(); core.TaskManager.process(); }
+  t.mock.restoreAll();
+  return npc;
+}
+
+function sharkSpot() {
+  for (let id = 0; id < 17005; id++) {
+    const d = NpcDefinition.forId(id);
+    if (!d || !/fishing spot/i.test(d.getName?.() ?? "")) continue;
+    const acts = (d.getActions?.() ?? []).filter(Boolean).map((a) => a.toLowerCase());
+    if (acts.includes("cage") && acts.includes("harpoon")) return { id, clickType: d.getActions().findIndex((a) => a && /^harpoon$/i.test(a)) + 1 };
+  }
+  return null;
+}
+
+test("fishing (real Harpoon and barbarian Use-rod): raw fish and leaping fish are credited and bought at 5x, noted too", async (t) => {
+  setSwitch(true);
+  // Harpoon spot: sharks / tuna / swordfish.
+  const spot = sharkSpot();
+  assert.ok(spot, "found a Harpoon fishing spot");
+  const f = player();
+  const p = f.player;
+  t.after(() => { p.setRegistered(false); core.TaskManager.cancelTasks(p.getIndex()); });
+  await fishAt(t, p, spot.id, "Harpoon", spot.clickType, [3240, 3146], [core.ItemIdentifiers?.HARPOON ?? 311, 311], 60);
+  const raw = [377, 383, 359, 371].map((id) => [id, amount(p, id)]).filter(([, n]) => n > 0);
+  assert.ok(raw.length > 0, "caught raw fish: " + p.messages.slice(-5).join(" | "));
+  for (const [id, n] of raw) assert.equal(earned(p, id), n, "earned raw " + id);
+  let expect = 0;
+  for (const [id, n] of raw) { p.getInventory().delete(id, n); give(p, noted(id), n); expect += n * V.PRICES.get(id).price; }
+  const r = V.sellAll(p);
+  assert.equal(r.coins, expect, "raw fish paid at 5x");
+  for (const [id] of raw) assert.equal(earned(p, id), 0);
+
+  // Barbarian leaping fish.
+  const leaping = leapingSpotId();
+  const g = player();
+  const q = g.player;
+  t.after(() => { q.setRegistered(false); core.TaskManager.cancelTasks(q.getIndex()); });
+  const d = NpcDefinition.forId(leaping);
+  const click = d.getActions().findIndex((a) => a && /use-rod/i.test(a)) + 1;
+  await fishAt(t, q, leaping, "Use-rod", click, [3104, 3424], [11323, 314], 80);
+  const leap = [11328, 11330, 11332].map((id) => [id, amount(q, id)]).filter(([, n]) => n > 0);
+  assert.ok(leap.length > 0, "caught leaping fish: " + q.messages.slice(-5).join(" | "));
+  let expectLeap = 0;
+  for (const [id, n] of leap) { assert.equal(earned(q, id), n, "earned leaping " + id); expectLeap += n * V.PRICES.get(id).price; }
+  const r2 = V.sellAll(q);
+  assert.equal(r2.coins, expectLeap, "leaping fish paid at 5x");
+  setSwitch(undefined);
+});
+
+// ------------------------------------------------------------------ cooking and smelting (real actions)
+
+function placeObject(t, id, at) {
+  core.RegionManager.loadMapFiles(at[0], at[1]);
+  const object = new core.GameObject(id, new Location(at[0] + 1, at[1], 0), 10, 0, null);
+  core.ObjectManager.register(object, true);
+  t.after(() => { try { core.ObjectManager.deregister(object, true); } catch {} });
+  return object;
+}
+
+function useItemOn(p, object, itemId) {
+  const inventory = p.getInventory();
+  const slot = inventory.getItems().findIndex((i) => i && i.getId() === itemId);
+  PM.emitItemOnObject({ player: p, object, objectId: object.getId(), location: object.getLocation(), itemId, item: inventory.getItems()[slot], itemSlot: slot, handled: false });
+}
+
+function chooseMenu(p, product, qty) {
+  const menu = p.getCreationMenu?.();
+  if (menu) menu.execute(product, qty);
+}
+
+async function cookOnFire(t, p, raw, cooked, qty) {
+  p.setLocation(new Location(3240, 3146, 0));
+  p.needsPlacement = false;
+  const fire = placeObject(t, 3769, [3240, 3146]);
+  t.mock.method(Math, "random", () => 0.999); // never burns
+  useItemOn(p, fire, raw);
+  for (let i = 0; i < 8 && !p.getCreationMenu?.(); i++) { core.TaskManager.processWalkTo(p.getIndex()); p.getMovementQueue().process(); core.TaskManager.process(); }
+  chooseMenu(p, raw, qty);
+  for (let i = 0; i < 6 * qty + 12; i++) { core.TaskManager.processWalkTo(p.getIndex()); p.getMovementQueue().process(); core.TaskManager.process(); }
+  t.mock.restoreAll();
+}
+
+async function smeltAtFurnace(t, p, ore, bar, qty) {
+  p.setLocation(new Location(3222, 3218, 0));
+  p.needsPlacement = false;
+  let furnaceId = -1;
+  for (let id = 0; id < 60000 && furnaceId < 0; id++) {
+    const d = core.ObjectDefinition.forPlayer(id, p);
+    if (d?.getName?.() === "Furnace" && d.getActions?.()?.includes("Smelt")) furnaceId = id;
+  }
+  assert.ok(furnaceId >= 0, "a Furnace with Smelt");
+  const furnace = placeObject(t, furnaceId, [3222, 3218]);
+  t.mock.method(Math, "random", () => 0.002);
+  useItemOn(p, furnace, ore);
+  for (let i = 0; i < 8 && !p.getCreationMenu?.(); i++) { core.TaskManager.processWalkTo(p.getIndex()); p.getMovementQueue().process(); core.TaskManager.process(); }
+  const menu = p.getCreationMenu?.();
+  chooseMenu(p, menu?.getItems?.().includes(ore) ? ore : bar, qty);
+  for (let i = 0; i < 6 * qty + 12; i++) { core.TaskManager.processWalkTo(p.getIndex()); p.getMovementQueue().process(); core.TaskManager.process(); }
+  t.mock.restoreAll();
+}
+
+test("cooking (real fire): cooked fish from fished raw fish is credited and bought at 5x; shop-bought raw fish cooked is not", async (t) => {
+  setSwitch(true);
+  const spot = sharkSpot();
+  const f = player();
+  const p = f.player;
+  t.after(() => { p.setRegistered(false); core.TaskManager.cancelTasks(p.getIndex()); });
+  await fishAt(t, p, spot.id, "Harpoon", spot.clickType, [3240, 3146], [311], 60);
+  const rawId = [371, 377].find((id) => amount(p, id) > 0);
+  assert.ok(rawId, "caught raw fish");
+  const rawCount = amount(p, rawId);
+  assert.equal(earned(p, rawId), rawCount);
+  const cookedId = rawId === 371 ? 373 : 379;
+  await cookOnFire(t, p, rawId, cookedId, rawCount);
+  const cooked = amount(p, cookedId);
+
+  assert.ok(cooked > 0, "cooked fish: " + p.messages.slice(-4).join(" | "));
+  assert.equal(earned(p, cookedId), cooked, "cooked from earned raw credited");
+  assert.equal(earned(p, rawId), rawCount - cooked, "raw allowance moved to cooked");
+  p.getInventory().delete(cookedId, cooked);
+  give(p, noted(cookedId), cooked);
+  const r = V.sellAll(p);
+  assert.equal(r.coins, cooked * V.PRICES.get(cookedId).price, "cooked paid at 5x, noted");
+
+  const g = player();
+  const q = g.player;
+  t.after(() => { q.setRegistered(false); core.TaskManager.cancelTasks(q.getIndex()); });
+  give(q, 383, 5);
+  await cookOnFire(t, q, 383, 385, 5);
+  assert.ok(amount(q, 385) > 0, "cooked the shop sharks: " + q.messages.slice(-4).join(" | "));
+  assert.equal(earned(q, 385), 0, "shop raw -> cooked earns nothing");
+  const before = amount(q, 385);
+  q.messages.length = 0;
+  const r2 = V.sellAll(q);
+  assert.equal(r2.coins, 0);
+  assert.equal(amount(q, COINS), 0);
+  assert.equal(amount(q, 385), before);
+  assert.ok(q.messages.some((m) => SKIP.test(m)), q.messages.join("\n"));
+  setSwitch(undefined);
+});
+
+test("smelting (real furnace): bars from mined primary ore are credited and bought at 5x; bars from bought ore are not", async (t) => {
+  setSwitch(true);
+  const h = miningHarness();
+  const p = miningPlayer();
+  t.after(() => { p.setRegistered(false); core.TaskManager.cancelTasks(p.getIndex()); });
+  t.mock.method(Math, "random", () => 0);
+  const restore = mineRock(h, p, "Iron rocks", 11365);
+  h.tick(60);
+  restore();
+  t.mock.restoreAll();
+  const iron = amount(p, 440);
+  assert.ok(iron >= 1, "mined iron: " + iron);
+  assert.equal(earned(p, 440), iron);
+  await smeltAtFurnace(t, p, 440, 2351, iron);
+  const bars = amount(p, 2351);
+
+  assert.ok(bars >= 1, "smelted iron bars: " + p.messages.slice(-4).join(" | "));
+  assert.equal(earned(p, 2351), bars, "bars from mined iron credited");
+  assert.equal(earned(p, 440), iron - bars);
+  const r = V.sellAll(p);
+  assert.equal(r.coins, bars * 3500, "iron bar 5x");
+
+  const q = player([3222, 3218, 0]).player;
+  t.after(() => { q.setRegistered(false); core.TaskManager.cancelTasks(q.getIndex()); });
+  give(q, 451, 2);
+  give(q, 453, 16);
+  await smeltAtFurnace(t, q, 451, 2363, 2);
+  const runeBars = amount(q, 2363);
+  assert.ok(runeBars >= 1, "smelted runite bars: " + q.messages.slice(-4).join(" | "));
+  assert.equal(earned(q, 2363), 0, "bars from bought ore earn nothing");
+  const r2 = V.sellAll(q);
+  assert.equal(r2.coins, 0);
+  assert.equal(amount(q, 2363), runeBars);
+  setSwitch(undefined);
+});
+
+test("partial allowance: fished 5 sharks plus 10 bought sharks -> buyer buys only 5; allowance persists across save/load", () => {
+  setSwitch(true);
+  const f = player();
+  const p = f.player;
+  V.credit(p, 383, 5);
+  give(p, 383, 5);
+  give(p, noted(383), 10);
+  const r = V.sellAll(p);
+  assert.equal(r.coins, 5 * 9000);
+  assert.equal(amount(p, 383) + amount(p, noted(383)), 10, "10 untracked sharks left");
+  assert.equal(earned(p, 383), 0);
+  assert.ok(p.messages.some((m) => SKIP.test(m) && /skipped 10 /.test(m)), p.messages.join("\n"));
+
+  V.credit(p, 1511, 7);
+  V.credit(p, 2363, 2);
+  const saved = JSON.parse(JSON.stringify(PlayerSave.fromPlayer(p)));
+  const fresh = player().player;
+  // The save file keeps persisted attributes; a login loads them back onto the player.
+  assert.ok(saved.attributes && saved.attributes[V.EARNED_ATTRIBUTE], "earned map written to the save");
+  for (const [key, value] of Object.entries(saved.attributes)) fresh.setAttribute(key, value);
+  assert.equal(fresh.getAttribute(V.EARNED_ATTRIBUTE) === p.getAttribute(V.EARNED_ATTRIBUTE), false, "separate copy");
+  assert.equal(earned(fresh, 1511), 7);
+  assert.equal(earned(fresh, 2363), 2);
+  setSwitch(undefined);
 });
