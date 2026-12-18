@@ -47,6 +47,11 @@ const XP_MODIFIER_LINE = "Your new task is to kill [amount] [task monster]. Crea
 const PRAISE = "Excellent, you're doing great.";
 const TIPS_OPTION = "Got any tips for me?";
 const CANCEL_TASK_OPTION = "Can I cancel that task? (30 Points)";
+/** Val: the option names the price actually charged (10 points with "Val:slayerQol" on; 30 otherwise). */
+function cancelTaskOption(player) {
+  const price = Rewards.cancelPrice(player);
+  return price === 30 ? CANCEL_TASK_OPTION : `Can I cancel that task? (${price} Points)`;
+}
 const OKAY_OPTION = "Okay, great!";
 const GOOD_LUCK = "Good luck! Don't forget to come back when you need a new assignment.";
 /** Konar's menu also asks where the area is, and she closes with her own line (Wiki transcript). */
@@ -228,7 +233,7 @@ function afterTaskMenu(player, master) {
   if (State.varbit(player, "slayer_points") >= Rewards.cancelPrice(player)) {
     // Konar's transcript has the player ask; at the other masters the master answers the option.
     const ask = master.locations ? [{ player: "Can I cancel that task?" }] : [];
-    options.push({ text: CANCEL_TASK_OPTION, steps: [...ask, { type: "action", action: CANCEL_ACTION, target: master.names[0] }] });
+    options.push({ text: cancelTaskOption(player), steps: [...ask, { type: "action", action: CANCEL_ACTION, target: master.names[0] }] });
   }
   if (master.locations) options.push({ text: AREA_OPTION, steps: [{ player: AREA_OPTION }, tip, ...okaySteps(master)] });
   options.push({ text: OKAY_OPTION, steps: okaySteps(master) });

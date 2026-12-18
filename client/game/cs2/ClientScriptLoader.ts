@@ -9,6 +9,7 @@ import { type Script as Cs2Script, parseScriptFromBytes } from "../../rs/cs2/Scr
 import { applySortCallbacks } from "../../rs/cs2/sortCallbacks";
 import { applySpellQuestBypass } from "../../rs/cs2/spellQuestBypass";
 import { applySlayerBlockSlotsUnlock } from "../../rs/cs2/slayerBlockSlotsUnlock";
+import { applySlayerRewardCosts } from "../../rs/cs2/slayerRewardCosts";
 import { applyZoomCallbacks } from "../../rs/cs2/zoomCallbacks";
 
 const CHAT_INPUT_SCRIPT_ID = 73;
@@ -137,6 +138,7 @@ export class ClientScriptLoader {
         applySortCallbacks(script);
         applySpellQuestBypass(script);
         applySlayerBlockSlotsUnlock(script);
+        applySlayerRewardCosts(script);
         applyZoomCallbacks(script);
         applyMinimapZoomToggleFix(script);
         if (this.cache.has(scriptId)) {
