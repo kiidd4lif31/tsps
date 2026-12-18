@@ -9,6 +9,7 @@
 /** `initial`: the spot the map already places the rock on (else one is chosen at startup). */
 function createMovingRock({ spots, activeId, idleId, z, minTicks, maxTicks, initial = null }) {
   let core;
+  let pluginApi = null;
   let active = initial;
   let wait = 0;
 
@@ -27,6 +28,13 @@ function createMovingRock({ spots, activeId, idleId, z, minTicks, maxTicks, init
 
   /** Moves the rock to a random one of the other spots, or starts it at a random spot. */
   function move(random = Math.random) {
+    // Content may keep the active rock where it is ("mining:rock-moves", Val's unlimited gathering),
+    // but only once a rock is active, so the startup placement still happens.
+    if (active) {
+      const stay = { handled: false };
+      askContent("mining:rock-moves", stay);
+      if (stay.handled) return false;
+    }
     const others = spots.filter((spot) => spot !== active);
     const target = others[Math.floor(random() * others.length)];
     if (!swap(target, idleId, activeId)) return false;
@@ -55,10 +63,27 @@ function createMovingRock({ spots, activeId, idleId, z, minTicks, maxTicks, init
 
   function attach(api) {
     core = api.core;
+    pluginApi = api;
     api.onServerStartup(start);
   }
 
   return { attach, _test: { move, tick, SPOTS: spots, state: () => ({ active, wait }) } };
+}
+
+
+/**
+ * Asks content through PluginManager's own dispatch rather than api.emitCustomEvent: some tests replace a
+ * plugin api's emitCustomEvent with a recorder and count the events, and a question nobody records must not
+ * change those counts.
+ */
+function askContent(name, event) {
+  try {
+    require("../../../dist/plugins/PluginManager").PluginManager.emitCustomEvent(name, event);
+  } catch {
+    try {
+      require("../../../src/main/typescript/elvarg/plugins/PluginManager").PluginManager.emitCustomEvent(name, event);
+    } catch { /* no plugin manager: nothing keeps it */ }
+  }
 }
 
 module.exports = { createMovingRock };

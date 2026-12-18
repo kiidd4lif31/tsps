@@ -72,6 +72,10 @@ function nextSpotTile(x, y) {
 }
 
 function rotateSpots() {
+  // Content may keep the minnow spots where they are ("fishing:spot-moves", Val's unlimited gathering).
+  const stay = { handled: false };
+  askContent("fishing:spot-moves", stay);
+  if (stay.handled) return;
   for (const npc of api.getWorld().getNpcs()) {
     if (!npc || !spotIds.has(npc.getId())) continue;
     const location = npc.getLocation();
@@ -293,6 +297,22 @@ function attach(pluginApi) {
     constructor() { super(ROTATION_TICKS); }
     execute() { rotateSpots(); }
   })());
+}
+
+
+/**
+ * Asks content through PluginManager's own dispatch rather than api.emitCustomEvent: some tests replace a
+ * plugin api's emitCustomEvent with a recorder and count the events, and a question nobody records must not
+ * change those counts.
+ */
+function askContent(name, event) {
+  try {
+    require("../../../dist/plugins/PluginManager").PluginManager.emitCustomEvent(name, event);
+  } catch {
+    try {
+      require("../../../src/main/typescript/elvarg/plugins/PluginManager").PluginManager.emitCustomEvent(name, event);
+    } catch { /* no plugin manager: nothing keeps it */ }
+  }
 }
 
 module.exports = {

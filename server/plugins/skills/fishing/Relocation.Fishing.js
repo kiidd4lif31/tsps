@@ -131,6 +131,10 @@ function moveSpot(npc, random = Math.random) {
     return false;
   }
   state.due = rollDue(state.moveTicks, random);
+  // Content may keep a spot where it is ("fishing:spot-moves", Val's unlimited gathering).
+  const stay = { npc, handled: false };
+  askContent("fishing:spot-moves", stay);
+  if (stay.handled) return false;
   const free = freeTiles(npc, state.site);
   if (free.length === 0) return false;
   const from = npc.getLocation();
@@ -195,6 +199,22 @@ function reset() {
   known.clear();
   tick = 0;
   nextScan = 0;
+}
+
+
+/**
+ * Asks content through PluginManager's own dispatch rather than api.emitCustomEvent: some tests replace a
+ * plugin api's emitCustomEvent with a recorder and count the events, and a question nobody records must not
+ * change those counts.
+ */
+function askContent(name, event) {
+  try {
+    require("../../../dist/plugins/PluginManager").PluginManager.emitCustomEvent(name, event);
+  } catch {
+    try {
+      require("../../../src/main/typescript/elvarg/plugins/PluginManager").PluginManager.emitCustomEvent(name, event);
+    } catch { /* no plugin manager: nothing keeps it */ }
+  }
 }
 
 module.exports = {

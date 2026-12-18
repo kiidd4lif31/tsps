@@ -120,6 +120,21 @@
           null
         ]
       }
+    },
+    {
+      "kind": "npc",
+      "id": 50010,
+      "baseId": 2821,
+      "fields": {
+        "name": "Resource Buyer",
+        "actions": [
+          "Talk-to",
+          "Sell-all",
+          "Trade",
+          null,
+          null
+        ]
+      }
     }
   ]
 }
