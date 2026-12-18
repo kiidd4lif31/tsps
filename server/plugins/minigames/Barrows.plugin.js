@@ -493,8 +493,15 @@ function enterTunnel(player, run, brother) {
   cleanupNpcs(player, true);
   player.getPacketSender().sendInterfaceRemoval();
   const ladder = getTunnelMap().ladders.find((object) => roomAt(new Location(object.x, object.y)) === run.exitRoom);
-  player.moveTo(new Location(ladder.x, ladder.y - 1));
+  // A plugin may choose where the climb down lands and raise the tunnel brother there
+  // (`barrows:tunnel-entry`); unanswered, it is the corner ladder's tile, as ever.
+  const entry = { player, run, location: new Location(ladder.x, ladder.y - 1), spawnTunnelBrother: null };
+  pluginApi.emitCustomEvent("barrows:tunnel-entry", entry);
+  player.moveTo(entry.location);
   syncTunnels(player, run);
+  if (entry.spawnTunnelBrother && !run.killed.includes(run.tunnel) && !state.brother) {
+    spawnNpc(player, BROTHERS[run.tunnel].npcId, entry.spawnTunnelBrother, true, "You dare steal from us!");
+  }
 }
 
 function searchCrypt(player, index) {
