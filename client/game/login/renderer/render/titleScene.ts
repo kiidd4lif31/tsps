@@ -4,7 +4,7 @@ import type { LoginRendererHost } from "../host";
 import { getCanvas, getContext, isCaretVisible } from "../canvas";
 import { withRenderTransform, getViewportTransformStateHash, getTitleAssetStateHash } from "../layout/config";
 import { updateLayout } from "../layout/updateLayout";
-import { getLogicalFirePositions, getServerListButtonPosition, withContentTransform } from "../layout/geometry";
+import { getLogicalFirePositions, getServerListButtonPosition, isBrandedTitleBackground, withContentTransform } from "../layout/geometry";
 import { drawTitleBackgroundToCtx } from "./background";
 import { drawLoadingBarToCtx } from "./loadingBars";
 import { drawLoginScreenToCtx } from "./loginScreensRouter";
@@ -130,7 +130,7 @@ export function drawTitle(host: LoginRendererHost, state: LoginState, gameState:
                     // Rune animations (only on login screen - gameState >= 10)
                     // Skip if using separate fire texture
                     if (
-                        !skipFire && host.showLoginFlames !== false &&
+                        !skipFire && host.showLoginFlames !== false && !isBrandedTitleBackground(host) &&
                         gameState >= GameState.LOGIN_SCREEN &&
                         host.loginScreenRunesAnimation
                     ) {

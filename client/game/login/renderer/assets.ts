@@ -102,8 +102,36 @@ async function loadCacheTitleBackground(cache: CacheSystem): Promise<ImageBitmap
     return canvas.transferToImageBitmap();
 }
 
-/** The cache's title art, or the bundled image when the cache has none. */
+/** Kirk Scape's own 4K (3840x2160) login art, with its logo painted in at the top centre. */
+const BRANDED_TITLE_BACKGROUND = "images/kirk-scape-login-bg.webp";
+
+async function loadBrandedTitleBackground(): Promise<ImageBitmap | undefined> {
+    try {
+        const response = await fetch(`${PUBLIC_PATH}/${BRANDED_TITLE_BACKGROUND}`);
+        if (!response.ok) return undefined;
+        return await createImageBitmap(await response.blob());
+    } catch (e) {
+        console.warn("[LoginRenderer] Kirk Scape login background failed:", e);
+        return undefined;
+    }
+}
+
+/**
+ * Kirk Scape's login art when it loads; otherwise the cache's title art, or the bundled image
+ * when the cache has none.
+ */
 export async function loadTitleBackground(host: LoginRendererHost, cache?: CacheSystem): Promise<boolean> {
+
+        host.brandedTitleBackground = false;
+        const branded = await loadBrandedTitleBackground();
+        if (branded) {
+            host.titleBackgroundImage?.close();
+            host.titleBackgroundImage = branded;
+            host.titleBackgroundFromCache = false;
+            host.brandedTitleBackground = true;
+            console.log("[LoginRenderer] Kirk Scape login background loaded");
+            return true;
+        }
 
         if (cache) {
             try {

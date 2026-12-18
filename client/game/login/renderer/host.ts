@@ -53,6 +53,11 @@ export interface LoginRendererHost {
     showClientLogo?: boolean;
     /** The title art is the cache's (drawn whole), not the bundled image (which covers the viewport). */
     titleBackgroundFromCache: boolean;
+    /**
+     * The title background is Kirk Scape's own art, which has its logo painted in: the default
+     * logo and flames are not drawn over it. A world's own art still replaces it.
+     */
+    brandedTitleBackground?: boolean;
     logoSprite: IndexedSprite | undefined;
     /** logo_hcmain (8921, rev 242): the title logo on a Hardcore world. */
     hardcoreLogoSprite: IndexedSprite | undefined;

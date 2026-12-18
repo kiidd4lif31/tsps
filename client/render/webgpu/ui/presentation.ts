@@ -4,7 +4,7 @@ import { GameState, LoginIndex } from "../../../game/login";
 import type { LoginRenderer } from "../../../game/login/LoginRenderer";
 import type { LoginState } from "../../../game/login/LoginState";
 import { withRenderTransform } from "../../../game/login/renderer/layout/config";
-import { getLogicalFirePositions } from "../../../game/login/renderer/layout/geometry";
+import { getLogicalFirePositions, isBrandedTitleBackground } from "../../../game/login/renderer/layout/geometry";
 import { drawServerListOverlay } from "../../../game/login/renderer/render/serverListOverlay";
 import { LoadingMessageOverlay } from "../../../ui/devoverlay/LoadingMessageOverlay";
 import type { OverlayUpdateArgs } from "../../../ui/devoverlay/Overlay";
@@ -267,6 +267,7 @@ export class WebgpuUiPresentation {
     ): void {
         if (
             !loginRenderer.showLoginFlames ||
+            isBrandedTitleBackground(loginRenderer) ||
             this.renderer.osrsClient.gameState < GameState.LOGIN_SCREEN ||
             loginState.serverListOpen ||
             loginState.worldSelectOpen

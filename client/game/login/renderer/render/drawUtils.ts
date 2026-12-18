@@ -1,7 +1,7 @@
 import type { BitmapFont } from "../../../../rs/font/BitmapFont";
 import type { IndexedSprite } from "../../../../rs/sprite/IndexedSprite";
 import type { LoginRendererHost, RenderContext } from "../host";
-import { getTitleArtScene, withContentTransform } from "../layout/geometry";
+import { getTitleArtScene, isBrandedTitleBackground, withContentTransform } from "../layout/geometry";
 
 export function drawGradientRect(host: LoginRendererHost, ctx: RenderContext, x: number, y: number, width: number, height: number, startColor: number, endColor: number) {
 
@@ -41,6 +41,8 @@ function logoFor(host: LoginRendererHost, worldFlags: number) {
 
 export function drawLogoToCtx(host: LoginRendererHost, ctx: RenderContext, worldFlags = 0): void {
         if (host.showClientLogo === false) return;
+        // Kirk Scape's art has its own logo painted in at the top centre.
+        if (isBrandedTitleBackground(host)) return;
 
         const logo = logoFor(host, worldFlags);
         const image = !logo && host.logoImageLoaded ? host.logoImage : undefined;

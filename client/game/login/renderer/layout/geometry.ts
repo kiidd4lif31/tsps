@@ -1,6 +1,17 @@
 import { LOGIN_LAYOUT } from "../constants";
 import type { LoginRendererHost, RenderContext } from "../host";
 
+/** True while Kirk Scape's own login art is the background on screen (no world art over it). */
+export function isBrandedTitleBackground(
+    host: Pick<LoginRendererHost, "brandedTitleBackground" | "customTitleBackgroundImage">,
+): boolean {
+    return !!host.brandedTitleBackground && !host.customTitleBackgroundImage;
+}
+
+/** Kirk Scape's logo painted into its 3840x2160 art: its top and bottom rows. */
+const BRANDED_LOGO_TOP = 140;
+const BRANDED_LOGO_BOTTOM = 795;
+
 export function getTitleBackgroundLayout(host: LoginRendererHost) {
 
         const art = host.titleBackgroundImage;
@@ -40,9 +51,25 @@ export function getTitleBackgroundLayout(host: LoginRendererHost) {
         const scale = Math.max(targetW / srcW, targetH / srcH);
         const drawW = srcW * scale;
         const drawH = srcH * scale;
+        let drawY = (targetH - drawH) / 2;
+        if (isBrandedTitleBackground(host) && drawH > targetH) {
+            // A window wider than 16:9 crops the art's top and bottom when it is centred, which
+            // cuts into Kirk Scape's logo. Slide the art down just enough to keep the logo's top
+            // on screen, but never so far that the logo's foot reaches the login box, and never
+            // so far that the art's bottom edge shows.
+            const margin = 4;
+            if (drawY + BRANDED_LOGO_TOP * scale < margin) {
+                const boxTop =
+                    host.contentOriginY + host.TITLEBOX_Y * (host.contentScale > 0 ? host.contentScale : 1);
+                const forLogoTop = margin - BRANDED_LOGO_TOP * scale;
+                const aboveBox = boxTop - margin - BRANDED_LOGO_BOTTOM * scale;
+                const wanted = Math.min(0, forLogoTop, Math.max(drawY, aboveBox));
+                drawY = Math.max(targetH - drawH, Math.max(drawY, wanted));
+            }
+        }
         return {
             drawX: host.containerX + (targetW - drawW) / 2,
-            drawY: (targetH - drawH) / 2,
+            drawY,
             drawW,
             drawH,
             scale,

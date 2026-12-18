@@ -65,6 +65,7 @@ export class LoginRenderer implements LoginRendererHost {
 
     titleBackgroundImage: ImageBitmap | undefined;
     titleBackgroundFromCache = false;
+    brandedTitleBackground = false;
     customTitleBackgroundImage: ImageBitmap | undefined;
     showLoginFlames = true;
     showClientLogo = true;

@@ -14,6 +14,7 @@ import { isMapEditorUrl } from "../../config/clientEnv";
 import { computeTitleStateHash } from "../../game/login/renderer/render/titleScene";
 import { GameState } from "../../game/login";
 import { withRenderTransform } from "../../game/login/renderer/layout/config";
+import { isBrandedTitleBackground } from "../../game/login/renderer/layout/geometry";
 import { drawServerListOverlay } from "../../game/login/renderer/render/serverListOverlay";
 import { getCanvasCssSize } from "../../common/utils/DeviceUtil";
 import { Overlay, OverlayInitArgs, OverlayUpdateArgs, RenderPhase } from "./Overlay";
@@ -380,7 +381,7 @@ export class LoginOverlay implements Overlay {
 
         // Keep drawing the last texture between 20 ms fire ticks.
         // Skip when world select is open since fire is hidden behind it
-        if (isLoginScreenWithFire && loginRenderer.showLoginFlames !== false && !loginState.worldSelectOpen) {
+        if (isLoginScreenWithFire && loginRenderer.showLoginFlames !== false && !isBrandedTitleBackground(loginRenderer) && !loginState.worldSelectOpen) {
             const fireAnim = loginRenderer.getFireAnimation();
             if (fireAnim) {
                 const fireCanvas = fireAnim.updateAndGetCanvas(loginRenderer.cycle);
@@ -527,7 +528,7 @@ export class LoginOverlay implements Overlay {
         const showFire =
             this.gameState >= GameState.LOGIN_SCREEN ||
             (this.gameState === GameState.LOADING && fireAnimAvailable);
-        if (showFire && loginRenderer.showLoginFlames !== false && !loginState.worldSelectOpen && this.fireDrawCall && this.fireTexture) {
+        if (showFire && loginRenderer.showLoginFlames !== false && !isBrandedTitleBackground(loginRenderer) && !loginState.worldSelectOpen && this.fireDrawCall && this.fireTexture) {
             // Enable alpha blending for fire
             this.app.enable(PicoGL.BLEND);
             this.gl.blendFunc(PicoGL.SRC_ALPHA, PicoGL.ONE_MINUS_SRC_ALPHA);
