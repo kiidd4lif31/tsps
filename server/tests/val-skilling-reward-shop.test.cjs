@@ -355,7 +355,7 @@ test("Edgeville shops 40-45 keep every item and price, now grouped by set, tier 
   consecutive(s42(), [1167, 1129, 1095, 1063], "Leather");
   function s42() { return ids(42); }
   const s44 = ids(44);
-  assert.equal(s44.length, 162); // 133 + 29 Hunter supplies (MAR-125)
+  assert.equal(s44.length, 134); // 133 + 29 Hunter supplies (MAR-125), minus the 28 grimy/clean Herblore herbs moved out (Val)
   consecutive(s44, [1267, 1269, 1273, 1271, 1275, 11920], "Pickaxes");
   assert.equal(ids(41).length, 83);
   assert.equal(ids(43).length, 47);

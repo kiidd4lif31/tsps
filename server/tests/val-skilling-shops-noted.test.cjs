@@ -17,7 +17,7 @@ const { ShopManager } = require("../dist/game/model/container/shop/ShopManager")
 const COINS = 995;
 const FOOD_SHOP = 43, SKILLING = 44, MELEE = 40, RANGED = 42;
 const RUNE_AXE = 1359, RUNE_AXE_NOTE = 1360;
-const GRIMY_RANARR = 207, GRIMY_RANARR_NOTE = 208;
+const SUPERCOMPOST = 6034, SUPERCOMPOST_NOTE = 6035; // was grimy ranarr (207) until the Herblore herbs left shop 44 (Val)
 const MOLTEN_GLASS = 1775, MOLTEN_GLASS_NOTE = 1776;
 const RANARR_SEED = 5295, FEATHER = 314;
 const LOBSTER = 379, LOBSTER_NOTE = 380;
@@ -95,7 +95,7 @@ test("the switch is off under node --test and skilling shop buys stay unnoted", 
 
 for (const [shopId, itemId, noteId, label] of [
   [SKILLING, RUNE_AXE, RUNE_AXE_NOTE, "rune axe"],
-  [SKILLING, GRIMY_RANARR, GRIMY_RANARR_NOTE, "grimy ranarr"],
+  [SKILLING, SUPERCOMPOST, SUPERCOMPOST_NOTE, "supercompost"],
   [SKILLING, MOLTEN_GLASS, MOLTEN_GLASS_NOTE, "molten glass"],
   [FOOD_SHOP, LOBSTER, LOBSTER_NOTE, "lobster"],
 ]) {
@@ -132,9 +132,9 @@ test("bulk buy with only 1 free slot gets the full 100 noted", () => live(true, 
   ShopManager.open(p, SKILLING);
   fillLeaving(p, 1);
   const coins = count(p, COINS);
-  buyX(p, SKILLING, GRIMY_RANARR, 100);
-  assert.equal(count(p, GRIMY_RANARR_NOTE), 100);
-  assert.equal(count(p, GRIMY_RANARR), 0);
+  buyX(p, SKILLING, SUPERCOMPOST, 100);
+  assert.equal(count(p, SUPERCOMPOST_NOTE), 100);
+  assert.equal(count(p, SUPERCOMPOST), 0);
   assert.equal(p.getInventory().getFreeSlots(), 0);
   assert.ok(count(p, COINS) < coins);
 }));

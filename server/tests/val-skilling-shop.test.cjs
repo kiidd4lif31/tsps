@@ -31,8 +31,7 @@ const STOCK = {
   hopsSeeds: [5305, 5308, 5306, 5309, 5310, 5311, 5307],
   flowerSeeds: [5096, 5097, 5098, 5099, 5100, 22887, 5281],
   bushSeeds: [5101, 5102, 5103, 5104, 5105, 5106, 5280],
-  grimyHerbs: [199, 201, 203, 205, 207, 3049, 209, 211, 213, 3051, 215, 2485, 217, 219],
-  cleanHerbs: [249, 251, 253, 255, 257, 2998, 259, 261, 263, 3000, 265, 2481, 267, 269],
+  // Val: the grimy and clean Herblore herbs removed from shop 44; the standalone Herblore Shop (50) sells unfinished potions and ingredients only.
   // Val: Molten glass (1775), unlimited, at a flat 80 each instead of the guide price.
   glassblowing: [1775],
   // Val (MAR-125): Hunter supplies, grouped after the molten glass.

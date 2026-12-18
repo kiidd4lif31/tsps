@@ -150,6 +150,21 @@
           null
         ]
       }
+    },
+    {
+      "kind": "npc",
+      "id": 50012,
+      "baseId": 2821,
+      "fields": {
+        "name": "Herblore Shop",
+        "actions": [
+          "Talk-to",
+          null,
+          "Trade",
+          null,
+          null
+        ]
+      }
     }
   ]
 }
