@@ -10,8 +10,8 @@
  *   token per TOKEN_COOLDOWN_MS (30 s) per player, so fast or 1-tick methods cannot flood tokens: normal training
  *   earns about 80-120 tokens/hour and nothing earns more than 120/hour. Leftover progress is kept (at most
  *   MAX_BANKED tokens' worth) and paid out on later actions. Tokens go to the inventory, or the bank if it is full.
- * - Skilling Reward Shop NPC (custom NPC 50011, shop keeper look) stands at (3103, 3504, 0), the east end of the
- *   Edgeville Skilling & Utility row, facing North.
+ * - Skilling Reward Shop NPC (custom NPC 50011, shop keeper look) stands at (3102, 3506, 0), the east end of the
+ *   Edgeville north shop row, facing South.
  *     Talk-to: Turn in all Skilling tokens (1 token = 1 persisted Skilling point) / My points & outfit bonuses / Never mind.
  *     Trade: opens shop 49 "Skilling Reward Shop" priced in Skilling points.
  *     ::skillpoints shows the balance.
@@ -36,7 +36,7 @@ const MAX_BANKED_TOKENS = 3;
 
 const NPC_ID = 50011;
 const NPC_NAME = "Skilling Reward Shop";
-const NPC_POS = { x: 3103, y: 3504, z: 0 };
+const NPC_POS = { x: 3102, y: 3506, z: 0 };
 const SHOP_ID = 49;
 const SHOP_NAME = "Skilling Reward Shop";
 const CURRENCY = "SKILLING POINTS";
@@ -394,7 +394,7 @@ function spawnNpc() {
   for (const npc of npcs) if (isOurNpc(npc)) return true;
   const npc = core.NPC.create(NPC_ID, new core.Location(NPC_POS.x, NPC_POS.y, NPC_POS.z));
   npc.getMovementCoordinator?.()?.setRadius?.(0);
-  if (core.Direction?.NORTH) npc.setFace?.(core.Direction.NORTH);
+  if (core.Direction?.SOUTH) npc.setFace?.(core.Direction.SOUTH);
   npcs.add(npc);
   return true;
 }
@@ -482,14 +482,14 @@ function onStartup() {
 
 module.exports = {
   name: "ValSkillingRewardShop",
-  description: "Skilling tokens from training skilling skills, turned in for Skilling points at the Skilling Reward Shop (NPC 50011, shop 49) at (3103, 3504) in Edgeville; skilling outfits give +10% XP per full set plus double-resource or save perks (Val).",
+  description: "Skilling tokens from training skilling skills, turned in for Skilling points at the Skilling Reward Shop (NPC 50011, shop 49) at (3102, 3506) in Edgeville; skilling outfits give +10% XP per full set plus double-resource or save perks (Val).",
   members: true,
   config: {
     [SWITCH]: {
       type: "boolean",
       label: "Val's Skilling Reward Shop",
       defaultText: "On for Val's live server when unset; off under the base unit tests",
-      help: "Skilling tokens drop while training skilling skills; the Skilling Reward Shop NPC at (3103, 3504) in Edgeville turns them into Skilling points and sells skilling outfits and bags for points.",
+      help: "Skilling tokens drop while training skilling skills; the Skilling Reward Shop NPC at (3102, 3506) in Edgeville turns them into Skilling points and sells skilling outfits and bags for points.",
     },
   },
   register(pluginApi) {

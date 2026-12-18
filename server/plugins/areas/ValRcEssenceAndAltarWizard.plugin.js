@@ -18,7 +18,7 @@
  *   (Pouches.Runecrafting).
  * - Runecrafting itself already binds Daeyalt essence at every altar that binds pure essence (and at Ourania) for
  *   1.5 times the XP (Runecrafting.plugin.js), so it needs no change.
- * - A "Wizard" (NPC 4399, Talk-to) stands in the Edgeville Skilling & Utility row at (3102, 3504, 0), shoulder to shoulder with the Resource Buyer next to the Unique Grinder.
+ * - A "Wizard" (NPC 4399, Talk-to) stands in the Edgeville north shop row at (3101, 3506, 0), shoulder to shoulder with the Resource Buyer next to the Unique Grinder.
  *   Talk-to opens a paginated menu of every Runecrafting altar: Air, Mind, Water, Earth, Fire, Body, Cosmic, Chaos,
  *   Astral, Nature, Law, Death, Blood (true Blood Altar), Blood (Kourend), Soul, Wrath and Ourania (ZMI). Each lands
  *   on a walkable tile right beside the altar inside its room, with no talisman, tiara or quest needed.
@@ -74,8 +74,8 @@ const SHOP_STOCK = [...ESSENCE_STOCK, ...POUCH_STOCK, ...DARK_STOCK];
 
 const WIZARD_ID = 4399;
 const WIZARD_NAME = "Wizard";
-// MAR-124: Skilling & Utility row, shoulder to shoulder with the Resource Buyer (3101, 3504, 0).
-const WIZARD_POS = { x: 3102, y: 3504, z: 0 };
+// MAR-124: north shop row, shoulder to shoulder with the Resource Buyer (3100, 3506, 0).
+const WIZARD_POS = { x: 3101, y: 3506, z: 0 };
 const PAGE_SIZE = 4;
 
 /**
@@ -332,7 +332,7 @@ function spawnWizard() {
   for (const npc of npcs) if (isOurWizard(npc)) return true;
   const wizard = core.NPC.create(WIZARD_ID, new core.Location(WIZARD_POS.x, WIZARD_POS.y, WIZARD_POS.z));
   wizard.getMovementCoordinator?.()?.setRadius?.(0);
-  if (core.Direction?.NORTH) wizard.setFace?.(core.Direction.NORTH);
+  if (core.Direction?.SOUTH) wizard.setFace?.(core.Direction.SOUTH);
   npcs.add(wizard);
   return true;
 }
@@ -437,13 +437,13 @@ function liftCraftQuestLock(event) {
 
 module.exports = {
   name: "ValRcEssenceAndAltarWizard",
-  description: "Rune, Pure and Daeyalt essence (noted) in the skilling shops 44 and 21, and a Wizard at (3102, 3504) in Edgeville who teleports to every Runecrafting altar (Val).",
+  description: "Rune, Pure and Daeyalt essence (noted) in the skilling shops 44 and 21, and a Wizard at (3101, 3506) in Edgeville who teleports to every Runecrafting altar (Val).",
   config: {
     [SWITCH]: {
       type: "boolean",
       label: "Runecrafting essence in the skilling shops and the Edgeville altar wizard",
       defaultText: "On for Val's live server when unset; off under the base unit tests",
-      help: "Sells Rune essence (15), Pure essence (20) and Daeyalt essence (250), noted, in shops 44 and 21; spawns a Wizard at (3102, 3504) who teleports beside every Runecrafting altar; lets players without Mourning's End Part II or Lunar Diplomacy craft at the Death and Astral altars.",
+      help: "Sells Rune essence (15), Pure essence (20) and Daeyalt essence (250), noted, in shops 44 and 21; spawns a Wizard at (3101, 3506) who teleports beside every Runecrafting altar; lets players without Mourning's End Part II or Lunar Diplomacy craft at the Death and Astral altars.",
     },
   },
   register(pluginApi) {

@@ -185,7 +185,7 @@ for (const shopId of [SHOP44, SHOP21]) {
   });
 }
 
-test("switch on: the Wizard (4399) stands once at (3102, 3504, 0), shoulder to shoulder with the Resource Buyer next to the Unique Grinder", () => {
+test("switch on: the Wizard (4399) stands once at (3101, 3506, 0), shoulder to shoulder with the Resource Buyer next to the Unique Grinder", () => {
   setSwitch(SWITCH, true);
   assert.equal(Val._test.spawnWizard(), true);
   Val._test.spawnWizard();
@@ -194,15 +194,15 @@ test("switch on: the Wizard (4399) stands once at (3102, 3504, 0), shoulder to s
   core.RegionManager.loadMapFiles(x, y);
   const L = new core.Location(x, y, z);
   assert.equal(core.RegionManager.blocked(L, null), false, "walkable");
-  assert.deepEqual([x, y, z], [3102, 3504, 0]);
+  assert.deepEqual([x, y, z], [3101, 3506, 0]);
   // Same shop-row scenery as the Unique Grinder's tile: only the row's wall/roof decoration objects.
   assert.ok(ObjectManager.objectsAt(L).every((o) => [1257, 1258, 1259, 1838, 1902].includes(o.getId())), "no blocking object on the tile");
-  assert.equal(core.RegionManager.blocked(new core.Location(x, y + 1, z), null), false, "walkway to the north is open");
+  assert.equal(core.RegionManager.blocked(new core.Location(x, y - 1, z), null), false, "walkway to the south is open");
   const others = Array.from(core.World.getNpcs()).filter((n) => n && !Val._test.isOurWizard(n) && n.getLocation().getZ() === z
     && n.getLocation().getX() === x && n.getLocation().getY() === y);
   assert.equal(others.length, 0, "no NPC on the wizard's tile");
   const buyerPos = require("../plugins/world/ValUnlimitedGatheringAndBuyer.plugin.js")._test.BUYER_POS;
-  assert.deepEqual([buyerPos.x, buyerPos.y, buyerPos.z], [3101, 3504, 0], "Resource Buyer beside the wizard");
+  assert.deepEqual([buyerPos.x, buyerPos.y, buyerPos.z], [3100, 3506, 0], "Resource Buyer beside the wizard");
   assert.equal(Math.abs(buyerPos.x - x) + Math.abs(buyerPos.y - y), 1, "shoulder to shoulder with the Resource Buyer");
   assert.equal(core.NPC.create(Val._test.WIZARD_ID, L).getDefinition?.()?.getName?.() ?? "Wizard", "Wizard");
   setSwitch(SWITCH, undefined);
@@ -590,7 +590,7 @@ test("Last teleport: the wizard's menu offers it at the top, remembers the last 
   setSwitch(SWITCH, true);
   Val._test.spawnWizard();
   const wizard = wizards()[0];
-  assert.deepEqual([wizard.getLocation().getX(), wizard.getLocation().getY()], [3102, 3504]);
+  assert.deepEqual([wizard.getLocation().getX(), wizard.getLocation().getY()], [3101, 3506]);
   const p = player();
   const talk = () => Val._test.talkToWizard({ player: p, npc: wizard, npcId: wizard.getId(), clickType: 1, handled: false });
   const menu = () => p.getDialogueManager().getCurrent();

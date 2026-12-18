@@ -12,8 +12,8 @@
  *     * Option 2 ("Last-teleport", right-click): teleports directly to the player's last used teleport.
  * - Moves the Edgeville Emblem Trader (NPC 308) 2 tiles south from (3096, 3505, 0) to (3096, 3503, 0)
  *   so he no longer overlaps the shopkeepers along y=3506.
- * - MAR-124: splits the row into two: Combat & Gear on y=3506 (x=3090..3097, facing South) and Skilling &
- *   Utility on y=3504 (Farmer Bea 3099, Unique Grinder 3100, facing North).
+ * - MAR-124: the earlier two-row split is reverted; all shop-row NPCs stand on the single north row y=3506,
+ *   facing South: Vannaka..Endgame Armour Merchant (3090..3097), Farmer Bea (3098), Unique Grinder (3099).
  * - MAR-108: Moves all 10 Edgeville shop-row NPCs 3 tiles west, still shoulder to shoulder along y=3506:
  *   Vannaka (403), Elven Crystal Merchant (50003), Wizard Akutha (3247), Untradeables (50002), Lowe (2883),
  *   Fishmonger (775), Farmer Bea (3218), Partyhat Merchant (50004), Endgame Armour Merchant (50005) and
@@ -41,12 +41,10 @@ const NEW_EMBLEM_TRADER = { x: 3096, y: 3503, z: 0 };
 
 const SHOP_ROW_Y = 3506;
 const SHOP_ROW_SHIFT_X = -3;
-// MAR-124: two neat rows.
-// Row 1 (Combat & Gear), y=3506 facing South, west to east: Vannaka, Elven Crystal Merchant, Wizard Akutha,
-//   Untradeables, Lowe, Fishmonger, Partyhat Merchant, Endgame Armour Merchant at x=3090..3097.
-// Row 2 (Skilling & Utility), y=3504 facing North across the walkway at y=3505: Farmer Bea (skilling supplies,
-//   shop 44) at x=3099 and the Unique Grinder at x=3100, then the Resource Buyer (3101), the altar-teleport
-//   Wizard (3102) and the Skilling Reward Shop (3103), which spawn themselves.
+// MAR-124 revision: single north row y=3506, all facing South, west to east: Vannaka, Elven Crystal Merchant,
+//   Wizard Akutha, Untradeables, Lowe, Fishmonger, Partyhat Merchant, Endgame Armour Merchant (3090..3097),
+//   Farmer Bea (3098), Unique Grinder (3099), then the Resource Buyer (3100), the altar-teleport Wizard (3101)
+//   and the Skilling Reward Shop (3102), which spawn themselves.
 const SKILLING_ROW_Y = 3504;
 const SHOP_ROW = [
   { name: "Vannaka", id: 403, oldX: 3093, newX: 3090, y: SHOP_ROW_Y },
@@ -57,8 +55,8 @@ const SHOP_ROW = [
   { name: "Fishmonger", id: 775, oldX: 3098, newX: 3095, y: SHOP_ROW_Y },
   { name: "Partyhat Merchant", id: 50004, oldX: 3100, newX: 3096, y: SHOP_ROW_Y },
   { name: "Endgame Armour Merchant", id: 50005, oldX: 3101, newX: 3097, y: SHOP_ROW_Y },
-  { name: "Farmer Bea", id: 3218, oldX: 3099, newX: 3099, y: SKILLING_ROW_Y, face: "NORTH" },
-  { name: "Unique Grinder", id: 50006, oldX: 3102, newX: 3100, y: SKILLING_ROW_Y, face: "NORTH" },
+  { name: "Farmer Bea", id: 3218, oldX: 3099, newX: 3098, y: SHOP_ROW_Y },
+  { name: "Unique Grinder", id: 50006, oldX: 3102, newX: 3099, y: SHOP_ROW_Y },
 ].map((entry) => ({ ...entry, z: 0 }));
 
 const EDGEVILLE_TELEPORT_SPAWNS = [
@@ -161,7 +159,8 @@ function applyLayout(core) {
         if (pos.getY() === entry.y && pos.getX() === entry.newX) {
           atNewSpot.add(id);
         } else if ((pos.getY() === SHOP_ROW_Y && pos.getX() === entry.oldX)
-          || (pos.getY() === SHOP_ROW_Y && pos.getX() === entry.oldX + SHOP_ROW_SHIFT_X)) {
+          || (pos.getY() === SHOP_ROW_Y && pos.getX() === entry.oldX + SHOP_ROW_SHIFT_X)
+          || (pos.getY() === SKILLING_ROW_Y && (entry.id === 3218 || entry.id === 50006))) {
           World.getNpcs().remove(npc);
         }
       }

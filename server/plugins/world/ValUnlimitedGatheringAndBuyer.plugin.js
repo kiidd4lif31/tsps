@@ -14,7 +14,7 @@
  * - Barbarian fishing (barbarian rod, leaping fish) works without Otto Godblessed's training ("fishing:unlocked").
  * - Shop 44 (Farmer Bea, Edgeville Skilling Supplies Shop) sells the Barbarian rod (11323) for 5,000 coins, unlimited;
  *   feathers (314) and fishing bait (313) are already stocked there.
- * - A "Resource Buyer" (custom NPC 50010, the Shop keeper 2821 look) stands at (3101, 3504, 0)
+ * - A "Resource Buyer" (custom NPC 50010, the Shop keeper 2821 look) stands at (3100, 3506, 0)
  *   in the Edgeville hub. Talk-to opens a menu (sell all, show prices); Trade and Sell-all sell at once. It buys logs,
  *   raw and cooked fish (including leaping trout/salmon/sturgeon), ores and bars, unnoted and noted, for coins by tier
  *   (5x the original tier prices, MAR-71 follow-up).
@@ -33,8 +33,8 @@ const FISHING_BAIT = 313;
 
 const BUYER_ID = 50010;
 const BUYER_NAME = "Resource Buyer";
-// MAR-124: Skilling & Utility row (y=3504), shoulder to shoulder right next to the Unique Grinder (50006) at (3100, 3504, 0).
-const BUYER_POS = { x: 3101, y: 3504, z: 0 };
+// MAR-124 revision: back on the single north shop row (y=3506), shoulder to shoulder right next to the Unique Grinder (50006) at (3099, 3506, 0).
+const BUYER_POS = { x: 3100, y: 3506, z: 0 };
 
 /** Persisted per-player map of earned (skilled) quantities keyed by unnoted item id: { "1511": 12, ... }. */
 const EARNED_ATTRIBUTE = "val:earnedResources";
@@ -243,7 +243,7 @@ function spawnBuyer() {
   for (const npc of npcs) if (isOurBuyer(npc)) return true;
   const buyer = core.NPC.create(BUYER_ID, new core.Location(BUYER_POS.x, BUYER_POS.y, BUYER_POS.z));
   buyer.getMovementCoordinator?.()?.setRadius?.(0);
-  if (core.Direction?.NORTH) buyer.setFace?.(core.Direction.NORTH);
+  if (core.Direction?.SOUTH) buyer.setFace?.(core.Direction.SOUTH);
   npcs.add(buyer);
   return true;
 }
@@ -490,14 +490,14 @@ function onStartup() {
 
 module.exports = {
   name: "ValUnlimitedGatheringAndBuyer",
-  description: "Trees, rocks and fishing spots never deplete or move; barbarian fishing needs no Otto training; the Barbarian rod is sold in shop 44; a Resource Buyer at (3101, 3504) in Edgeville buys logs, fish, ores and bars, noted or unnoted.",
+  description: "Trees, rocks and fishing spots never deplete or move; barbarian fishing needs no Otto training; the Barbarian rod is sold in shop 44; a Resource Buyer at (3100, 3506) in Edgeville buys logs, fish, ores and bars, noted or unnoted.",
   members: true,
   config: {
     [SWITCH]: {
       type: "boolean",
       label: "Val's unlimited gathering and Resource Buyer",
       defaultText: "On for Val's live server when unset; off under the base unit tests",
-      help: "Trees and rocks never deplete, fishing spots never move or stop, barbarian fishing needs no Otto Godblessed training, shop 44 sells the Barbarian rod (11323) for 5,000 coins, and a Resource Buyer at (3101, 3504) in Edgeville buys logs, raw/cooked fish, ores and bars, noted or unnoted.",
+      help: "Trees and rocks never deplete, fishing spots never move or stop, barbarian fishing needs no Otto Godblessed training, shop 44 sells the Barbarian rod (11323) for 5,000 coins, and a Resource Buyer at (3100, 3506) in Edgeville buys logs, raw/cooked fish, ores and bars, noted or unnoted.",
     },
   },
   register(pluginApi) {

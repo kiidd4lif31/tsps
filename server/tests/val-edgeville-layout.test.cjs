@@ -282,7 +282,7 @@ function removeShopRowNpcs() {
   }
 }
 
-test("MAR-108/MAR-124: shop row table keeps all 10 NPCs; Combat & Gear row on y=3506, Skilling & Utility row on y=3504", () => {
+test("MAR-108/MAR-124: shop row table keeps all 10 NPCs; single north shop row on y=3506", () => {
   const row = Layout._test.SHOP_ROW;
   assert.equal(row.length, 10);
   assert.deepEqual(row.map((e) => e.id).slice().sort((a, b) => a - b), SHOP_ROW_IDS.slice().sort((a, b) => a - b));
@@ -291,8 +291,8 @@ test("MAR-108/MAR-124: shop row table keeps all 10 NPCs; Combat & Gear row on y=
   // Combat & Gear, west to east along y=3506.
   assert.deepEqual([403, 50003, 3247, 50002, 2883, 775, 50004, 50005].map(at),
     [3090, 3091, 3092, 3093, 3094, 3095, 3096, 3097].map((x) => [x, 3506]));
-  // Skilling & Utility along y=3504: Farmer Bea and the Unique Grinder (the Buyer, Wizard and Skilling Reward Shop follow).
-  assert.deepEqual([3218, 50006].map(at), [[3099, 3504], [3100, 3504]]);
+  // East end of the same row: Farmer Bea and the Unique Grinder (the Buyer, Wizard and Skilling Reward Shop follow).
+  assert.deepEqual([3218, 50006].map(at), [[3098, 3506], [3099, 3506]]);
   for (const e of row) {
     assert.equal(e.z, 0);
   }
@@ -323,7 +323,7 @@ test("MAR-108: old (3093..3102, 3506) shop-row spawns are only vetoed when Val:e
   assert.equal(PluginManager.emitCanSpawnNpc(308, new Location(3096, 3503, 0)), null, "moved Emblem Trader still allowed");
 });
 
-test("MAR-108: applyLayout removes already-present old shop-row NPCs and respawns all 10: Combat & Gear at (3090..3097, 3506, 0) facing South, Farmer Bea and Unique Grinder at (3099..3100, 3504, 0) facing North", (t) => {
+test("MAR-108: applyLayout removes already-present old shop-row NPCs and respawns all 10: Combat & Gear at (3090..3097, 3506, 0) facing South, Farmer Bea and Unique Grinder at (3098..3099, 3506, 0) facing South", (t) => {
   mockSwitch(t, true);
   t.after(removeShopRowNpcs);
   removeShopRowNpcs();
@@ -358,8 +358,23 @@ test("MAR-108: applyLayout removes already-present old shop-row NPCs and respawn
     });
     assert.equal(here.length, 1, `exactly one NPC on (${x}, 3506)`);
   }
-  // Tiles vacated at the east end are empty.
-  for (const x of [3098, 3099, 3100, 3101, 3102]) {
+  // Farmer Bea and the Unique Grinder are back at the east end of the row.
+  for (const x of [3098, 3099]) {
+    const here = liveNpcs().filter((npc) => {
+      const pos = npc.getSpawnPosition();
+      return pos.getX() === x && pos.getY() === 3506 && pos.getZ() === 0;
+    });
+    assert.equal(here.length, 1, "exactly one NPC on (" + x + ", 3506)");
+  }
+  // Nothing is left on the old Skilling & Utility row.
+  for (const x of [3099, 3100, 3101, 3102, 3103]) {
+    const here = liveNpcs().filter((npc) => {
+      const pos = npc.getSpawnPosition();
+      return SHOP_ROW_IDS.includes(npc.getId()) && pos.getX() === x && pos.getY() === 3504 && pos.getZ() === 0;
+    });
+    assert.equal(here.length, 0, "no shop-row NPC left on (" + x + ", 3504)");
+  }
+  for (const x of [3100, 3101, 3102]) {
     const here = liveNpcs().filter((npc) => {
       const pos = npc.getSpawnPosition();
       return pos.getX() === x && pos.getY() === 3506 && pos.getZ() === 0;
