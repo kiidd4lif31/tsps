@@ -1,0 +1,294 @@
+/**
+ * Val (MAR-119): Runecrafting essence in the skilling shops, and a Runecrafting altar wizard in Edgeville.
+ * - Edgeville Skilling Supplies Shop (44, Farmer Bea at home) and the ::shops Skilling Shop (21) also sell,
+ *   unlimited stock (2,000,000,000): Rune essence 1436 for 15 coins, Pure essence 7936 for 20 coins and Daeyalt
+ *   essence 24704 for 250 coins. Added to the live shops' stock, order and price table at server startup (and when
+ *   either shop opens), so custom-shops.json stays as it is.
+ * - Bought from those two shops, all three come noted, even one at a time: Rune essence 1437, Pure essence 7937,
+ *   Daeyalt essence 34603 (the cache gives Daeyalt essence a noted form). A bulk buy needs one free slot, or none
+ *   when the note is already held ("shop:delivery").
+ * - Neither shop buys the three essences back (or their notes), so nothing can be flipped through them.
+ * - Runecrafting itself already binds Daeyalt essence at every altar that binds pure essence (and at Ourania) for
+ *   1.5 times the XP (Runecrafting.plugin.js), so it needs no change.
+ * - A "Wizard" (NPC 4399, Talk-to) stands in the Edgeville hub at (3089, 3500, 0), two tiles south of world spawn.
+ *   Talk-to opens a paginated menu of every Runecrafting altar: Air, Mind, Water, Earth, Fire, Body, Cosmic, Chaos,
+ *   Astral, Nature, Law, Death, Blood (true Blood Altar), Blood (Kourend), Soul, Wrath and Ourania (ZMI). Each lands
+ *   on a walkable tile right beside the altar inside its room, with no talisman, tiara or quest needed.
+ * - Quest locks on crafting are lifted while this switch is on, so a player with no quests can craft at every altar:
+ *   the Death Altar (Mourning's End Part II) and the Astral Altar (Lunar Diplomacy). Only that one click sees the
+ *   quest as complete; the player's saved quest progress is not changed.
+ *
+ * Switch "Val:rcEssenceAndAltarWizard" (unset in world.json): on for the live server, off under node --test so the
+ * base shop and quest tests keep their behaviour; an explicit world.json / world.local.json value wins.
+ */
+const SWITCH = "Val:rcEssenceAndAltarWizard";
+const UNLIMITED = 2_000_000_000;
+const SKILLING_SUPPLIES_SHOP = 44;
+const CUSTOM_SKILLING_SHOP = 21;
+const SHOPS = [SKILLING_SUPPLIES_SHOP, CUSTOM_SKILLING_SHOP];
+
+const RUNE_ESSENCE = 1436;
+const PURE_ESSENCE = 7936;
+const DAEYALT_ESSENCE = 24704;
+/** [item id, coin price] */
+const ESSENCE_STOCK = [
+  [RUNE_ESSENCE, 15],
+  [PURE_ESSENCE, 20],
+  [DAEYALT_ESSENCE, 250],
+];
+const ESSENCE_IDS = new Set(ESSENCE_STOCK.map(([id]) => id));
+
+const WIZARD_ID = 4399;
+const WIZARD_NAME = "Wizard";
+const WIZARD_POS = { x: 3089, y: 3500, z: 0 };
+const PAGE_SIZE = 4;
+
+/**
+ * Every altar Runecrafting.plugin.js crafts at. `altar` is the craftable altar object and its map tile, `tile` a
+ * walkable tile orthogonally beside it (checked against the map collision), `essence` what it binds.
+ */
+const ALTARS = [
+  { key: "air", label: "Air altar", altar: [34760, 2843, 4833], tile: [2844, 4832, 0], essence: "rune" },
+  { key: "mind", label: "Mind altar", altar: [34761, 2785, 4840], tile: [2786, 4839, 0], essence: "rune" },
+  { key: "water", label: "Water altar", altar: [34762, 2715, 4835], tile: [2716, 4834, 0], essence: "rune" },
+  { key: "earth", label: "Earth altar", altar: [34763, 2657, 4840], tile: [2658, 4839, 0], essence: "rune" },
+  { key: "fire", label: "Fire altar", altar: [34764, 2584, 4837], tile: [2585, 4836, 0], essence: "rune" },
+  { key: "body", label: "Body altar", altar: [34765, 2522, 4839], tile: [2523, 4838, 0], essence: "rune" },
+  { key: "cosmic", label: "Cosmic altar", altar: [34766, 2141, 4832], tile: [2142, 4831, 0], essence: "pure" },
+  { key: "chaos", label: "Chaos altar", altar: [34769, 2270, 4841], tile: [2271, 4840, 0], essence: "pure" },
+  { key: "astral", label: "Astral altar", altar: [34771, 2157, 3863], tile: [2158, 3862, 0], essence: "pure" },
+  { key: "nature", label: "Nature altar", altar: [34768, 2399, 4840], tile: [2400, 4839, 0], essence: "pure" },
+  { key: "law", label: "Law altar", altar: [34767, 2463, 4831], tile: [2464, 4830, 0], essence: "pure" },
+  { key: "death", label: "Death altar", altar: [34770, 2204, 4835], tile: [2205, 4834, 0], essence: "pure" },
+  { key: "blood", label: "Blood altar", altar: [43479, 3231, 4831], tile: [3232, 4830, 0], essence: "pure" },
+  { key: "blood-kourend", label: "Blood altar (Kourend)", altar: [27978, 1715, 3828], tile: [1716, 3827, 0], essence: "dark" },
+  { key: "soul", label: "Soul altar", altar: [27980, 1813, 3853], tile: [1814, 3852, 0], essence: "dark" },
+  { key: "wrath", label: "Wrath altar", altar: [34772, 2334, 4833], tile: [2335, 4832, 0], essence: "pure" },
+  { key: "ourania", label: "Ourania altar (ZMI)", altar: [29631, 3059, 5578], tile: [3060, 5577, 0], essence: "pure" },
+];
+
+const DEATH_ALTAR = 34770;
+const ASTRAL_ALTAR = 34771;
+const MOURNINGS_END_PART_II_STAGE = "quest.mournings_end_part_ii.stage";
+const MOURNINGS_END_PART_II_COMPLETE = 60;
+const LUNAR_DIPLOMACY_STAGE = "quest.lunar_diplomacy.stage";
+const LUNAR_DIPLOMACY_COMPLETE = 190;
+
+let api = null;
+let core = null;
+
+function pluginManager() {
+  try {
+    return require("../../dist/plugins/PluginManager").PluginManager;
+  } catch {
+    try {
+      return require("../../src/main/typescript/elvarg/plugins/PluginManager").PluginManager;
+    } catch {
+      return null;
+    }
+  }
+}
+
+function isEnabled() {
+  const pm = pluginManager();
+  if (pm && typeof pm.getPluginConfig === "function") {
+    const configured = pm.getPluginConfig(SWITCH, undefined);
+    if (typeof configured === "boolean") return configured;
+  }
+  return process.env.NODE_TEST_CONTEXT === undefined;
+}
+
+// ---------------------------------------------------------------- essence shops
+
+function shop(shopId) {
+  return core?.ShopManager?.shopsById?.get?.(shopId) ?? null;
+}
+
+function addItems(shopId) {
+  const s = shop(shopId);
+  if (!s?.originalAmounts || !s.stock || !s.order || !s.itemPrices) return false;
+  let added = false;
+  for (const [id, price] of ESSENCE_STOCK) {
+    if (s.originalAmounts.has(id)) continue;
+    s.originalAmounts.set(id, UNLIMITED);
+    s.stock.set(id, Math.max(UNLIMITED, s.stock.get(id) ?? 0));
+    s.itemPrices.set(id, price);
+    if (!s.order.includes(id)) s.order.push(id);
+    added = true;
+  }
+  return added;
+}
+
+/** Add the essences to the live shops 44 and 21 once. */
+function addStock() {
+  if (!isEnabled()) return false;
+  let added = false;
+  for (const shopId of SHOPS) if (addItems(shopId)) added = true;
+  if (added && core?.ShopManager) core.ShopManager.lowestUnlimitedPrices = null;
+  return added;
+}
+
+function onShopOpened(event) {
+  if (!SHOPS.includes(Number(event?.shopId))) return;
+  if (addStock()) core?.ShopManager?.refresh?.(Number(event.shopId));
+}
+
+/** The note id for an unstackable item with a valid, stackable noted form, or -1. */
+function noteFor(itemId) {
+  const ItemDefinition = core?.ItemDefinition;
+  if (!ItemDefinition) return -1;
+  const definition = ItemDefinition.forId(itemId);
+  if (!definition || definition.isStackable() || definition.isNoted()) return -1;
+  const noteId = definition.getNoteId();
+  if (!Number.isInteger(noteId) || noteId <= 0 || noteId === itemId) return -1;
+  const note = ItemDefinition.forId(noteId);
+  return note && note.isNoted() && note.isStackable() && note.unNote() === itemId ? noteId : -1;
+}
+
+/** "shop:delivery": the three essences bought from shops 44 and 21 come noted, even one at a time. */
+function deliverNoted(request) {
+  if (!request || !SHOPS.includes(Number(request.shopId))) return;
+  const itemId = Number(request.itemId);
+  if (!ESSENCE_IDS.has(itemId) || request.deliverId !== request.itemId) return;
+  if (!isEnabled()) return;
+  const noteId = noteFor(itemId);
+  if (noteId > 0) request.deliverId = noteId;
+}
+
+/** "shop:keep-stock": buying an essence never lowers its stock (shop 44 is kept unlimited by the home hub too). */
+function keepStock(request) {
+  if (!request || request.selling || !SHOPS.includes(Number(request.shopId)) || !isEnabled()) return;
+  if (ESSENCE_IDS.has(Number(request.itemId))) request.keep = true;
+}
+
+/** "shop:can-sell": shops 44 and 21 never buy the essences (or their notes) back. */
+function refuseBuyback(request) {
+  if (!request || !SHOPS.includes(Number(request.shopId)) || !isEnabled()) return;
+  const id = Number(request.itemId);
+  const base = core?.ItemDefinition?.forId?.(id)?.unNote?.() ?? id;
+  if (ESSENCE_IDS.has(id) || ESSENCE_IDS.has(base)) request.sellable = false;
+}
+
+// ---------------------------------------------------------------- altar wizard
+
+function isOurWizard(npc) {
+  if (!npc || npc.getId?.() !== WIZARD_ID) return false;
+  const pos = npc.getSpawnPosition?.() ?? npc.getLocation?.();
+  return !!pos && pos.getX() === WIZARD_POS.x && pos.getY() === WIZARD_POS.y && pos.getZ() === WIZARD_POS.z;
+}
+
+function spawnWizard() {
+  if (!isEnabled() || !core?.NPC || !core?.World) return false;
+  const npcs = core.World.getNpcs?.();
+  if (!npcs) return false;
+  for (const npc of npcs) if (isOurWizard(npc)) return true;
+  const wizard = core.NPC.create(WIZARD_ID, new core.Location(WIZARD_POS.x, WIZARD_POS.y, WIZARD_POS.z));
+  wizard.getMovementCoordinator?.()?.setRadius?.(0);
+  if (core.Direction?.NORTH) wizard.setFace?.(core.Direction.NORTH);
+  npcs.add(wizard);
+  return true;
+}
+
+function teleportToAltar(player, altar) {
+  player.getPacketSender?.()?.sendInterfaceRemoval?.();
+  const destination = new core.Location(...altar.tile);
+  let landed = false;
+  api.emitCustomEvent("lever:teleport", {
+    player, destination: destination.clone(),
+    onArrival: () => { landed = true; player.sendMessage(`You have been teleported to the ${altar.label}.`); },
+  });
+  if (!landed && player.getLocation().getX() === altar.tile[0] && player.getLocation().getY() === altar.tile[1]) {
+    player.sendMessage(`You have been teleported to the ${altar.label}.`);
+  }
+}
+
+/** A page of up to four altars, "More..." / "Back..." and "Never mind." */
+function showPage(player, page) {
+  const { DialogueChainBuilder, OptionDialogue } = api.core;
+  const pages = Math.ceil(ALTARS.length / PAGE_SIZE);
+  const current = ((page % pages) + pages) % pages;
+  const shown = ALTARS.slice(current * PAGE_SIZE, current * PAGE_SIZE + PAGE_SIZE);
+  const labels = shown.map((altar) => altar.label);
+  if (pages > 1) labels.push(current < pages - 1 ? "More..." : "Back to the start...");
+  labels.push("Never mind.");
+  player.getDialogueManager().startDialogues(new DialogueChainBuilder().add(
+    new OptionDialogue(0, {
+      executeOption(option) {
+        const index = Number(option) - 1;
+        if (index >= 0 && index < shown.length) teleportToAltar(player, shown[index]);
+        else if (pages > 1 && index === shown.length) showPage(player, current + 1);
+        else player.getPacketSender().sendInterfaceRemoval();
+      },
+    }, ...labels).setTitle(`Where would you like to go? (${current + 1}/${pages})`),
+  ));
+}
+
+function talkToWizard(event) {
+  if (!isEnabled() || !isOurWizard(event?.npc)) return false;
+  showPage(event.player, 0);
+  event.handled = true;
+  return true;
+}
+
+// ---------------------------------------------------------------- quest locks on crafting
+
+let questBypassDepth = 0;
+
+/**
+ * Before hooks: the Death Altar (Mourning's End Part II) and the Astral Altar (Lunar Diplomacy) craft for players
+ * without those quests. The click is dispatched again while the player's stage for that quest reads complete; the
+ * saved stage is put back straight after, so quest progress is not changed.
+ */
+function liftCraftQuestLock(event) {
+  if (!event?.player || questBypassDepth > 0 || !isEnabled()) return;
+  if (String(event.option ?? "").toLowerCase() !== "craft-rune") return;
+  const objectId = event.objectId ?? event.object?.getId?.();
+  const quest = objectId === DEATH_ALTAR ? [MOURNINGS_END_PART_II_STAGE, MOURNINGS_END_PART_II_COMPLETE]
+    : objectId === ASTRAL_ALTAR ? [LUNAR_DIPLOMACY_STAGE, LUNAR_DIPLOMACY_COMPLETE] : null;
+  if (!quest) return;
+  const player = event.player;
+  const [attribute, completeStage] = quest;
+  const saved = player.getAttribute(attribute);
+  const stage = Number(saved);
+  if (Number.isFinite(stage) && stage >= completeStage) return; // the quest is done: the normal handlers run
+  player.setAttribute(attribute, completeStage);
+  questBypassDepth++;
+  try {
+    pluginManager().emitObjectInteraction(event);
+  } finally {
+    questBypassDepth--;
+    if (saved === undefined || saved === null) player.setAttribute(attribute, 0);
+    else player.setAttribute(attribute, saved);
+  }
+  event.handled = true;
+}
+
+module.exports = {
+  name: "ValRcEssenceAndAltarWizard",
+  description: "Rune, Pure and Daeyalt essence (noted) in the skilling shops 44 and 21, and a Wizard at (3089, 3500) in Edgeville who teleports to every Runecrafting altar (Val).",
+  config: {
+    [SWITCH]: {
+      type: "boolean",
+      label: "Runecrafting essence in the skilling shops and the Edgeville altar wizard",
+      defaultText: "On for Val's live server when unset; off under the base unit tests",
+      help: "Sells Rune essence (15), Pure essence (20) and Daeyalt essence (250), noted, in shops 44 and 21; spawns a Wizard at (3089, 3500) who teleports beside every Runecrafting altar; lets players without Mourning's End Part II or Lunar Diplomacy craft at the Death and Astral altars.",
+    },
+  },
+  register(pluginApi) {
+    api = pluginApi;
+    core = pluginApi.core ?? null;
+    api.onServerStartup?.(() => { addStock(); spawnWizard(); });
+    api.onCustomEvent("shop:opened", onShopOpened);
+    api.onCustomEvent("shop:delivery", deliverNoted);
+    api.onCustomEvent("shop:can-sell", refuseBuyback);
+    api.onCustomEvent("shop:keep-stock", keepStock);
+    api.onNpcInteraction(WIZARD_NAME, { "Talk-to": talkToWizard });
+    api.onBeforeObjectInteraction?.(liftCraftQuestLock);
+  },
+  _test: {
+    SWITCH, SHOPS, UNLIMITED, ESSENCE_STOCK, RUNE_ESSENCE, PURE_ESSENCE, DAEYALT_ESSENCE,
+    WIZARD_ID, WIZARD_NAME, WIZARD_POS, ALTARS, PAGE_SIZE,
+    isEnabled, addStock, spawnWizard, isOurWizard, deliverNoted, refuseBuyback, noteFor, talkToWizard, showPage,
+    teleportToAltar, liftCraftQuestLock,
+  },
+};

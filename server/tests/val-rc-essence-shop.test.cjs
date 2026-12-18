@@ -1,0 +1,285 @@
+// Run after a build: node --test tests/val-rc-essence-shop.test.cjs
+// Val (MAR-119): Rune essence (1436 -> noted 1437, 15), Pure essence (7936 -> noted 7937, 20) and Daeyalt essence
+// (24704 -> noted 34603, 250) in the Edgeville Skilling Supplies Shop (44) and the ::shops Skilling Shop (21),
+// unlimited, noted, no buyback. A Wizard (4399) at (3089, 3500, 0) in Edgeville teleports beside every Runecrafting
+// altar, where a player with no quests can craft (Daeyalt essence at 1.5x XP). Switch off under node --test unless set.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { test, before, after } = require("node:test");
+process.env.DISABLE_PLAYER_BOTS = "1";
+require("../dist/Server").Server.installProductionPathResolver();
+const { CachePipeline } = require("../dist/game/cache/CachePipeline");
+const { PluginManager: PM } = require("../dist/plugins/PluginManager");
+const { Player } = require("../dist/game/entity/impl/player/Player");
+const { Item } = require("../dist/game/model/Item");
+const { ItemDefinition } = require("../dist/game/definition/ItemDefinition");
+const { ShopDefinitionLoader } = require("../dist/game/definition/loader/impl/ShopDefinitionLoader");
+const { ShopManager } = require("../dist/game/model/container/shop/ShopManager");
+const { ObjectManager } = require("../dist/game/entity/impl/object/ObjectManager");
+const { Wilderness } = require("../dist/game/content/wilderness/Wilderness");
+const { Skill } = require("../dist/game/model/Skill");
+const Val = require("../plugins/areas/ValRcEssenceAndAltarWizard.plugin.js");
+
+const COINS = 995, UNLIMITED = 2_000_000_000;
+const SHOP44 = 44, SHOP21 = 21;
+const RUNE = 1436, RUNE_NOTE = 1437, PURE = 7936, PURE_NOTE = 7937, DAEYALT = 24704, DAEYALT_NOTE = 34603;
+const ESSENCES = [[RUNE, RUNE_NOTE, 15], [PURE, PURE_NOTE, 20], [DAEYALT, DAEYALT_NOTE, 250]];
+const DARK_FRAGMENTS = 7938;
+const SWITCH = Val._test.SWITCH;
+
+const realGetPluginConfig = PM.getPluginConfig;
+const switches = new Map();
+const setSwitch = (key, value) => { if (value === undefined) switches.delete(key); else switches.set(key, value); };
+let core;
+
+before(async () => {
+  PM.getPluginConfig = function (key, fallback) {
+    if (switches.has(key)) return switches.get(key);
+    return realGetPluginConfig.call(this, key, fallback);
+  };
+  await CachePipeline.initialize(path.resolve(__dirname, ".."));
+  await PM.loadFromDirectory(path.resolve(__dirname, "..", "plugins"));
+  core = PM.getCoreApi();
+  assert.equal(new ShopDefinitionLoader().load(), true);
+  ShopManager.initialize();
+  PM.emitServerStartup({});
+  core.RegionManager.init();
+});
+after(() => { PM.getPluginConfig = realGetPluginConfig; PM.emitServerShutdown({}); });
+
+let index = 5000;
+function player(coins = 0) {
+  const p = new Player(null, new core.Location(3089, 3502, 0));
+  p.setIndex(index++);
+  p.setUsername("valmar119" + Math.floor(Math.random() * 1e6));
+  p.setRegistered(true);
+  p.setNeedsPlacement(false);
+  const sender = new Proxy({}, { get: () => () => sender });
+  p.getPacketSender = () => sender;
+  p.getSession = () => ({ sendClientPacket: () => true, write() {} });
+  p.messages = [];
+  p.sendMessage = (text) => p.messages.push(String(text));
+  for (const skill of Skill.values()) {
+    p.getSkillManager().setMaxLevel(skill, 99);
+    p.getSkillManager().setCurrentLevel(skill, 99, true);
+  }
+  p.xp = [];
+  const add = p.getSkillManager().addExperiences.bind(p.getSkillManager());
+  p.getSkillManager().addExperiences = (skill, xp) => {
+    if (skill === Skill.RUNECRAFTING) p.xp.push(xp);
+    return add(skill, xp);
+  };
+  if (coins > 0) p.getInventory().add(new Item(COINS, coins), false);
+  return p;
+}
+
+function buy(p, shopId, itemId, option) {
+  assert.equal(ShopManager.open(p, shopId, true), true);
+  const slot = ShopManager.getOpenShop(p).stock.findIndex((entry) => entry.itemId === itemId);
+  assert.ok(slot >= 0, itemId + " on display in shop " + shopId);
+  ShopManager.handleWidgetAction(p, { groupId: ShopManager.MAIN_INTERFACE_ID, childId: 16, buttonNum: 0, option, slot: slot + 1, itemId });
+}
+
+function sell(p, shopId, itemId) {
+  assert.equal(ShopManager.open(p, shopId, true), true);
+  const slot = p.getInventory().getItems().findIndex((item) => item && item.getId() === itemId);
+  ShopManager.handleWidgetAction(p, { groupId: ShopManager.SIDE_INTERFACE_ID, childId: 0, buttonNum: 0, option: "Sell 1", slot, itemId });
+}
+
+function wizards() {
+  return Array.from(core.World.getNpcs()).filter((n) => Val._test.isOurWizard(n));
+}
+
+function craft(p, altar) {
+  const [objectId, x, y] = altar;
+  const object = new core.GameObject(objectId, new core.Location(x, y, 0), 10, 0, null);
+  const definition = core.ObjectDefinition.forPlayer(objectId, p);
+  const option = definition?.getInteractions?.()?.[0] ?? "Craft-rune";
+  return PM.emitObjectInteraction({ player: p, object, objectId, definition, clickType: 1, option, location: { x, y, z: 0 }, handled: false });
+}
+
+test("cache ids: Rune, Pure and Daeyalt essence each have a noted form", () => {
+  for (const [id, note] of ESSENCES) {
+    assert.equal(ItemDefinition.forId(id).getNoteId(), note, id + " note id");
+    assert.equal(ItemDefinition.forId(note).isNoted(), true);
+    assert.equal(ItemDefinition.forId(note).unNote(), id);
+  }
+  assert.equal(ItemDefinition.forId(DAEYALT).getName(), "Daeyalt essence");
+});
+
+test("switch: off under node --test when unset, and unset in world.json", () => {
+  setSwitch(SWITCH, undefined);
+  assert.equal(Val._test.isEnabled(), false);
+  assert.equal(process.env.NODE_TEST_CONTEXT !== undefined, true);
+  const world = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "data", "definitions", "world.json"), "utf8"));
+  assert.equal(world.pluginConfig?.[SWITCH], undefined, SWITCH);
+});
+
+test("with the switch off, shops 44 and 21 are unchanged, nothing is noted by this plugin, and no wizard spawns", () => {
+  setSwitch(SWITCH, undefined);
+  Val._test.addStock();
+  Val._test.spawnWizard();
+  for (const shopId of [SHOP44, SHOP21]) {
+    const s = ShopManager.shopsById.get(shopId);
+    for (const [id] of ESSENCES) assert.equal(s.originalAmounts.has(id), false, shopId + " has no " + id);
+    const request = { shopId, itemId: RUNE, deliverId: RUNE };
+    Val._test.deliverNoted(request);
+    assert.equal(request.deliverId, RUNE);
+  }
+  assert.equal(wizards().length, 0, "no wizard");
+  // The Astral and Death altars keep their quest locks while the switch is off.
+  const p = player();
+  p.moveTo(new core.Location(2205, 4834, 0));
+  p.getInventory().add(new Item(PURE, 2), false);
+  craft(p, [34770, 2204, 4835]);
+  assert.equal(p.getInventory().getAmount(PURE), 2, "Death altar still needs Mourning's End Part II: " + p.messages.join(" | "));
+});
+
+for (const shopId of [SHOP44, SHOP21]) {
+  test("switch on: shop " + shopId + " stocks Rune, Pure and Daeyalt essence, unlimited, at 15 / 20 / 250, delivered noted", () => {
+    setSwitch(SWITCH, true);
+    Val._test.addStock();
+    Val._test.addStock();
+    const s = ShopManager.shopsById.get(shopId);
+    for (const [id, note, price] of ESSENCES) {
+      assert.equal(s.originalAmounts.get(id), UNLIMITED, id + " unlimited");
+      assert.equal(s.itemPrices.get(id), price, id + " price");
+      assert.equal(s.order.filter((x) => x === id).length, 1, id + " listed once");
+      for (const [option, count] of [["Buy 1", 1], ["Buy 5", 5], ["Buy 10", 10], ["Buy 50", 50]]) {
+        const p = player(1_000_000);
+        const beforeNote = p.getInventory().getAmount(note);
+        buy(p, shopId, id, option);
+        assert.equal(p.getInventory().getAmount(note) - beforeNote, count, id + " " + option + " noted: " + p.messages.join(" | "));
+        assert.equal(p.getInventory().getAmount(id), 0, "no unnoted " + id);
+      }
+      const p = player(1_000_000);
+      buy(p, shopId, id, "Buy 50");
+      assert.equal(1_000_000 - p.getInventory().getAmount(COINS), 50 * price, id + " charged 50 x " + price);
+      assert.equal(s.stock.get(id), UNLIMITED, id + " stock stays unlimited");
+      // A full inventory with no note held cannot take the note.
+      const full = player(1_000_000);
+      while (full.getInventory().getFreeSlots() > 0) full.getInventory().add(new Item(1511, 1), false);
+      buy(full, shopId, id, "Buy 10");
+      assert.equal(full.getInventory().getAmount(note), 0);
+      assert.equal(full.getInventory().getAmount(COINS), 1_000_000, "nothing charged when nothing fits");
+    }
+    setSwitch(SWITCH, undefined);
+  });
+
+  test("switch on: shop " + shopId + " does not buy back Rune, Pure or Daeyalt essence or their notes", () => {
+    setSwitch(SWITCH, true);
+    Val._test.addStock();
+    for (const id of [RUNE, RUNE_NOTE, PURE, PURE_NOTE, DAEYALT, DAEYALT_NOTE]) {
+      const p = player(0);
+      p.getInventory().add(new Item(id, 5), false);
+      sell(p, shopId, id);
+      assert.equal(p.getInventory().getAmount(id), 5, id + " stays: " + p.messages.join(" | "));
+      assert.equal(p.getInventory().getAmount(COINS), 0, id + " pays nothing");
+      const request = { shopId, itemId: id, sellable: true };
+      Val._test.refuseBuyback(request);
+      assert.equal(request.sellable, false, id + " refused");
+    }
+    setSwitch(SWITCH, undefined);
+  });
+}
+
+test("switch on: the Wizard (4399) stands once at (3089, 3500, 0) on a walkable tile clear of other NPCs and objects", () => {
+  setSwitch(SWITCH, true);
+  assert.equal(Val._test.spawnWizard(), true);
+  Val._test.spawnWizard();
+  assert.equal(wizards().length, 1);
+  const { x, y, z } = Val._test.WIZARD_POS;
+  core.RegionManager.loadMapFiles(x, y);
+  const L = new core.Location(x, y, z);
+  assert.equal(core.RegionManager.blocked(L, null), false, "walkable");
+  assert.equal(ObjectManager.objectsAt(L).length, 0, "no object on the tile");
+  const others = Array.from(core.World.getNpcs()).filter((n) => n && !Val._test.isOurWizard(n) && n.getLocation().getZ() === z
+    && Math.abs(n.getLocation().getX() - x) <= 1 && Math.abs(n.getLocation().getY() - y) <= 1);
+  assert.equal(others.length, 0, "no NPC beside the wizard");
+  assert.equal(core.NPC.create(Val._test.WIZARD_ID, L).getDefinition?.()?.getName?.() ?? "Wizard", "Wizard");
+  setSwitch(SWITCH, undefined);
+});
+
+test("switch on: the wizard's menu lists every altar, and each option lands beside its altar where a 0-quest player crafts", () => {
+  setSwitch(SWITCH, true);
+  Val._test.spawnWizard();
+  const wizard = wizards()[0];
+  const altars = Val._test.ALTARS;
+  assert.deepEqual(altars.map((a) => a.key), ["air", "mind", "water", "earth", "fire", "body", "cosmic", "chaos", "astral",
+    "nature", "law", "death", "blood", "blood-kourend", "soul", "wrath", "ourania"]);
+  for (const altar of altars) {
+    const i = altars.indexOf(altar);
+    const p = player();
+    const event = { player: p, npc: wizard, npcId: wizard.getId(), clickType: 1, handled: false };
+    assert.equal(Val._test.talkToWizard(event), true, "talk handled");
+    const page = Math.floor(i / Val._test.PAGE_SIZE);
+    for (let k = 0; k < page; k++) Val._test.showPage(p, k + 1);
+    const option = (i % Val._test.PAGE_SIZE) + 1;
+    // Pick the option through the same page the menu shows.
+    Val._test.showPage(p, page);
+    const menu = p.getDialogueManager().getCurrent();
+    assert.ok(menu instanceof core.OptionDialogue, "option menu shown");
+    assert.equal(menu.getOptions()[option - 1], altar.label, "option " + option + " is " + altar.label);
+    assert.equal(p.getDialogueManager().handleResume(core.OptionDialogue.OPTIONS_WIDGET_ID, option), true, "option chosen");
+    for (let t = 0; t < 8; t++) core.TaskManager.process();
+    const [tx, ty, tz] = altar.tile;
+    const loc = p.getLocation();
+    assert.deepEqual([loc.getX(), loc.getY(), loc.getZ()], [tx, ty, tz], altar.label + " landing: " + p.messages.join(" | "));
+    core.RegionManager.loadMapFiles(tx, ty);
+    assert.equal(core.RegionManager.blocked(loc, null), false, altar.label + " landing walkable");
+    assert.equal(Wilderness.isIn(p), false, altar.label + " not in the Wilderness");
+    const [objectId, ax, ay] = altar.altar;
+    const found = [];
+    for (let dx = -1; dx <= 4; dx++) for (let dy = -1; dy <= 4; dy++) {
+      for (const o of core.MapObjects.getObjectsAt(new core.Location(ax + dx, ay + dy, 0), null) ?? []) if (o.getId() === objectId) found.push(o);
+    }
+    assert.ok(found.length > 0, altar.label + " altar object " + objectId + " exists");
+    const o = found[0].getLocation();
+    const def = core.CacheDefinitions.getObject(objectId);
+    let sx = def.sizeX, sy = def.sizeY;
+    const face = found[0].getFace?.();
+    if (face === 1 || face === 3) [sx, sy] = [sy, sx];
+    const nearX = tx >= o.getX() - 1 && tx <= o.getX() + sx;
+    const nearY = ty >= o.getY() - 1 && ty <= o.getY() + sy;
+    const orth = (tx >= o.getX() && tx < o.getX() + sx) || (ty >= o.getY() && ty < o.getY() + sy);
+    assert.ok(nearX && nearY && orth, altar.label + " landing beside the altar " + o.getX() + "," + o.getY());
+
+    // Craft with no quests done.
+    const essence = altar.essence === "dark" ? DARK_FRAGMENTS : altar.essence === "rune" ? RUNE : PURE;
+    p.getInventory().add(new Item(essence, 3), false);
+    craft(p, altar.altar);
+    assert.equal(p.getInventory().getAmount(essence), 0, altar.label + " binds " + essence + ": " + p.messages.join(" | "));
+    assert.ok(p.xp.length > 0 && p.xp[0] > 0, altar.label + " gives RC XP");
+    assert.equal(p.getAttribute("quest.lunar_diplomacy.stage") ?? 0, 0, "quest stage untouched");
+    assert.equal(p.getAttribute("quest.mournings_end_part_ii.stage") ?? 0, 0, "quest stage untouched");
+
+    if (altar.essence !== "dark") {
+      // Ourania rolls a random rune per essence: use the same rolls for both crafts.
+      const random = Math.random;
+      Math.random = () => 0.5;
+      const d = player();
+      d.moveTo(new core.Location(tx, ty, tz));
+      d.getInventory().add(new Item(PURE, 3), false);
+      craft(d, altar.altar);
+      const pureXp = d.xp[0];
+      const q = player();
+      q.moveTo(new core.Location(tx, ty, tz));
+      q.getInventory().add(new Item(DAEYALT, 3), false);
+      craft(q, altar.altar);
+      assert.equal(q.getInventory().getAmount(DAEYALT), 0, altar.label + " binds Daeyalt: " + q.messages.join(" | "));
+      assert.ok(pureXp > 0);
+      assert.ok(Math.abs(q.xp[0] - pureXp * 1.5) < 1e-6, altar.label + " Daeyalt XP " + q.xp[0] + " vs pure " + pureXp);
+      Math.random = random;
+    }
+  }
+  setSwitch(SWITCH, undefined);
+});
+
+test("switch on: another Wizard named 'Wizard' elsewhere is not taken over", () => {
+  setSwitch(SWITCH, true);
+  const other = core.NPC.create(4399, new core.Location(2544, 3112, 2));
+  const p = player();
+  assert.equal(Val._test.talkToWizard({ player: p, npc: other, npcId: 4399, clickType: 1, handled: false }), false);
+  setSwitch(SWITCH, undefined);
+});
