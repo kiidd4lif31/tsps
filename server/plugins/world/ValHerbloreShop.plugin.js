@@ -11,6 +11,12 @@
  *   balance (unf) dose variants together) and then every second / third / upgrade ingredient those recipes use
  *   (ordered by the level of the first recipe that uses it), unlimited stock, priced at the GE guide price
  *   (or a sensible fixed price where the item has none). It buys nothing back, so there is no sell-back flip.
+ * - Purchases from shop 50 come noted ("shop:delivery", same rule as the Edgeville skilling supply shops): every
+ *   unstackable item with a valid noted form is handed over as its note, even on Buy 1, so bulk buys (Buy 5 / 10 / 50 / X,
+ *   including 1,000+) need one free slot, or none when that note is already held. Stackable ingredients (Volcanic ash,
+ *   Yellow fin, Crab paste, Crystal dust, Amylase crystal, Lava scale shard, Marlin scales, Nihil dust, Zulrah's scales,
+ *   Rainbow crab paste, Ancient essence, Araxyte venom sac) and items with no noted form (Antidote+ / Antidote++ (unf),
+ *   Weapon poison+ / Weapon poison++ (unf), Snake weed) come as they are. Prices and stock use the shop's own item id.
  * - The grimy and clean herbs that shop 44 (Edgeville Skilling Supplies) sold are removed from custom-shops.json.
  * - On login (and for everyone online at startup), a player whose Herblore level is below 3 is raised to level 3
  *   (174 XP). Anyone at 3 or higher is never touched.
@@ -172,6 +178,29 @@ function openShop(event) {
   return true;
 }
 
+// ---------------------------------------------------------------- noted purchases
+
+/** The note id for an unstackable item with a valid, stackable noted form, or -1. */
+function noteFor(itemId) {
+  const ItemDefinition = core?.ItemDefinition;
+  if (!ItemDefinition) return -1;
+  const definition = ItemDefinition.forId(itemId);
+  if (!definition || definition.isStackable() || definition.isNoted()) return -1;
+  const noteId = definition.getNoteId();
+  if (!Number.isInteger(noteId) || noteId <= 0 || noteId === itemId) return -1;
+  const note = ItemDefinition.forId(noteId);
+  return note && note.isNoted() && note.isStackable() && note.unNote() === itemId ? noteId : -1;
+}
+
+/** `shop:delivery`: hand Herblore Shop (50) purchases over as notes. */
+function deliverNoted(request) {
+  if (!request || Number(request.shopId) !== SHOP_ID) return;
+  if (request.deliverId !== request.itemId) return; // content already changed the delivery
+  if (!isEnabled()) return;
+  const noteId = noteFor(Number(request.itemId));
+  if (noteId > 0) request.deliverId = noteId;
+}
+
 // ---------------------------------------------------------------- minimum Herblore level 3
 
 function ensureHerbloreLevel(player) {
@@ -272,11 +301,12 @@ module.exports = {
     api.onPlayerLogin(onPlayerLogin);
     api.onNpcInteraction(NPC_NAME, { "Talk-to": openShop, Trade: openShop });
     api.onCustomEvent("quest:is-complete", answerDruidicRitual);
+    api.onCustomEvent("shop:delivery", deliverNoted);
   },
   _test: {
     SWITCH, NPC_ID, NPC_NAME, NPC_POS, SHOP_ID, SHOP_NAME, UNFINISHED, INGREDIENTS, STOCK,
     MIN_HERBLORE_LEVEL, MIN_HERBLORE_XP,
     isEnabled, isOurNpc, spawnNpc, registerShop, openShop, ensureHerbloreLevel, onPlayerLogin, onStartup,
-    installHerbloreGate, answerDruidicRitual, isHerbloreCaller,
+    installHerbloreGate, answerDruidicRitual, noteFor, deliverNoted, isHerbloreCaller,
   },
 };

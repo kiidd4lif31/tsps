@@ -259,3 +259,138 @@ test("a level 3 player mixes an Attack potion from the shop's Guam potion (unf) 
     setSwitch(undefined);
   }
 });
+
+// ---------------------------------------------------------------- noted purchases (shop 50)
+
+const COINS = 995;
+const FILLER = 1359; // rune axe, unstackable
+const enteredPrompts = new WeakMap();
+
+function buyer(coins = 1_000_000_000) {
+  const p = player();
+  const prompts = [];
+  enteredPrompts.set(p, prompts);
+  const sender = new Proxy({}, {
+    get: (_t, key) => key === "sendEnterAmountPrompt" ? (text) => { prompts.push(text); return sender; } : () => sender,
+  });
+  p.getPacketSender = () => sender;
+  if (coins > 0) p.getInventory().add(new Item(COINS, coins), false);
+  return p;
+}
+const held = (p, id) => p.getInventory().getAmount(id);
+
+function openHerbloreShop(p) {
+  V.registerShop();
+  ShopManager.open(p, 50, true);
+}
+
+function buy(p, itemId, option) {
+  const slot = ShopManager.getOpenShop(p).stock.findIndex((entry) => entry.itemId === itemId);
+  assert.ok(slot >= 0, `${itemId} is on display in shop 50`);
+  ShopManager.handleWidgetAction(p, {
+    groupId: ShopManager.MAIN_INTERFACE_ID, childId: 16, buttonNum: 0, option, slot: slot + 1, itemId,
+  });
+}
+
+function buyX(p, itemId, amount) {
+  const prompts = enteredPrompts.get(p);
+  prompts.length = 0;
+  buy(p, itemId, "Buy X");
+  assert.deepEqual(prompts, ["How many would you like to buy?"]);
+  p.getEnteredAmountAction().execute(amount);
+}
+
+function fillLeaving(p, free) {
+  const inv = p.getInventory();
+  while (inv.getFreeSlots() > free) inv.add(new Item(FILLER, 1), false);
+  assert.equal(inv.getFreeSlots(), free);
+}
+
+function withShop(fn) {
+  setSwitch(true);
+  try { return fn(); } finally { setSwitch(undefined); }
+}
+
+test("noted: with the switch off under node --test, shop 50 delivery is unchanged", () => {
+  assert.equal(V.isEnabled(), false);
+  const request = { shopId: 50, itemId: 99, deliverId: 99 };
+  V.deliverNoted(request);
+  assert.equal(request.deliverId, 99);
+});
+
+for (const [itemId, noteId, label] of [
+  [99, 100, "Ranarr potion (unf)"],
+  [231, 232, "Snape grass"],
+  [221, 222, "Eye of newt"],
+  [223, 224, "Red spiders' eggs"],
+]) {
+  test(`noted: shop 50 ${label} is delivered noted on Buy 1 / 5 / 10 / 50 / X, with correct coins`, () => withShop(() => {
+    const p = buyer();
+    openHerbloreShop(p);
+    const price = V.STOCK.find((r) => r.id === itemId).price;
+    let coins = held(p, COINS);
+    let total = 0;
+    for (const [option, n] of [["Buy 1", 1], ["Buy 5", 5], ["Buy 10", 10], ["Buy 50", 50]]) {
+      buy(p, itemId, option);
+      total += n;
+      assert.equal(held(p, noteId), total, option + " noted");
+      assert.equal(coins - held(p, COINS), price * n, option + " coins");
+      coins = held(p, COINS);
+    }
+    buyX(p, itemId, 250);
+    total += 250;
+    assert.equal(held(p, noteId), total, "Buy X noted");
+    assert.equal(held(p, itemId), 0, "no unnoted items");
+    assert.equal(coins - held(p, COINS), price * 250, "Buy X coins");
+  }));
+}
+
+test("noted: shop 50 bulk buy of 1,000 with only 1 free slot gets all 1,000 noted", () => withShop(() => {
+  const p = buyer();
+  openHerbloreShop(p);
+  fillLeaving(p, 1);
+  buyX(p, 99, 1000);
+  assert.equal(held(p, 100), 1000);
+  assert.equal(held(p, 99), 0);
+  assert.equal(p.getInventory().getFreeSlots(), 0);
+  // 0 free slots works once the note is already held.
+  buyX(p, 99, 1500);
+  assert.equal(held(p, 100), 2500);
+}));
+
+test("noted: shop 50 stackable ingredients are delivered as they are", () => withShop(() => {
+  const p = buyer();
+  openHerbloreShop(p);
+  const stackable = V.STOCK.map((r) => r.id).filter((id) => ItemDefinition.forId(id).isStackable());
+  assert.deepEqual(stackable, [21622, 32360, 31708, 23964, 12640, 11994, 32362, 26368, 12934, 31710, 27616, 29784]);
+  for (const id of stackable) {
+    buy(p, id, "Buy 50");
+    assert.equal(held(p, id), 50, itemName(id) + " stays as-is");
+  }
+}));
+
+test("noted: every shop 50 item: noteable ones deliver their note, stackable / unnoteable ones deliver themselves", () => withShop(() => {
+  const unnoteable = [];
+  for (const row of V.STOCK) {
+    const request = { shopId: 50, itemId: row.id, deliverId: row.id };
+    V.deliverNoted(request);
+    const d = ItemDefinition.forId(row.id);
+    const noteId = d.getNoteId();
+    const noteable = !d.isStackable() && noteId > 0 && ItemDefinition.forId(noteId).isNoted();
+    if (noteable) {
+      assert.equal(request.deliverId, noteId, row.name + " noted");
+      assert.equal(ItemDefinition.forId(noteId).unNote(), row.id);
+    } else {
+      assert.equal(request.deliverId, row.id, row.name + " unchanged");
+      if (!d.isStackable()) unnoteable.push(row.id);
+    }
+    const other = { shopId: 44, itemId: row.id, deliverId: row.id };
+    V.deliverNoted(other);
+    assert.equal(other.deliverId, row.id, "other shops untouched by the Herblore Shop");
+  }
+  assert.deepEqual(unnoteable, [5942, 5936, 5951, 5939, 1526], "unnoteable: Antidote+/++, Weapon poison+/++ (unf), Snake weed");
+  const p = buyer();
+  openHerbloreShop(p);
+  buy(p, 5942, "Buy 5");
+  assert.equal(held(p, 5942), 5, "Antidote+ (unf) has no note and comes as-is");
+}));
