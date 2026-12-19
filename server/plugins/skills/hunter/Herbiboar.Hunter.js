@@ -27,6 +27,50 @@ const COUNT_ATTRIBUTE = "hunter.herbiboars";
 function valSkipBoneVoyage() {
   try { return require("../../world/ValHerbiboarAndFossilIsland.plugin.js")._test.skipBoneVoyage() === true; } catch { return false; }
 }
+/** Val (MAR-139): the Val:herbiboarRewards switch (live on, off under node --test). */
+function valRewards() {
+  try { return require("../../world/ValHerbiboarAndFossilIsland.plugin.js")._test.isEnabled() === true; } catch { return false; }
+}
+// Val (MAR-139): each labelled area has two inspectable objects (RuneLite HerbiboarSearchSpot); the incoming
+// footprints decide which one a trail segment ends at. While Val:herbiboarRewards is on, inspecting either object
+// of the area the trail leads to advances the trail, so the other one no longer answers "Nothing seems to be out of
+// place here." (which read as having to click twice).
+const GROUPS = [
+  [[3670, 3889], [3672, 3890]], [[3728, 3893]], [[3697, 3875], [3699, 3875]], [[3708, 3876], [3710, 3877]],
+  [[3668, 3865], [3667, 3862]], [[3681, 3860], [3681, 3859]], [[3694, 3847], [3698, 3847]], [[3713, 3850], [3715, 3851]],
+  [[3680, 3838], [3680, 3836]], [[3713, 3840]], [[3706, 3811]],
+];
+/** Whether loc is the trail's next object (or, with the switch on, the other object of its area). */
+function nextSpot(loc, point) {
+  if (near(point, loc)) return true;
+  if (!valRewards()) return false;
+  const group = GROUPS.find((g) => g.some(([x, y]) => x === point[0] && y === point[1]));
+  return !!group && group.some(([x, y]) => near([x, y], loc));
+}
+/** End tunnels beside the start objects a trail can lead to (start0, start1, start3, start4). */
+const START_ENDS = { start0: 7, start1: 2, start3: 0, start4: 6 };
+/**
+ * Val (MAR-139): the tunnel a trail ends at when its next object is a start object beside it (the trail's last
+ * footprint leads into that tunnel), else null.
+ */
+function tunnelBesideNext(hunt) {
+  if (!hunt || hunt.end || !hunt.next || !valRewards()) return null;
+  const index = START_ENDS[hunt.next[0]];
+  return index === undefined ? null : data.ends[index];
+}
+/** The stunned herbiboar steps out of the tunnel onto the open tile beside it nearest the player. */
+function spawnTile(player, end) {
+  const at = player.getLocation();
+  let best = null;
+  for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0], [1, -1], [-1, -1], [1, 1], [-1, 1]]) {
+    const x = end[0] + dx, y = end[1] + dy;
+    const L = new H.core.Location(x, y, 0);
+    if (H.core.RegionManager.blocked(L, player.getPrivateArea?.() ?? null)) continue;
+    const d = Math.max(Math.abs(at.getX() - x), Math.abs(at.getY() - y));
+    if (!best || d < best.d) best = { x, y, d };
+  }
+  return best ?? { x: end[0], y: end[1] };
+}
 const near = (point, location, range = 0) => location.getZ() === 0 && Math.max(Math.abs(point[0] - location.getX()), Math.abs(point[1] - location.getY())) <= range;
 
 function clear({ player }) {
@@ -60,7 +104,7 @@ function inspect({ player, object }) {
   const hunt = hunts.get(player);
   if (start < 0 && !hunt) return false;
   if (!C.nearby(player, object)) return true;
-  if (start >= 0 && (!hunt || hunt.end || !hunt.next || !near(hunt.next.slice(1), loc))
+  if (start >= 0 && (!hunt || hunt.end || !hunt.next || !nextSpot(loc, hunt.next.slice(1)))
     && (!C.requireLevel(player, 80) || !(C.questComplete(player, "bone_voyage") || valSkipBoneVoyage()))) return true;
   C.begin(player, SEARCH_TICKS, SEARCH_ANIMATION, () => search(player, object, start));
   return true;
@@ -68,14 +112,14 @@ function inspect({ player, object }) {
 
 function search(player, object, start) {
   const loc = object.getLocation(), hunt = hunts.get(player);
-  if (start >= 0 && (!hunt || hunt.end || !hunt.next || !near(hunt.next.slice(1), loc))) {
+  if (start >= 0 && (!hunt || hunt.end || !hunt.next || !nextSpot(loc, hunt.next.slice(1)))) {
     clear({ player });
     const node = ["start0", "start1", "K", "start3", "start4"][start];
     const state = { node, point: data.starts[start], used: [], visited: [node], area: player.getPrivateArea(), due: H.tick + 1000 };
     hunts.set(player, state); H.players.add(player);
     player.sendMessage("Closer inspection reveals tracks leading away from you.");
     next(player, state);
-  } else if (hunt && !hunt.end && hunt.next && near(hunt.next.slice(1), loc)) {
+  } else if (hunt && !hunt.end && hunt.next && nextSpot(loc, hunt.next.slice(1))) {
     player.getPacketSender().sendVarbit(hunt.used.at(-1), hunt.direction);
     player.getPacketSender().sendVarbit(5767, hunt.used.length);
     hunt.node = hunt.next[0]; hunt.visited.push(hunt.node); hunt.point = hunt.next.slice(1); hunt.due = H.tick + 1000;
@@ -106,12 +150,24 @@ function experience(base) { return base <= 94 ? 1950 + (base - 80) * 30 : 2385 +
 function attack({ player, object }) {
   const hunt = hunts.get(player);
   if (object.getId() !== H.core.ObjectIdentifiers.TUNNEL_47) return false;
-  if (!hunt?.end || !near(hunt.end, object.getLocation()) || hunt.npc || !C.nearby(player, object)) return true;
+  const beside = tunnelBesideNext(hunt);
+  const finishing = !hunt?.end && beside && near(beside, object.getLocation());
+  if ((!hunt?.end && !finishing) || (!finishing && !near(hunt.end, object.getLocation())) || hunt.npc || !C.nearby(player, object)) return true;
   if (!C.begin(player, 2, C.ANIM.KICK, () => {
     if (hunts.get(player) !== hunt || hunt.npc) return;
+    // Attacked the tunnel while the last object beside it was still uninspected: that step is done by the attack.
+    if (!hunt.end) {
+      const end = tunnelBesideNext(hunt);
+      if (!end || !near(end, object.getLocation())) return;
+      player.getPacketSender().sendVarbit(hunt.used.at(-1), hunt.direction);
+      hunt.node = hunt.next[0]; hunt.visited.push(hunt.node); hunt.point = hunt.next.slice(1);
+      hunt.end = end;
+      player.getPacketSender().sendVarbit(5766, data.ends.indexOf(hunt.end) + 1);
+    }
     player.getPacketSender().sendSound(STUN_SOUND, 1, 0);
     player.sendMessage("You stun the creature.");
-    const npc = H.api.spawnNpc({ id: H.core.NpcIdentifiers.HERBIBOAR, x: hunt.end[0], y: hunt.end[1], z: 0, wanderRadius: 0, owner: player, ownerOnly: true });
+    const spot = valRewards() ? spawnTile(player, hunt.end) : { x: hunt.end[0], y: hunt.end[1] };
+    const npc = H.api.spawnNpc({ id: H.core.NpcIdentifiers.HERBIBOAR, x: spot.x, y: spot.y, z: 0, wanderRadius: 0, owner: player, ownerOnly: true });
     if (!npc) return;
     if (player.getPrivateArea()) npc.setArea(player.getPrivateArea());
     hunt.npc = npc; hunt.due = H.tick + 100; hunt.stun = H.tick + 1;
@@ -146,17 +202,20 @@ function harvest({ player, npc }) {
   const hunt = hunts.get(player);
   if (!hunt || hunt.npc !== npc) return false;
   if (hunt.leaving || !C.nearby(player, npc) || !C.requireLevel(player, 31, H.core.Skill.HERBLORE)) return true;
-  hunt.rewards ??= Array.from({ length: C.roll(1, 3) + (C.hasTool(player, H.core.ItemIdentifiers.MAGIC_SECATEURS) ? 1 : 0) }, () => [herb(player), 1]);
+  const noHerbs = valRewards();
+  hunt.rewards ??= noHerbs ? [] : Array.from({ length: C.roll(1, 3) + (C.hasTool(player, H.core.ItemIdentifiers.MAGIC_SECATEURS) ? 1 : 0) }, () => [herb(player), 1]);
   if (!C.begin(player, 2, HARVEST_ANIMATION, () => {
     hunt.leaving = false;
-    if (hunts.get(player) !== hunt || !C.requireLevel(player, 31, H.core.Skill.HERBLORE) || !harvestInto(player, hunt.rewards)) return;
-    player.getSkillManager().addExperiences(H.core.Skill.HERBLORE, (hunt.rewards.length - 1) * 25);
+    if (hunts.get(player) !== hunt || !C.requireLevel(player, 31, H.core.Skill.HERBLORE)) return;
+    // Val (MAR-139): with Val:herbiboarRewards on a harvest gives no herbs at all (coins, pet chance, XP only).
+    if (!noHerbs && !harvestInto(player, hunt.rewards)) return;
+    if (!noHerbs) player.getSkillManager().addExperiences(H.core.Skill.HERBLORE, (hunt.rewards.length - 1) * 25);
     H.api.emitCustomEvent("hunter:success", { player, skill: H.core.Skill.HUNTER, method: "herbiboar", npcId: H.core.NpcIdentifiers.HERBIBOAR, petChance: 6500, xp: 0 });
     for (const [itemId] of hunt.rewards) H.api.emitCustomEvent("hunter:herbiboar-herb", { player, itemId });
     const count = Number(player.getAttribute(COUNT_ATTRIBUTE) ?? 0) + 1;
     player.setAttribute(COUNT_ATTRIBUTE, count);
     player.getPacketSender().sendSound(HARVEST_SOUND, 1, 0);
-    player.sendMessage("You harvest herbs from the herbiboar, whereupon it escapes.");
+    player.sendMessage(noHerbs ? "You harvest the herbiboar, whereupon it escapes." : "You harvest herbs from the herbiboar, whereupon it escapes.");
     player.sendMessage(`Your herbiboar harvest count is: <col=ff0000>${count}</col>.`);
     clear({ player });
   }, () => { hunt.leaving = false; })) return true;

@@ -18,6 +18,7 @@ import { RunEnergyPlugin } from "../../../game/plugins/runenergy/RunEnergyPlugin
 import { TimestampPlugin } from "../../../game/plugins/timestamp/TimestampPlugin";
 import { TickCounterPlugin } from "../../../game/plugins/tickcounter/TickCounterPlugin";
 import { ZulrahHelperPlugin } from "../../../game/plugins/zulrahhelper/ZulrahHelperPlugin";
+import { HerbiboarHelperPlugin } from "../../../game/plugins/herbiboarhelper/HerbiboarHelperPlugin";
 import { WikiPlugin } from "../../../game/plugins/wiki/WikiPlugin";
 import { CombatLevelPlugin } from "../../../game/plugins/combatlevel/CombatLevelPlugin";
 import { CameraPlugin } from "../../../game/plugins/camera/CameraPlugin";
@@ -140,6 +141,7 @@ export const CORE_PLUGINS: ReadonlyArray<PluginClass> = [
     RunEnergyPlugin,
     TickCounterPlugin,
     ZulrahHelperPlugin,
+    HerbiboarHelperPlugin,
     IdleNotifierPlugin,
     SpellbookPlugin,
     PrayerPlugin,

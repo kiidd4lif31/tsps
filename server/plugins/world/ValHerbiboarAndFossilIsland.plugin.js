@@ -39,6 +39,11 @@ const HELPER_SCRIPT = 6434;
 const HELPER_DISABLED_VARBIT = 14172;
 const TRAIL_VARPS = [1617, 1618, 1619, 1620];
 const HERBIBOAR_VISIBLE_VARBIT = 5943;
+// Marker flag for the client's Herbiboar tile markers: varbit 5945 (FOSSIL_HERBIBOAR varp 1655 bits 21-24), which no
+// server code or cache clientscript reads or writes. 1 while the switch is on and the player is on Fossil Island.
+const MARKERS_VARBIT = 5945;
+// Ammonite Crabs (Fossil Rock 7800 dormant, Ammonite Crab 7799 awake).
+const AMMONITE_IDS = new Set([7799, 7800]);
 const DESTINATION = Object.freeze({
   key: "fossil-island",
   name: "Fossil Island",
@@ -253,11 +258,67 @@ function updateHelper(player) {
   }
 }
 
+// ---------------------------------------------------------------- tile marker flag
+
+const markerFlag = new Map();
+function updateMarkerFlag(player) {
+  const want = isEnabled() && onFossilIsland(player) ? 1 : 0;
+  const previous = markerFlag.get(player);
+  if (previous === want) return;
+  if (want === 0 && previous === undefined) return;
+  try { player.getPacketSender().sendVarbit(MARKERS_VARBIT, want); } catch { return; }
+  if (want === 0) markerFlag.delete(player); else markerFlag.set(player, want);
+}
+
+// ---------------------------------------------------------------- ammonite crabs
+
+function npcIds(npc) {
+  return [Number(npc?.getId?.()), Number(npc?.getOriginalId?.() ?? npc?.getId?.())];
+}
+function isAmmonite(npc) {
+  return npcIds(npc).some((id) => AMMONITE_IDS.has(id));
+}
+
+/** Wakes a dormant Fossil Rock as a passive Ammonite Crab, without a target. */
+function wakeAmmonite(npc) {
+  if (Number(npc.getId()) !== 7800) return false;
+  try {
+    const definition = core.NpcDefinition.forId(7799);
+    npc.setNpcTransformationId(7799);
+    if (definition?.getHitpoints) { npc.setMaxHitpoints(definition.getHitpoints()); npc.setHitpoints(definition.getHitpoints()); }
+    return true;
+  } catch { return false; }
+}
+
+function passifyAmmonites() {
+  if (!isEnabled()) return 0;
+  let woken = 0;
+  for (const npc of core?.World?.getNpcs?.() ?? []) {
+    if (npc && Number(npc.getId()) === 7800 && npc.getHitpoints?.() > 0 && wakeAmmonite(npc)) woken++;
+  }
+  return woken;
+}
+
+/**
+ * An Ammonite Crab never starts a fight with a player; it still fights back once that player attacks it.
+ * Also catches a Fossil Rock that respawned dormant.
+ */
+function ammoniteCanAttack(event) {
+  if (!isEnabled() || !event?.attacker?.isNpc?.() || !event?.target?.isPlayer?.() || !isAmmonite(event.attacker)) return;
+  const crab = event.attacker, player = event.target;
+  if (Number(crab.getId()) === 7800) wakeAmmonite(crab);
+  const playerTarget = player.getCombat?.()?.getTarget?.();
+  if (playerTarget === crab) return;
+  event.allow = false;
+}
+
 function forget({ player }) {
   if (!player) return;
   const previous = helperState.get(player);
   if (previous?.on) runHelper(player, false);
   helperState.delete(player);
+  if (markerFlag.get(player)) { try { player.getPacketSender().sendVarbit(MARKERS_VARBIT, 0); } catch {} }
+  markerFlag.delete(player);
 }
 
 let task = null;
@@ -276,8 +337,11 @@ function sweep() {
     if (!player || player.isRegistered?.() === false) continue;
     online.add(player);
     updateHelper(player);
+    updateMarkerFlag(player);
   }
   for (const player of [...helperState.keys()]) if (!online.has(player)) helperState.delete(player);
+  for (const player of [...markerFlag.keys()]) if (!online.has(player)) markerFlag.delete(player);
+  passifyAmmonites();
 }
 
 module.exports = {
@@ -293,6 +357,7 @@ module.exports = {
     });
     api.onCustomEvent("hunter:success", onHunterSuccess);
     api.onServerStartup(() => { addTeleport(); prioritize(); startTask(); });
+    api.onCanAttack?.(ammoniteCanAttack);
     api.onPlayerLogout?.(forget);
     api.onPlayerDisconnect?.(forget);
   },
@@ -300,6 +365,6 @@ module.exports = {
     SWITCH, COINS, COINS_MIN, COINS_MAX, OSRS_PET_CHANCE, PET_CHANCE, HELPER_SCRIPT, DESTINATION,
     isEnabled, skipBoneVoyage, rollCoins, giveCoins, awardCoins, adjustPetChance, onHunterSuccess, prioritize,
     addTeleport, updateHelper, sweep, onFossilIsland, forget, helperState,
-    extra: () => extra,
+    extra: () => extra, MARKERS_VARBIT, updateMarkerFlag, markerFlag, passifyAmmonites, ammoniteCanAttack, AMMONITE_IDS,
   },
 };

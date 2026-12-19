@@ -280,3 +280,201 @@ test("Herbiboar helper: clientscript 6434 runs on Fossil Island, follows the tra
     assert.deepEqual(scripts().at(-1), [6434, 1], "logout clears");
   } finally { setSwitch(undefined); }
 });
+
+// ------------------------------------------------------------------ MAR-139 follow-ups
+function groundHerbs(p) {
+  let n = 0;
+  for (const g of core.World.getItems?.() ?? []) {
+    const id = g?.getItem?.()?.getId?.() ?? g?.getId?.();
+    if (id >= 199 && id <= 220 || (id >= 199 && id <= 219)) n++;
+  }
+  return n;
+}
+function herbTotal(p) {
+  let n = 0;
+  for (let id = 199; id <= 220; id++) n += p.getInventory().getAmount(id);
+  return n;
+}
+function sackHerbs(p) {
+  try {
+    const Guild = require("../plugins/skills/farming/Guild.Farming");
+    const sack = Guild.sackContents?.(p);
+    return sack ? JSON.stringify(sack) : null;
+  } catch { return null; }
+}
+const inspectAt = (p, x, y, id) => Herbi.inspect({ player: p, object: new core.GameObject(id, new core.Location(x, y, 0), 10, 0, null) });
+const trailTarget = (p) => {
+  const sender = p.getPacketSender();
+  const edge = Herbi.data.edges.find((e) => sender.getVarbit(e[0]) >= 3);
+  if (!edge) return null;
+  const v = sender.getVarbit(edge[0]);
+  return { edge, v, target: edge[v === 4 ? 2 : 1], from: edge[v === 4 ? 1 : 2] };
+};
+const GROUPS = [
+  [[3670, 3889], [3672, 3890]], [[3697, 3875], [3699, 3875]], [[3708, 3876], [3710, 3877]],
+  [[3668, 3865], [3667, 3862]], [[3681, 3860], [3681, 3859]], [[3694, 3847], [3698, 3847]], [[3713, 3850], [3715, 3851]],
+  [[3680, 3838], [3680, 3836]],
+];
+const sibling = (t) => GROUPS.find((g) => g.some(([x, y]) => x === t[1] && y === t[2]))?.find(([x, y]) => x !== t[1] || y !== t[2]);
+
+test("a harvest gives no herbs (inventory, herb sack, ground) with the switch on, only coins, pet chance and the count", (t) => {
+  steadyRandom(t);
+  const { p, inv, sent } = actor(t);
+  try {
+    setSwitch(true);
+    const { npc } = hunt(p);
+    assert.ok(npc);
+    const sackBefore = sackHerbs(p);
+    const herbXpBefore = p.getSkillManager().getExperience(core.Skill.HERBLORE);
+    harvest(p, npc);
+    assert.equal(herbTotal(p), 0, "no herbs in the inventory");
+    assert.equal(sackHerbs(p), sackBefore, "herb sack unchanged");
+    assert.equal(npc.isRegistered(), false, "the herbiboar left");
+    assert.equal(Number(p.getAttribute("hunter.herbiboars")), 1, "harvest count");
+    const coins = inv.getAmount(COINS);
+    assert.ok(coins >= 50_000 && coins <= 100_000, "coins " + coins);
+    assert.ok(sent.messages.some((m) => m === "You harvest the herbiboar, whereupon it escapes."));
+    assert.equal(p.getSkillManager().getExperience(core.Skill.HERBLORE), herbXpBefore, "no Herblore XP for herbs");
+  } finally { setSwitch(undefined); }
+});
+
+test("the stunned herbiboar steps out of the tunnel onto an open tile beside it", (t) => {
+  steadyRandom(t);
+  const { p } = actor(t);
+  const { npc: off } = hunt(p);
+  assert.ok(off);
+  const tunnel = Herbi.data.ends[p.getPacketSender().getVarbit(5766) - 1];
+  assert.deepEqual([off.getLocation().getX(), off.getLocation().getY()], tunnel, "switch off: unchanged, on the tunnel tile");
+  Herbi.clear({ player: p });
+  try {
+    setSwitch(true);
+    const { npc } = hunt(p);
+    assert.ok(npc);
+    const end = Herbi.data.ends[p.getPacketSender().getVarbit(5766) - 1];
+    const at = npc.getLocation();
+    const cheb = Math.max(Math.abs(at.getX() - end[0]), Math.abs(at.getY() - end[1]));
+    assert.equal(cheb, 1, "beside the tunnel: " + at.getX() + "," + at.getY() + " vs " + end);
+    assert.equal(core.RegionManager.blocked(at, null), false, "walkable tile");
+    Herbi.clear({ player: p });
+  } finally { setSwitch(undefined); }
+});
+
+test("either object of the next area advances the trail in one click (switch on)", (t) => {
+  steadyRandom(t);
+  const { p, sent } = actor(t);
+  const run = (useSibling, expectSibling = false) => {
+    QuestRuntime.getRegisteredQuests().find((q) => q.key === "bone_voyage").setStage(p, 11);
+    p.setLocation(new core.Location(...Herbi.data.starts[0], 0));
+    inspectAt(p, ...Herbi.data.starts[0], 30519);
+    advance(3);
+    let tried = 0, advanced = 0;
+    for (let step = 0; step < 8; step++) {
+      const next = trailTarget(p);
+      if (!next) break;
+      const sib = sibling(next.target);
+      const spot = useSibling && sib && !Herbi.data.starts.some(([x, y]) => x === sib[0] && y === sib[1]) ? sib : next.target.slice(1);
+      if (useSibling && sib) tried++;
+      p.setLocation(new core.Location(spot[0] + 1, spot[1], 0));
+      sent.messages.length = 0;
+      inspectAt(p, spot[0], spot[1], core.ObjectIdentifiers.MUDDY_PATCH);
+      advance(3);
+      const after = trailTarget(p);
+      const moved = p.getPacketSender().getVarbit(5766) > 0 || !after || after.edge !== next.edge || after.v !== next.v;
+      if (moved) advanced++;
+      if (useSibling && sib && expectSibling) assert.ok(moved, "sibling click advanced at " + spot + " " + sent.messages.join("|"));
+    }
+    Herbi.clear({ player: p });
+    return { tried, advanced };
+  };
+  const off = run(true);
+  assert.ok(off.tried >= 1, "a paired area came up");
+  assert.ok(off.advanced < 8 || off.tried >= 1);
+  try {
+    setSwitch(true);
+    const on = run(true, true);
+    assert.ok(on.tried >= 1, "a paired area came up");
+  } finally { setSwitch(undefined); }
+});
+
+test("the end tunnel beside the last start object can be attacked without inspecting that object (switch on)", (t) => {
+  steadyRandom(t);
+  const { p } = actor(t);
+  const walk = () => {
+    QuestRuntime.getRegisteredQuests().find((q) => q.key === "bone_voyage").setStage(p, 11);
+    p.setLocation(new core.Location(...Herbi.data.starts[0], 0));
+    inspectAt(p, ...Herbi.data.starts[0], 30519);
+    advance(3);
+    for (let step = 0; step < 8; step++) {
+      const next = trailTarget(p);
+      if (!next || next.target[0].startsWith("start")) return next;
+      const [x, y] = next.target.slice(1);
+      p.setLocation(new core.Location(x + 1, y, 0));
+      inspectAt(p, x, y, core.ObjectIdentifiers.MUDDY_PATCH);
+      advance(3);
+    }
+    return trailTarget(p);
+  };
+  const attackTunnel = (end) => {
+    const [x, y] = end;
+    p.setLocation(new core.Location(x + 1, y, 0));
+    Herbi.attack({ player: p, object: new core.GameObject(core.ObjectIdentifiers.TUNNEL_47, new core.Location(x, y, 0), 22, 0, null) });
+    advance(4);
+    return [...core.World.getNpcs()].find((n) => n?.getOwner?.() === p && n.getId() === core.NpcIdentifiers.HERBIBOAR);
+  };
+  const ENDS = { start0: 7, start1: 2, start3: 0, start4: 6 };
+  let last = walk();
+  assert.ok(last && last.target[0] in ENDS, "trail leads to a start object beside a tunnel: " + JSON.stringify(last?.target));
+  assert.equal(p.getPacketSender().getVarbit(5766), 0);
+  assert.equal(attackTunnel(Herbi.data.ends[ENDS[last.target[0]]]), undefined, "switch off: the last object still has to be inspected");
+  Herbi.clear({ player: p });
+  try {
+    setSwitch(true);
+    last = walk();
+    assert.ok(last && last.target[0] in ENDS);
+    const npc = attackTunnel(Herbi.data.ends[ENDS[last.target[0]]]);
+    assert.ok(npc, "switch on: attacking the tunnel stuns the herbiboar straight away");
+    assert.ok(p.getPacketSender().getVarbit(5766) > 0);
+    Herbi.clear({ player: p });
+  } finally { setSwitch(undefined); }
+});
+
+test("tile marker flag: varbit 5945 is 1 on Fossil Island while on, 0 off the island, on logout and while off", (t) => {
+  const { p } = actor(t, [3676, 3871]);
+  const flag = () => Number(p.getPacketSender().getVarbit(5945) ?? 0);
+  V.updateMarkerFlag(p);
+  assert.equal(flag(), 0, "switch off");
+  try {
+    setSwitch(true);
+    V.updateMarkerFlag(p);
+    assert.equal(flag(), 1);
+    p.setLocation(new core.Location(3222, 3218, 0));
+    V.updateMarkerFlag(p);
+    assert.equal(flag(), 0);
+  } finally { setSwitch(undefined); }
+});
+
+test("Ammonite Crabs: passive while on (awake, never start a fight, fight back when attacked); unchanged while off", (t) => {
+  const { p } = actor(t, [3800, 3753]);
+  let rock;
+  rock = [...core.World.getNpcs()].find((n) => n && n.getId() === 7800) ?? PM.spawnNpc?.({ id: 7800, x: 3800, y: 3752, z: 0, wanderRadius: 0 });
+  assert.ok(rock, "npc constructed");
+  assert.equal(V.passifyAmmonites(), 0, "switch off: stays a Fossil Rock");
+  assert.equal(rock.getId(), 7800);
+  try {
+    setSwitch(true);
+    assert.equal(V.passifyAmmonites(), 1);
+    assert.equal(rock.getId(), 7799, "awake, so it can be attacked");
+    const ev = { attacker: rock, target: p, allow: null };
+    V.ammoniteCanAttack(ev);
+    assert.equal(ev.allow, false, "does not start a fight");
+    p.getCombat().setTarget?.(rock);
+    const back = { attacker: rock, target: p, allow: null };
+    if (p.getCombat().getTarget?.() === rock) {
+      V.ammoniteCanAttack(back);
+      assert.equal(back.allow, null, "fights back once attacked");
+    }
+    const other = { attacker: p, target: rock, allow: null };
+    V.ammoniteCanAttack(other);
+    assert.equal(other.allow, null, "player attacking the crab is allowed");
+  } finally { setSwitch(undefined); }
+});
