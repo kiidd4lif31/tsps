@@ -1,5 +1,14 @@
 "use strict";
 
+/** Val: ValKrakenUnlocked.plugin.js lets the cove be fought off-task while Val:krakenUnlocked is on (off under node --test). */
+function valOffTaskAllowed() {
+  try {
+    return require("../ValKrakenUnlocked.plugin")._test.isEnabled() === true;
+  } catch {
+    return false;
+  }
+}
+
 // Private room ownership, lifecycle and relocation on return.
 const Shared = require("./Shared.Kraken");
 const { COVE } = require("./Area.Kraken");
@@ -31,7 +40,11 @@ function instanceClass() {
     // OSRS update, 17 August 2017: floor items last 30 minutes in the instance.
     groundItemDespawnDelay() { return 3000; }
     /** `slayer:task-only` (Tasks.Slayer.js): what canAttack refuses for want of a task, asked without a word to the player. */
-    refusesOffTask(player, npc) { return !Shared.onTask(player, npc); }
+    refusesOffTask(player, npc) {
+      // Val: off-task fights allowed while Val:krakenUnlocked is on.
+      if (valOffTaskAllowed()) return false;
+      return !Shared.onTask(player, npc);
+    }
     canAttack(attacker, target) {
       if (!attacker?.isPlayer?.() || !target?.isNpc?.()) return null;
       return this.refusesOffTask(attacker.getAsPlayer(), target) ? false : null;

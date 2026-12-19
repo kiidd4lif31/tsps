@@ -1,5 +1,14 @@
 "use strict";
 
+/** Val: ValKrakenUnlocked.plugin.js lets the cove be fought off-task while Val:krakenUnlocked is on (off under node --test). */
+function valOffTaskAllowed() {
+  try {
+    return require("../ValKrakenUnlocked.plugin")._test.isEnabled() === true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Kraken Cove multicombat and task gate (see ../Kraken.plugin.js for behaviour and sources).
  *
@@ -34,6 +43,8 @@ function areaClass() {
 
     /** `slayer:task-only` (Tasks.Slayer.js): what canAttack refuses for want of a task, asked without a word to the player. */
     refusesOffTask(player, npc) {
+      // Val: off-task fights allowed while Val:krakenUnlocked is on.
+      if (valOffTaskAllowed()) return false;
       return !Shared.onTask(player, npc);
     }
 

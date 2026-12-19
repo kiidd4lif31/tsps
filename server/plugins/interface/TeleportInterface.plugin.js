@@ -171,6 +171,12 @@ function tileOf(player, entry) {
     pluginApi.emitCustomEvent("val:tormented-demons-teleport", request);
     if (Array.isArray(request.tile)) return request.tile;
   }
+  // Val: ValKrakenUnlocked.plugin.js can land "Kraken" inside the boss lair; unanswered, the tile stays.
+  if (entry.key === "kraken") {
+    const request = { player };
+    pluginApi.emitCustomEvent("val:kraken-teleport", request);
+    if (Array.isArray(request.tile)) return request.tile;
+  }
   if (!entry.live) return entry.tile;
   const request = { player };
   pluginApi.emitCustomEvent(entry.live, request);
