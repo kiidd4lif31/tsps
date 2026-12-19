@@ -23,6 +23,10 @@ const WAKE_ANIMATION = 7689;
 const HARVEST_SOUND = 1641;
 // Saved by Hunter.plugin.js's persistAttribute("hunter.herbiboars").
 const COUNT_ATTRIBUTE = "hunter.herbiboars";
+/** Val (MAR-139): while "Val:herbiboarRewards" is on, a trail start needs no Bone Voyage. */
+function valSkipBoneVoyage() {
+  try { return require("../../world/ValHerbiboarAndFossilIsland.plugin.js")._test.skipBoneVoyage() === true; } catch { return false; }
+}
 const near = (point, location, range = 0) => location.getZ() === 0 && Math.max(Math.abs(point[0] - location.getX()), Math.abs(point[1] - location.getY())) <= range;
 
 function clear({ player }) {
@@ -57,7 +61,7 @@ function inspect({ player, object }) {
   if (start < 0 && !hunt) return false;
   if (!C.nearby(player, object)) return true;
   if (start >= 0 && (!hunt || hunt.end || !hunt.next || !near(hunt.next.slice(1), loc))
-    && (!C.requireLevel(player, 80) || !C.questComplete(player, "bone_voyage"))) return true;
+    && (!C.requireLevel(player, 80) || !(C.questComplete(player, "bone_voyage") || valSkipBoneVoyage()))) return true;
   C.begin(player, SEARCH_TICKS, SEARCH_ANIMATION, () => search(player, object, start));
   return true;
 }
