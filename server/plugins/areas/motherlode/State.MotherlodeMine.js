@@ -101,8 +101,28 @@ function sackTotal(state) {
   return ORES.reduce((total, ore) => total + (state.sack[ore.key] ?? 0), 0);
 }
 
+/** Val (MAR-141): the live Motherlode Mine QoL switch; null if that plugin is missing. */
+function valQol() {
+  try { return require("../../world/ValMotherlodeMineQol.plugin"); } catch { return null; }
+}
+
+/** Whether the sack is the bigger one: bought from Percy, or unlocked for everyone by Val's QoL switch. */
+function hasBiggerSack(state) {
+  return !!state.biggerSack || !!valQol()?.biggerSackUnlocked?.();
+}
+
+/** Whether the restricted upper level is open: bought from Percy, or unlocked for everyone by Val's QoL switch. */
+function hasUpperLevel(state) {
+  return !!state.upperLevel || !!valQol()?.upperLevelUnlocked?.();
+}
+
+/** Whether the upper hopper is usable: bought from Percy, or unlocked for everyone by Val's QoL switch. */
+function hasUpperHopper(state) {
+  return !!state.upperHopper || !!valQol()?.upperHopperUnlocked?.();
+}
+
 function capacity(state) {
-  return state.biggerSack ? BIGGER_SACK_CAPACITY : SACK_CAPACITY;
+  return hasBiggerSack(state) ? BIGGER_SACK_CAPACITY : SACK_CAPACITY;
 }
 
 /** Pay-dirt the sack still has room for, counting what is being washed. */
@@ -134,7 +154,7 @@ function syncVarbits(player) {
   const location = player.getLocation();
   player.getPacketSender()
     .sendVarbit(VARBIT_SACK, Math.min(SACK_TRANSMIT_MAX, sackTotal(state)));
-  player.getPacketSender().sendVarbit(VARBIT_BIGGER_SACK, state.biggerSack ? 1 : 0);
+  player.getPacketSender().sendVarbit(VARBIT_BIGGER_SACK, hasBiggerSack(state) ? 1 : 0);
   player.getPacketSender()
     .sendVarbit(VARBIT_UPPER_LEVEL, isUpperLevel(location.getX(), location.getY(), location.getZ()) ? 1 : 0);
 }
@@ -143,5 +163,6 @@ module.exports = {
   MINE, PAY_DIRT, GOLDEN_NUGGET, PAY_DIRT_LEVEL, UPPER_LEVEL_LEVEL, SACK_CAPACITY, BIGGER_SACK_CAPACITY,
   VARBIT_SACK, VARBIT_BIGGER_SACK, VARBIT_UPPER_LEVEL, ORES, ORE_BY_KEY, STATE_ATTRIBUTE,
   isUpperLevel, successChance, rollOre, takeHeld, stateOf, save, sackTotal, capacity, space,
+  hasBiggerSack, hasUpperLevel, hasUpperHopper,
   miningLevel, baseMiningLevel, syncVarbits,
 };

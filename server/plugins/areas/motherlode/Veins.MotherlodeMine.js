@@ -80,7 +80,13 @@ function isActive(vein) {
   return vein.respawnsAt < 0;
 }
 
+/** Val (MAR-141): the live Motherlode Mine QoL switch; null if that plugin is missing. */
+function veinsNeverDeplete() {
+  try { return !!require("../../world/ValMotherlodeMineQol.plugin").veinsNeverDeplete?.(); } catch { return false; }
+}
+
 function deplete(vein, now) {
+  if (veinsNeverDeplete()) return;
   const ore = findLoc(vein.oreId, vein.tile);
   if (ore) swapLoc(ore, loc(vein.depletedId, vein.tile, vein.type, vein.face));
   vein.depletesAt = -1;
@@ -185,7 +191,9 @@ function awardPayDirt(player, vein, now) {
   player.getSkillManager().addExperiences(Skill.MINING, PAY_DIRT_XP * xp.multiplier);
   player.sendMessage("You manage to mine some pay-dirt.");
   player.getPacketSender().sendSound(PAY_DIRT_SOUND, 0, 0);
-  if (vein.depletesAt < 0) vein.depletesAt = now + random(vein.upper ? LIFESPAN.upper : LIFESPAN.lower);
+  if (vein.depletesAt < 0 && !veinsNeverDeplete()) {
+    vein.depletesAt = now + random(vein.upper ? LIFESPAN.upper : LIFESPAN.lower);
+  }
 }
 
 function tickMiner(player, mining, now) {
@@ -215,7 +223,11 @@ function tickMiner(player, mining, now) {
 
 function tick(now) {
   for (const vein of veins.values()) {
-    if (vein.depletesAt >= 0 && now >= vein.depletesAt) deplete(vein, now);
+    if (veinsNeverDeplete()) {
+      // Val (MAR-141): veins never deplete; one depleted before (or with a timer running) is live again.
+      vein.depletesAt = -1;
+      if (vein.respawnsAt >= 0) respawn(vein);
+    } else if (vein.depletesAt >= 0 && now >= vein.depletesAt) deplete(vein, now);
     else if (vein.respawnsAt >= 0 && now >= vein.respawnsAt) respawn(vein);
   }
   for (const [player, mining] of miners) tickMiner(player, mining, now);

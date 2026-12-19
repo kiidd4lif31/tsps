@@ -113,7 +113,17 @@ function repairStrut(strut, now) {
   strut.breaksAt = now + STRUT_ROUND_TICKS * random(STRUT_ROUNDS);
 }
 
+/** Val (MAR-141): the live Motherlode Mine QoL switch; null if that plugin is missing. */
+function valQol() {
+  try { return require("../../world/ValMotherlodeMineQol.plugin"); } catch { return null; }
+}
+
+function wheelsNeverBreak() {
+  return !!valQol()?.wheelsNeverBreak?.();
+}
+
 function breakStrut(strut) {
+  if (wheelsNeverBreak()) return;
   const fixed = findLoc(FIXED_STRUT, strut.strut);
   if (fixed) swapLoc(fixed, loc(BROKEN_STRUT, strut.strut, CENTREPIECE, 0));
   const wheel = findLoc(FIXED_WHEEL, strut.wheel);
@@ -201,7 +211,7 @@ function payDirtBox(player, text) {
 function deposit({ player, objectId, location }) {
   if (objectId !== HOPPER) return false;
   const state = Mine.stateOf(player);
-  if (location.x === UPPER_HOPPER[0] && location.y === UPPER_HOPPER[1] && !state.upperHopper) {
+  if (location.x === UPPER_HOPPER[0] && location.y === UPPER_HOPPER[1] && !Mine.hasUpperHopper(state)) {
     player.getDialogueManager().startDialogues(new DialogueChainBuilder().add(
       new NpcDialogue(0, NpcIds.MERCY, "I don't think you should be using that without speaking to Percy first."),
       new EndDialogue(1),
@@ -391,7 +401,12 @@ function tick(now) {
   } else if (now % WATER_TICKS === 0) {
     showWater();
   }
+  const neverBreak = wheelsNeverBreak();
   for (const strut of struts) {
+    if (neverBreak) {
+      if (strut.broken) repairStrut(strut, now);
+      continue;
+    }
     if (!strut.broken && now >= strut.breaksAt) breakStrut(strut);
   }
   const lines = percyLines(now);

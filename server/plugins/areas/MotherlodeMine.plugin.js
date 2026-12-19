@@ -94,8 +94,15 @@ function crawl({ player, objectId }) {
 function climb({ player, objectId }) {
   if (objectId !== LADDER_BOTTOM && objectId !== LADDER_TOP) return false;
   const up = objectId === LADDER_BOTTOM;
-  if (up && !Mine.stateOf(player).upperLevel) {
+  const ladderState = Mine.stateOf(player);
+  if (up && !Mine.hasUpperLevel(ladderState)) {
     player.sendMessage("You need to pay Prospector Percy to access the upper level of the mine.");
+    return;
+  }
+  // Val (MAR-141): with the upper level unlocked for everyone, the ladder keeps OSRS's 57 Mining requirement
+  // (base level, as Percy checks it) for players who never bought the access.
+  if (up && !ladderState.upperLevel && Mine.baseMiningLevel(player) < Mine.UPPER_LEVEL_LEVEL) {
+    player.sendMessage(`You need a Mining level of ${Mine.UPPER_LEVEL_LEVEL} to access the upper level of the mine.`);
     return;
   }
   const ladder = up ? LADDER_UP : LADDER_DOWN;
@@ -124,7 +131,7 @@ function nuggets(player) {
 function percyCondition({ player, npcId, text }) {
   if (npcId !== NpcIds.PROSPECTOR_PERCY) return null;
   const state = Mine.stateOf(player);
-  const owned = [!!state.upperLevel, !!state.biggerSack, !!state.upperHopper];
+  const owned = [Mine.hasUpperLevel(state), Mine.hasBiggerSack(state), Mine.hasUpperHopper(state)];
   // A purchase's "has N nuggets" is false once it's owned: the transcript can replay a menu after it.
   const answers = {
     "If the player has none of the three upgrades unlocked:": owned.every((has) => !has),
@@ -148,6 +155,10 @@ function percyCondition({ player, npcId, text }) {
 
 function buy(player, upgrade) {
   const state = Mine.stateOf(player);
+  // Val (MAR-141): an upgrade unlocked for everyone is never charged for.
+  if (upgrade === "upperLevel" && Mine.hasUpperLevel(state)) return false;
+  if (upgrade === "biggerSack" && Mine.hasBiggerSack(state)) return false;
+  if (upgrade === "upperHopper" && Mine.hasUpperHopper(state)) return false;
   if (state[upgrade] || nuggets(player) < PRICES[upgrade]) return false;
   player.getInventory().delete(Mine.GOLDEN_NUGGET, PRICES[upgrade]);
   state[upgrade] = true;
