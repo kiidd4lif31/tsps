@@ -16,6 +16,21 @@ afterEach(() => {
   PluginManager.getPluginConfig = origGetPluginConfig;
 });
 
+  it("handles /y via both friends_chat and public_chat packets", () => {
+    PluginManager.getPluginConfig = (k) => (k === "Val:yellUnlocked" ? true : undefined);
+    const sender = makePlayer({ username: "Regular" });
+    const other = makePlayer({ username: "Vals" });
+    registerYellHandler([sender, other]);
+
+    assert.equal(ValYellUnlocked.tryHandleSlashYell(sender, { type: "chat", messageType: "friends_chat", text: "y hello from slash" }), true);
+    assert.equal(ValYellUnlocked.tryHandleSlashYell(sender, { type: "public_chat", text: "/y hello from public" }), true);
+    assert.equal(ValYellUnlocked.tryHandleSlashYell(sender, { type: "chat", messageType: "friends_chat", text: "normal fc msg" }), false);
+
+    assert.equal(other.messages.length, 2);
+    assert.match(other.messages[0], /Regular: hello from slash/);
+    assert.match(other.messages[1], /Regular: hello from public/);
+  });
+
 function makePlayer({ username = "Friend", staff = false, donator = false } = {}) {
   const messages = [];
   const attrs = new Map();

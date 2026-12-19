@@ -321,7 +321,7 @@ module.exports = {
     }, undefined, "Apply a red skull");
 
     // Stays inline: donator is a separate rights ladder, so no PlayerRights array covers it.
-    api.registerCommand("yell", ({ player, raw }) => {
+    const yellCommand = ({ player, raw }) => {
       if (!player.isStaff() && !player.isDonator() && !ValYellUnlocked.isEnabled()) {
         player.sendMessage("You do not have permission to use this command.");
         return true;
@@ -356,7 +356,10 @@ module.exports = {
         player.setAttribute(YELL_UNTIL_ATTRIBUTE, Date.now() + delaySeconds * 1000);
       }
       return true;
-    }, undefined, "Staff and donors only");
+    };
+    ValYellUnlocked.setYellRunner(yellCommand);
+    api.registerCommand("yell", yellCommand, undefined, "Staff and donors only");
+    api.registerCommand("y", ({ player, raw }) => yellCommand({ player, raw: "yell" + raw.substring(1) }), undefined, "Short alias for ::yell");
 
     // Legacy owner-only test command from the TS command package.
     api.registerCommand("ground", ({ player }) => {

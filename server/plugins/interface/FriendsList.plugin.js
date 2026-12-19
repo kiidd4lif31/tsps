@@ -1,3 +1,4 @@
+const ValYellUnlocked = require("../world/ValYellUnlocked.plugin");
 const { FriendsChatManager, FriendsChatRank, CHAT_FILTERS_ATTRIBUTE, FRIENDS_PANEL_ATTRIBUTE } = require("./FriendsChatManager");
 
 let pluginApi = null;
@@ -111,7 +112,9 @@ module.exports = {
       } else if (packet.type === "chat_filter") {
         FriendsChatManager.setChatFilters(player, packet.publicMode, packet.privateMode, packet.tradeMode);
       } else if (packet.type === "chat" && packet.messageType === "friends_chat") {
-        FriendsChatManager.handleChat(player, packet.text);
+        if (!ValYellUnlocked.tryHandleSlashYell(player, packet)) {
+          FriendsChatManager.handleChat(player, packet.text);
+        }
       } else {
         return; // public_chat and other packets are not ours
       }
