@@ -5,6 +5,7 @@ const { Item } = require("../../src/main/typescript/elvarg/game/model/Item");
 const { SkullType } = require("../../src/main/typescript/elvarg/game/model/SkullType");
 const { DonatorRights } = require("../../src/main/typescript/elvarg/game/model/rights/DonatorRights");
 const { PlayerRights } = require("../../src/main/typescript/elvarg/game/model/rights/PlayerRights");
+const ValYellUnlocked = require("../world/ValYellUnlocked.plugin");
 
 const INAPPROPRIATE_TITLES = ["nigger", "ass", "boobs"];
 const XP_LOCKED_ATTRIBUTE = "skills:xp-locked";
@@ -107,7 +108,7 @@ function yellPrefix(player) {
 }
 
 function yellDelaySeconds(player) {
-  if (player.isStaff()) {
+  if (player.isStaff() || ValYellUnlocked.isEnabled()) {
     return 0;
   }
   return DonatorRights.getYellDelay(player.getDonatorRights?.());
@@ -321,7 +322,7 @@ module.exports = {
 
     // Stays inline: donator is a separate rights ladder, so no PlayerRights array covers it.
     api.registerCommand("yell", ({ player, raw }) => {
-      if (!player.isStaff() && !player.isDonator()) {
+      if (!player.isStaff() && !player.isDonator() && !ValYellUnlocked.isEnabled()) {
         player.sendMessage("You do not have permission to use this command.");
         return true;
       }
