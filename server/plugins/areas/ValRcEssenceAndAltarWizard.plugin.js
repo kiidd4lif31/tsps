@@ -19,7 +19,7 @@
  * - Runecrafting itself already binds Daeyalt essence at every altar that binds pure essence (and at Ourania) for
  *   1.5 times the XP (Runecrafting.plugin.js), so it needs no change.
  * - A "Wizard" (NPC 4399, Talk-to) stands in the Edgeville north shop row at (3101, 3506, 0), shoulder to shoulder with the Resource Buyer next to the Unique Grinder.
- *   Talk-to opens a paginated menu of every Runecrafting altar: Air, Mind, Water, Earth, Fire, Body, Cosmic, Chaos,
+ *   Talk-to opens a paginated menu (two altars a page, with Next page / Previous page) of every Runecrafting altar: Air, Mind, Water, Earth, Fire, Body, Cosmic, Chaos,
  *   Astral, Nature, Law, Death, Blood (true Blood Altar), Blood (Kourend), Soul, Wrath and Ourania (ZMI). Each lands
  *   on a walkable tile right beside the altar inside its room, with no talisman, tiara or quest needed.
  * - Quest locks on crafting are lifted while this switch is on, so a player with no quests can craft at every altar:
@@ -76,7 +76,7 @@ const WIZARD_ID = 4399;
 const WIZARD_NAME = "Wizard";
 // MAR-124: north shop row, shoulder to shoulder with the Resource Buyer (3100, 3506, 0).
 const WIZARD_POS = { x: 3101, y: 3506, z: 0 };
-const PAGE_SIZE = 4;
+const PAGE_SIZE = 2; // Last teleport + 2 altars + Next page + Previous page = 5 options
 
 /**
  * Every altar Runecrafting.plugin.js crafts at. `altar` is the craftable altar object and its map tile, `tile` a
@@ -372,7 +372,15 @@ function lastTeleport(player) {
   return true;
 }
 
-/** A page of up to four altars, topped by "Last teleport (<altar>)", then "More..." / "Back..." and "Never mind." */
+/** Chatbox option menus (clientscript 58) draw at most five options; anything past the fifth can't be clicked. */
+const MAX_MENU_OPTIONS = 5;
+const NEXT_PAGE = "Next page";
+const PREVIOUS_PAGE = "Previous page";
+
+/**
+ * A page of altars, topped by "Last teleport (<altar>)", then "Next page" and "Previous page". Every page holds at
+ * most MAX_MENU_OPTIONS entries, so Next/Previous are always drawn and clickable. Both wrap around.
+ */
 function showPage(player, page) {
   const { DialogueChainBuilder, OptionDialogue } = api.core;
   const pages = Math.ceil(ALTARS.length / PAGE_SIZE);
@@ -380,15 +388,24 @@ function showPage(player, page) {
   const shown = ALTARS.slice(current * PAGE_SIZE, current * PAGE_SIZE + PAGE_SIZE);
   const last = lastAltar(player);
   const labels = ["Last teleport" + (last ? ` (${last.label})` : ""), ...shown.map((altar) => altar.label)];
-  if (pages > 1) labels.push(current < pages - 1 ? "More..." : "Back to the start...");
-  labels.push("Never mind.");
+  let nextIndex = -1;
+  let previousIndex = -1;
+  if (pages > 1) {
+    nextIndex = labels.length;
+    labels.push(NEXT_PAGE);
+    previousIndex = labels.length;
+    labels.push(PREVIOUS_PAGE);
+  }
   player.getDialogueManager().startDialogues(new DialogueChainBuilder().add(
     new OptionDialogue(0, {
       executeOption(option) {
-        const index = Number(option) - 2; // option 1 is "Last teleport"
-        if (Number(option) === 1) lastTeleport(player);
-        else if (index >= 0 && index < shown.length) teleportToAltar(player, shown[index]);
-        else if (pages > 1 && index === shown.length) showPage(player, current + 1);
+        const index = Number(option) - 1;
+        const altarIndex = index - 1; // option 1 is "Last teleport"
+        if (index === 0) lastTeleport(player);
+        else if (altarIndex >= 0 && altarIndex < shown.length) teleportToAltar(player, shown[altarIndex]);
+        // Open the next menu straight away; nothing may close the chatbox after it.
+        else if (index === nextIndex) showPage(player, current + 1);
+        else if (index === previousIndex) showPage(player, current - 1);
         else player.getPacketSender().sendInterfaceRemoval();
       },
     }, ...labels).setTitle(`Where would you like to go? (${current + 1}/${pages})`),
