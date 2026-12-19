@@ -15,6 +15,16 @@ const NO_ANIMATION = -1;
 const bases = new Map();
 const lastConfigs = new WeakMap();
 
+/** Val (MAR-135): while "Val:skillingBirdhousesAndSecateurs" is on, bird houses fill in 10 minutes and pay coins
+ * instead of bird's nests. Null (base behaviour) if that plugin is missing. */
+function valBirdhouses() {
+  try { return require("../../world/ValSkillingBirdhousesAndSecateurs.plugin.js")._test; } catch { return null; }
+}
+function duration() {
+  const val = valBirdhouses();
+  return val ? val.duration(DURATION) : DURATION;
+}
+
 function initialize() {
   bases.clear();
   for (let id = 0; id < H.core.CacheDefinitions.getCounts().objects; id++) {
@@ -41,13 +51,13 @@ function status(state) {
 }
 
 function ready(state) {
-  return state.seeds >= SEEDS && Date.now() >= state.filled + DURATION;
+  return state.seeds >= SEEDS && Date.now() >= state.filled + duration();
 }
 
 /** Seed left: one bird is caught, and one seed eaten, every tenth of the wait. */
 function seedLevel(state) {
   if (state.seeds < SEEDS) return state.seeds;
-  return Math.max(0, SEEDS - Math.floor((Date.now() - state.filled) / (DURATION / BIRDS)));
+  return Math.max(0, SEEDS - Math.floor((Date.now() - state.filled) / (duration() / BIRDS)));
 }
 
 function statement(player, text) {
@@ -260,7 +270,7 @@ function loot(player, state) {
       if (clue) {
         const boxes = require("./Context.Hunter").questComplete(player,"x_marks_the_spot");
         result.push([I[`${boxes ? "SCROLL_BOX" : "CLUE_NEST"}_${clue}_`],1]);
-        if (boxes) drop(player,[[I.BIRD_NEST_6,1]],player.getLocation());
+        if (boxes && (valBirdhouses()?.dropEmptyNest() ?? true)) drop(player,[[I.BIRD_NEST_6,1]],player.getLocation());
         clueGiven = true; continue;
       }
     }
@@ -289,13 +299,20 @@ function collect(event, destroy = false, rebuild = false) {
   const state = houses(player)[object.getId()];
   if (!valid(state)) return true;
   if (!destroy && !ready(state)) {
-    player.sendMessage(state.seeds < SEEDS ? "The birdhouse needs more seeds." : `The birdhouse will be ready in ${Math.ceil((state.filled + DURATION - Date.now()) / 60000)} minutes.`);
+    player.sendMessage(state.seeds < SEEDS ? "The birdhouse needs more seeds." : `The birdhouse will be ready in ${Math.ceil((state.filled + duration() - Date.now()) / 60000)} minutes.`);
     return true;
   }
   begin(player, 1, NO_ANIMATION, () => {
     if (houses(player)[object.getId()] !== state) return;
     pickup(player);
-    const items = destroy ? [[H.core.ItemIdentifiers.CLOCKWORK, 1]] : loot(player, state);
+    let items = destroy ? [[H.core.ItemIdentifiers.CLOCKWORK, 1]] : loot(player, state);
+    const hooks = destroy ? null : valBirdhouses();
+    const val = hooks?.isEnabled() ? hooks : null;
+    if (val) {
+      items = val.adjustLoot(player, state, items);
+      // The coins go to the inventory, bank or ground with their own message, not through the loot loop.
+      val.deliverCoins(player, items);
+    }
     delete houses(player)[object.getId()];
     // Reset keeps a clockwork that doesn't fit for the new house rather than dropping it.
     let held = false;
@@ -310,7 +327,8 @@ function collect(event, destroy = false, rebuild = false) {
     const hunterXp = H.data.birdhouses[state.tier].xp;
     xp(player, hunterXp, "birdhouse");
     const feathers = items.find(([id]) => id === H.core.ItemIdentifiers.FEATHER)[1];
-    player.sendMessage(`You dismantle and discard the trap, retrieving ${nests(items)}, ${BIRDS} dead birds, ${feathers} feathers and ${hunterXp} Hunter XP.`);
+    const retrieved = val ? "" : `${nests(items)}, `;
+    player.sendMessage(`You dismantle and discard the trap, retrieving ${retrieved}${BIRDS} dead birds, ${feathers} feathers and ${hunterXp} Hunter XP.`);
     // `birdhouse:emptied` { player }: a filled birdhouse dismantled for its catch (a league's "Dismantle 20 Filled Bird Houses"), not the empty one's destroy above.
     H.api.emitCustomEvent("birdhouse:emptied", { player });
     if (rebuild) makeAndPlace(player, object, 2, held);
