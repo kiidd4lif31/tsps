@@ -160,8 +160,13 @@ function npcDied({ killer, npc, npcId, damagers, location }) {
   if (paidDeaths.get(npc) === now) return;
   paidDeaths.set(npc, now);
   const amount = amountOf(boss);
-  const where = npc.getLocation?.() ?? location;
-  for (const player of recipientsForDeath(npc, killer, damagers)) placeCoins(player, amount, where, npcId ?? npc.getId?.());
+  const fallback = npc.getLocation?.() ?? location;
+  const resolvedNpcId = npcId ?? npc.getId?.();
+  for (const player of recipientsForDeath(npc, killer, damagers)) {
+    const loc = { player, npc, npcId: resolvedNpcId, location: fallback, public: false };
+    api.emitCustomEvent("npc-drops:location", loc);
+    placeCoins(player, amount, loc.location ?? fallback, resolvedNpcId);
+  }
 }
 
 /** One completion payment per player and boss per tick. */
