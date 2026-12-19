@@ -59,6 +59,7 @@ module.exports = {
       help: "Lowers Zulrah's max hitpoints from 500 to 350 across green, red, and blue forms.",
     },
   },
+  isEnabled,
   _test: { isEnabled, applyZulrahHp, SWITCH, ZULRAH_IDS, ZULRAH_HP },
   register(pluginApi) {
     core = pluginApi.core ?? null;

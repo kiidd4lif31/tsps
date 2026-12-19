@@ -17,6 +17,7 @@
  */
 
 const Shared = require("./Shared.Zulrah");
+const ValZulrahHp = require("../../world/ValZulrahHp.plugin");
 
 const ACCESS_ATTRIBUTE = "zulrah:access";
 /** The player is to be rowed out (the ritual's last line, or "Yes." to going back): Shrine sails. */
@@ -174,6 +175,7 @@ function reachedPortTyras(player) {
  * transcript for it.
  */
 function refuseBoarding(player) {
+  if (ValZulrahHp.isEnabled()) return false;
   const stage = stageOf(player);
   const portTyras = reachedPortTyras(player);
   if (stage >= STAGE.SACRIFICED && portTyras) return false;
@@ -185,7 +187,7 @@ function refuseBoarding(player) {
 
 /** Logged in on the shrine (it ended at a logout): they had been rowed out, so they are past her. */
 function sendStageOnLogin({ player }) {
-  if (Shared.inShrine(player.getLocation())) setStage(player, STAGE.SACRIFICED);
+  if (ValZulrahHp.isEnabled() || Shared.inShrine(player.getLocation())) setStage(player, STAGE.SACRIFICED);
   sendStage(player);
 }
 

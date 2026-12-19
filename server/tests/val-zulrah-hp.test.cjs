@@ -1,3 +1,5 @@
+const { Server } = require("../dist/Server");
+Server.installProductionPathResolver();
 "use strict";
 
 const { describe, it, afterEach } = require("node:test");
@@ -5,6 +7,7 @@ const assert = require("node:assert/strict");
 
 const { PluginManager } = require("../dist/plugins/PluginManager");
 const plugin = require("../plugins/world/ValZulrahHp.plugin");
+const Access = require("../plugins/bosses/zulrah/Access.Zulrah");
 
 const origGetPluginConfig = PluginManager.getPluginConfig;
 afterEach(() => { PluginManager.getPluginConfig = origGetPluginConfig; });
@@ -27,5 +30,11 @@ describe("Val:zulrahHp350", () => {
     assert.equal(hp.get(2042), 350);
     assert.equal(hp.get(2043), 350);
     assert.equal(hp.get(2044), 350);
+  });
+
+  it("allows boarding Zulrah without Regicide or High Priestess dialogue when enabled", () => {
+    PluginManager.getPluginConfig = (k) => (k === plugin._test.SWITCH ? true : undefined);
+    const dummyPlayer = { getAttribute: () => 0, getLocation: () => ({ getX: () => 0, getY: () => 0 }) };
+    assert.equal(Access.refuseBoarding(dummyPlayer), false);
   });
 });
