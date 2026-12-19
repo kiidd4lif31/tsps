@@ -29,6 +29,8 @@ const { sendBossKillCount } = require("../../interface/BossKillCount.plugin");
 const PAGES_ITEM_ID = 30640;
 const BRAN_ITEM_ID = 30622;
 const SACRIFICE_PET_RATE = 1500;
+/** Val:outlierRateTuning (ValOutlierRateTuning.plugin.js) divides Bran's rates by 1.5 live: 1/3,000 -> 1/2,000, sacrifice 1/1,500 -> 1/1,000. */
+const branPetRate = (base) => (typeof globalThis.__valBranPetRate === "function" ? globalThis.__valBranPetRate(base) : base);
 /** Bran's tertiary rate on a Loot or Take-pages claim (npc-drops.json, both titans: 1/3000; Sacrifice doubles it). */
 const CLAIM_PET_RATE = 3000;
 const BOSS_NAME = "Royal Titans";
@@ -351,7 +353,7 @@ function loot(player, session, npc, share) {
   const extra = { player, npc, npcId: id, rolls: missing, drops: [] };
   if (missing > 0) api.emitCustomEvent("npc-drops:extra-rolls", extra);
   const drops = scaleDrops([...ownRoll(player, npc, id), ...extra.drops], share, false, contributed(session, player));
-  claimPet(drops, CLAIM_PET_RATE);
+  claimPet(drops, branPetRate(CLAIM_PET_RATE));
   player.performAnimation(new core.Animation(CLAIM_ANIMATION));
   later(Shared.CLAIM_LOOT_TICKS, () => {
     if (!player.isRegistered()) return;
@@ -369,7 +371,7 @@ function sacrifice(player, session, npc) {
   later(Shared.CLAIM_LOOT_TICKS, () => {
     if (!player.isRegistered()) return;
     const drops = [...clues];
-    claimPet(drops, SACRIFICE_PET_RATE);
+    claimPet(drops, branPetRate(SACRIFICE_PET_RATE));
     if (!drops.some((drop) => drop.itemId === BRAN_ITEM_ID)) player.sendMessage(Shared.SACRIFICE_MISS);
     api.emitCustomEvent("npc-drops:roll", { player, npc, npcId: id, drops, claim: true });
     spawnDrops(player, session, npc, drops);
@@ -392,7 +394,7 @@ function pages(player, session, npc, share) {
   later(Shared.CLAIM_LOOT_TICKS, () => {
     if (!player.isRegistered()) return;
     const drops = [...tertiary];
-    claimPet(drops, CLAIM_PET_RATE);
+    claimPet(drops, branPetRate(CLAIM_PET_RATE));
     if (amount > 0) drops.push({ itemId: PAGES_ITEM_ID, amount });
     api.emitCustomEvent("npc-drops:roll", { player, npc, npcId: id, drops, claim: true });
     spawnDrops(player, session, npc, drops);
