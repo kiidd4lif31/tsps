@@ -232,5 +232,28 @@
     "itemDef": {
       "tradeable": false
     }
+  },
+  {
+    "id": 50013,
+    "baseItemId": 1704,
+    "objType": {
+      "name": "Farming pendant",
+      "examine": "A pendant that teleports you to every tree patch. It never runs out of charges.",
+      "inventoryActions": [
+        null,
+        "Wear",
+        "Rub",
+        null,
+        "Drop"
+      ],
+      "note": -1,
+      "notedId": -1,
+      "unnotedId": -1,
+      "placeholder": -1,
+      "isTradable": true
+    },
+    "itemDef": {
+      "tradeable": true
+    }
   }
 ]
