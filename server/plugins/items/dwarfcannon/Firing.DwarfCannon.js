@@ -75,6 +75,8 @@ function tick(cannon) {
     Cannon.animate(cannon, kind.fire + cannon.direction);
     Cannon.areaSound(cannon.centre, Data.SOUND.FIRE);
     shoot(cannon, owner, target);
+    // Val (Val:cannonQol): top the firing cannon up from its owner's inventory.
+    if (typeof Cannon.afterShot === "function") Cannon.afterShot(cannon, owner);
   }
   cannon.direction = (cannon.direction + 1) % Data.DIRECTIONS.length;
   Cannon.areaSound(cannon.centre, Data.SOUND.TURN);
