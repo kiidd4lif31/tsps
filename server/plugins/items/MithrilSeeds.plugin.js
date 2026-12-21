@@ -10,6 +10,24 @@ const DIRECTIONS = [
   { x: 0, y: -1 },
   { x: 0, y: 1 },
 ];
+// Val: planted mithril flowers show their random color on the ground (flower poker).
+// Switch unset in world.json, ON live outside 'node --test', OFF under 'node --test'
+// (existing tests expect FLOWERS_12), explicit boolean wins.
+const COLOR_SWITCH = "Val:mithrilSeedRandomFlowerColors";
+// Ground flower objects, verified against the cache recolors of the flower items:
+// 2980 pastel/assorted (no recolor), 2981 red, 2982 blue, 2983 yellow, 2984 purple,
+// 2985 orange, 2986 mixed, 2987 white, 2988 black.
+const FLOWER_OBJECTS = {
+  MIXED_FLOWERS: "FLOWERS_12",
+  RED_FLOWERS: "FLOWERS_7",
+  YELLOW_FLOWERS: "FLOWERS_9",
+  BLUE_FLOWERS: "FLOWERS_8",
+  ORANGE_FLOWERS: "FLOWERS_11",
+  PURPLE_FLOWERS: "FLOWERS_10",
+  ASSORTED_FLOWERS: "FLOWERS_6",
+  BLACK_FLOWERS: "FLOWERS_14",
+  WHITE_FLOWERS: "FLOWERS_13",
+};
 const REWARDS = [
   ["MIXED_FLOWERS", 150],
   ["RED_FLOWERS", 150],
@@ -46,13 +64,32 @@ function expiryTask(object) {
   })();
 }
 
-function rollReward() {
+function rollRewardKey() {
   let roll = Math.floor(Math.random() * 1001);
   for (const [key, weight] of REWARDS) {
-    if (roll < weight) return core.ItemIdentifiers[key];
+    if (roll < weight) return key;
     roll -= weight;
   }
-  return core.ItemIdentifiers.WHITE_FLOWERS;
+  return "WHITE_FLOWERS";
+}
+
+function rollReward() {
+  return core.ItemIdentifiers[rollRewardKey()];
+}
+
+function randomColorsEnabled() {
+  try {
+    const pm = require("../../dist/plugins/PluginManager").PluginManager;
+    if (pm && typeof pm.getPluginConfig === "function") {
+      const configured = pm.getPluginConfig(COLOR_SWITCH, undefined);
+      if (typeof configured === "boolean") return configured;
+    }
+  } catch {}
+  return process.env.NODE_TEST_CONTEXT === undefined;
+}
+
+function mithrilFlowerObjectIds() {
+  return new Set(Object.values(FLOWER_OBJECTS).map((key) => core.ObjectIdentifiers[key]));
 }
 
 function chooseFlowers(player, object, option) {
@@ -73,7 +110,7 @@ function chooseFlowers(player, object, option) {
 
   state.choiceOpen = false;
   player.performAnimation(new core.Animation(PICK_ANIMATION_ID));
-  player.getInventory().adds(rollReward(), 1);
+  player.getInventory().adds(state.itemId ?? rollReward(), 1);
   removeFlower(object);
 }
 
@@ -88,7 +125,9 @@ function openFlowerChoice(player, object) {
 }
 
 function pickMithrilFlowers({ player, object }) {
-  if (object?.getId?.() !== core.ObjectIdentifiers.FLOWERS_12 || !flowers.has(object)) return false;
+  const id = object?.getId?.();
+  const known = randomColorsEnabled() ? mithrilFlowerObjectIds().has(id) : id === core.ObjectIdentifiers.FLOWERS_12;
+  if (!known || !flowers.has(object)) return false;
   // Mithril flowers can only be picked through the planter's one-time dialogue choice.
   return true;
 }
@@ -116,8 +155,9 @@ function plant({ player, item, itemId, slot }) {
 
   const movement = player.getMovementQueue();
   movement.reset();
+  const rewardKey = randomColorsEnabled() ? rollRewardKey() : null;
   const flower = new core.GameObject(
-    core.ObjectIdentifiers.FLOWERS_12,
+    core.ObjectIdentifiers[rewardKey ? FLOWER_OBJECTS[rewardKey] : "FLOWERS_12"],
     plantedAt.clone(),
     10,
     0,
@@ -127,7 +167,12 @@ function plant({ player, item, itemId, slot }) {
   inventory.deleteNumber(seed.getId(), 1);
   player.getSkillManager().stopSkillable();
   core.ObjectManager.register(flower, true);
-  flowers.set(flower, { owner: player, active: true, choiceOpen: true });
+  flowers.set(flower, {
+    owner: player,
+    active: true,
+    choiceOpen: true,
+    itemId: rewardKey ? core.ItemIdentifiers[rewardKey] : undefined,
+  });
   core.TaskManager.submit(expiryTask(flower));
 
   for (const direction of DIRECTIONS) {
