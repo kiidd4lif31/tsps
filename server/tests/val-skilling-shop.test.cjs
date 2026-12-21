@@ -181,3 +181,45 @@ test("buying every item in shop 44 leaves every stock unlimited", () => {
   }
   assert.equal(stockOf(RUNE_AXE), UNLIMITED);
 });
+
+test("Birds and the Wasps post-quest Trade ignores Edgeville Farmer Bea so shop 44 opens, while Digsite Bea still opens Bea's Hunting Gear", () => {
+  const Common = require("../plugins/world/homehub/Common.HomeHub");
+  const Shop = require("../plugins/world/homehub/SkillingShop.HomeHub");
+  const { createTalk } = require("../plugins/quests/birdsandthewasps/Talk.BirdsAndTheWasps");
+  const BawCommon = require("../plugins/quests/birdsandthewasps/Common.BirdsAndTheWasps");
+
+  const opened = [];
+  let homeTrade;
+  const api = {
+    core: { ...core, ShopManager: { open: (_player, id) => { opened.push(id); return true; } } },
+    getPluginConfig: (_key, fallback) => fallback,
+    onBeforeNpcInteraction: (handler) => { homeTrade = handler; },
+  };
+  Common.init(api);
+  Shop(api);
+
+  const talk = createTalk(api, { ...BawCommon, stage: () => BawCommon.STAGE.COMPLETE }, { scenes: {}, items: {} });
+  const makeEvent = (x, y) => ({
+    player: {},
+    npcId: 3218,
+    clickType: 3,
+    handled: false,
+    definition: { getActions: () => ["Talk-to", null, "Trade"] },
+    npc: { getId: () => 3218, getLocation: () => new core.Location(x, y, 0) },
+  });
+
+  // Edgeville Farmer Bea: BirdsAndTheWasps ignores her, HomeHub opens shop 44
+  const homeEv = makeEvent(3099, 3506);
+  talk.npcInteraction(homeEv);
+  assert.equal(homeEv.handled, false, "BirdsAndTheWasps must not hijack Edgeville Farmer Bea");
+  homeTrade(homeEv);
+  assert.equal(homeEv.handled, true);
+  assert.deepEqual(opened, [44]);
+
+  // Digsite farm Farmer Bea: BirdsAndTheWasps opens Bea's Hunting Gear
+  const farmEv = makeEvent(3313, 3376);
+  talk.npcInteraction(farmEv);
+  assert.equal(farmEv.handled, true, "Digsite Farmer Bea still opens Bea's Hunting Gear");
+  const beaShop = read("shops.json").find((s) => s.name === "Bea's Hunting Gear");
+  assert.equal(opened[1], beaShop.id);
+});

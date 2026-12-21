@@ -28,6 +28,7 @@
  * fewer than three free slots is refused with the full-inventory line.
  */
 const LINES = require("./data/lines.json");
+const HomeHubCommon = require("../../world/homehub/Common.HomeHub");
 
 const V = {
   START: "starting-off",
@@ -405,6 +406,7 @@ function createTalk(api, common, { scenes, items }) {
   function npcInteraction(event) {
     const { player, npcId, clickType } = event;
     if (!BEAS.has(npcId) && !BEAS.has(event.npc?.getId?.())) return;
+    if (HomeHubCommon.npcAtHome(event)) return;
     const action = event.definition?.getActions?.()[clickType - 1];
     if (action === "Trade" && common.stage(player) >= STAGE.COMPLETE) {
       event.handled = true;
