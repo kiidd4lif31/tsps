@@ -663,23 +663,712 @@ function rouletteSpin(player, rawBet, rawBetType, rawNumber = null, forcedResult
   };
 }
 
+
+// ===================== MAR-162: Multi-bet Roulette =====================
+const MAX_ROULETTE_BETS_PER_SPIN = 50;
+
+function rouletteMaxMult(betType) {
+  return (betType === "green" || betType === "straight") ? 36 : (String(betType).startsWith("dozen") ? 3 : 2);
+}
+
+function validateRouletteSpot(raw) {
+  const betType = String(raw?.betType ?? "").toLowerCase();
+  if (!ROULETTE_BET_TYPES.has(betType)) return { ok: false, error: "Invalid roulette bet type." };
+  let number = null;
+  if (betType === "straight") {
+    number = Math.floor(Number(raw?.number));
+    if (!Number.isInteger(number) || number !== Number(raw?.number) || number < 0 || number > 36) {
+      return { ok: false, error: "Straight-up number must be between 0 and 36." };
+    }
+  }
+  return { ok: true, betType, number };
+}
+
+/** Multi-bet spin: bets = [{ betType, number, amount }, ...]. Single-bet legacy calls are normalized into this. */
+function rouletteSpinMulti(player, rawBets, forcedResult = null) {
+  if (!Array.isArray(rawBets) || rawBets.length === 0) {
+    return { ok: false, error: "Place at least one Roulette bet before spinning." };
+  }
+  if (rawBets.length > MAX_ROULETTE_BETS_PER_SPIN) {
+    return { ok: false, error: "Too many Roulette bets on one spin." };
+  }
+  const merged = new Map();
+  for (const raw of rawBets) {
+    if (!raw || typeof raw !== "object") return { ok: false, error: "Invalid Roulette bet." };
+    const amount = typeof raw.amount === "string" && raw.amount.trim() !== "" ? Number(raw.amount) : raw.amount;
+    if (typeof amount !== "number" || !Number.isSafeInteger(amount) || amount <= 0) {
+      return { ok: false, error: "Every Roulette bet must be a positive whole number of GP." };
+    }
+    const spot = validateRouletteSpot(raw);
+    if (!spot.ok) return spot;
+    const key = spot.betType + ":" + (spot.number ?? "");
+    const prev = merged.get(key);
+    if (prev) prev.amount += amount;
+    else merged.set(key, { betType: spot.betType, number: spot.number, amount });
+  }
+  const bets = [...merged.values()];
+  const totalBet = bets.reduce((s, b) => s + b.amount, 0);
+  if (!Number.isSafeInteger(totalBet)) return { ok: false, error: "Invalid total Roulette wager." };
+  if (totalBet < MIN_BET) {
+    return { ok: false, error: "Total wager must be at least " + MIN_BET.toLocaleString("en-US") + " GP (500K)." };
+  }
+  if (totalBet > MAX_BET) {
+    return { ok: false, error: "Total wager cannot exceed " + MAX_BET.toLocaleString("en-US") + " GP (1B)." };
+  }
+
+  const maxPotential = bets.reduce((s, b) => s + b.amount * rouletteMaxMult(b.betType), 0);
+  const spend = deductBet(player, totalBet, maxPotential);
+  if (!spend.ok) return spend;
+
+  const result = forcedResult !== null && forcedResult !== undefined ? forcedResult : randInt(37);
+  const color = rouletteColor(result);
+
+  let grossTotal = 0;
+  const breakdown = bets.map((b) => {
+    const ev = evaluateRouletteBet(b.betType, b.number, result);
+    const ret = ev.won ? b.amount * ev.multiplier : 0;
+    grossTotal += ret;
+    return {
+      betType: b.betType,
+      number: b.number,
+      amount: b.amount,
+      label: ev.label,
+      won: ev.won,
+      multiplier: ev.won ? ev.multiplier : 0,
+      returned: ret,
+    };
+  });
+
+  let payout = 0;
+  let platinumPaid = 0;
+  if (grossTotal > 0) {
+    const paid = payoutGp(player, grossTotal);
+    payout = paid.totalGp;
+    platinumPaid = paid.platinumAdded;
+  }
+
+  const key = playerKey(player);
+  const hist = rouletteHistory.get(key) || [];
+  hist.unshift({ number: result, color });
+  if (hist.length > 15) hist.length = 15;
+  rouletteHistory.set(key, hist);
+
+  const winners = breakdown.filter((b) => b.won);
+  const platNote = platinumPaid > 0 ? " (paid in " + platinumPaid.toLocaleString("en-US") + " Platinum tokens)" : "";
+  const net = payout - totalBet;
+  let message;
+  if (winners.length > 0) {
+    message = "Wheel landed on " + result + " (" + color.toUpperCase() + ")! Winning bets: "
+      + winners.map((b) => b.label + " (" + fmtGp(b.amount) + ")").join(", ")
+      + ". Returned " + fmtGp(payout) + " GP" + platNote
+      + (net >= 0 ? " — profit " + fmtGp(net) + " GP." : " — net " + fmtGp(net) + " GP.");
+  } else {
+    message = "Wheel landed on " + result + " (" + color.toUpperCase() + "). No winning bets this spin.";
+  }
+
+  const first = breakdown[0];
+  return {
+    ok: true,
+    spin: {
+      result,
+      color,
+      // legacy single-bet fields (first spot)
+      bet: bets.length === 1 ? first.amount : totalBet,
+      betType: first.betType,
+      betNumber: first.number,
+      betLabel: bets.length === 1 ? first.label : breakdown.map((b) => b.label).join(", "),
+      won: winners.length > 0,
+      multiplier: bets.length === 1 ? first.multiplier : 0,
+      payout,
+      platinumPaid,
+      message,
+      history: hist,
+      // multi-bet fields
+      bets: breakdown,
+      totalBet,
+      totalPayout: payout,
+      net,
+      winningBets: winners,
+    },
+  };
+}
+
+// ===================== MAR-162: Shared multiplayer Blackjack table =====================
+const BJ_SEATS = 4;
+const BJ_TURN_TIMEOUT_MS = 30_000;
+
+let bjTable = null;
+let bjInjectedDeck = null; // deterministic tests
+
+function newBjTable() {
+  return {
+    phase: "betting", // betting | playing | settled
+    seats: [null, null, null, null],
+    viewers: new Map(), // key -> { player, key, name }
+    deck: [],
+    dealerHand: [],
+    activeSeat: -1,
+    turnEndsAt: 0,
+    turnTimer: null,
+    round: 0,
+    message: "Take a seat or watch the table.",
+    results: [],
+  };
+}
+
+function getBjTable() {
+  if (!bjTable) bjTable = newBjTable();
+  return bjTable;
+}
+
+function clearTurnTimer(t) {
+  if (t.turnTimer) {
+    clearTimeout(t.turnTimer);
+    t.turnTimer = null;
+  }
+  t.turnEndsAt = 0;
+}
+
+function resetBjTable() {
+  if (bjTable) clearTurnTimer(bjTable);
+  bjTable = newBjTable();
+  bjInjectedDeck = null;
+}
+
+function displayName(player) {
+  return String(player?.getUsername?.() ?? player?.getName?.() ?? "Player");
+}
+
+function newSeat(player, key) {
+  return {
+    key,
+    player,
+    name: displayName(player),
+    bet: 0,
+    ready: false,
+    inRound: false,
+    hand: [],
+    doubled: false,
+    done: false,
+    outcome: null,
+    payout: 0,
+    platinumPaid: 0,
+    message: "",
+    gone: false, // logged out / closed while hand in progress
+  };
+}
+
+function seatIndexOf(t, key) {
+  return t.seats.findIndex((s) => s && s.key === key);
+}
+
+function seatedList(t) {
+  return t.seats.filter(Boolean);
+}
+
+function bjAddViewer(player) {
+  const t = getBjTable();
+  const key = playerKey(player);
+  t.viewers.set(key, { player, key, name: displayName(player) });
+  const idx = seatIndexOf(t, key);
+  if (idx >= 0) t.seats[idx].player = player; // refresh ref
+  return t;
+}
+
+function serializeTableSeat(t, seat, i, viewerKey) {
+  if (!seat) return { index: i, occupied: false };
+  const score = seat.hand.length ? scoreHand(seat.hand) : { total: 0, soft: false, isBlackjack: false };
+  return {
+    index: i,
+    occupied: true,
+    name: seat.name,
+    isYou: seat.key === viewerKey,
+    bet: seat.bet,
+    ready: seat.ready,
+    inRound: seat.inRound,
+    hand: seat.hand,
+    score,
+    doubled: seat.doubled,
+    done: seat.done,
+    active: t.phase === "playing" && t.activeSeat === i,
+    outcome: seat.outcome,
+    payout: seat.payout,
+    platinumPaid: seat.platinumPaid,
+    message: seat.message,
+  };
+}
+
+function serializeTableFor(player) {
+  const t = getBjTable();
+  const key = playerKey(player);
+  const idx = seatIndexOf(t, key);
+  const me = idx >= 0 ? t.seats[idx] : null;
+  const seated = seatedList(t);
+  const hideHole = t.phase === "playing";
+  const dealerHand = t.dealerHand.length === 0 ? [] : (hideHole ? [t.dealerHand[0], { rank: "?", suit: "?" }] : t.dealerHand);
+  const dealerScore = t.dealerHand.length === 0
+    ? { total: 0, soft: false, isBlackjack: false }
+    : (hideHole ? scoreHand([t.dealerHand[0]]) : scoreHand(t.dealerHand));
+  const myTurn = !!(me && t.phase === "playing" && t.activeSeat === idx && me.inRound && !me.done);
+  const now = Date.now();
+
+  // legacy single-player fields (your seat) for compatibility
+  let legacyPhase = "idle";
+  if (me && me.inRound && t.phase === "playing") legacyPhase = myTurn ? "player_turn" : "player_turn";
+  else if (me && me.inRound && t.phase === "settled") legacyPhase = "settled";
+
+  return {
+    multiplayer: true,
+    phase: t.phase,
+    round: t.round,
+    seats: t.seats.map((s, i) => serializeTableSeat(t, s, i, key)),
+    seatedCount: seated.length,
+    maxSeats: BJ_SEATS,
+    spectatorCount: [...t.viewers.keys()].filter((k) => seatIndexOf(t, k) < 0).length,
+    spectators: [...t.viewers.values()].filter((v) => seatIndexOf(t, v.key) < 0).map((v) => v.name),
+    dealerHand,
+    dealerScore,
+    activeSeat: t.phase === "playing" ? t.activeSeat : -1,
+    turnEndsAt: t.turnEndsAt,
+    turnMsLeft: t.turnEndsAt ? Math.max(0, t.turnEndsAt - now) : 0,
+    turnTimeoutMs: BJ_TURN_TIMEOUT_MS,
+    message: t.message,
+    results: t.results,
+    you: {
+      seated: idx >= 0,
+      seat: idx,
+      role: idx >= 0 ? "player" : "spectator",
+      ready: !!me?.ready,
+      bet: me?.bet ?? 0,
+      myTurn,
+      canJoin: idx < 0 && seated.length < BJ_SEATS,
+      canLeave: idx >= 0 && !(me.inRound && t.phase === "playing"),
+      canBet: idx >= 0 && t.phase !== "playing" && !me.ready,
+      canDeal: idx >= 0 && t.phase !== "playing" && (seated.length === 1 ? true : me.ready),
+      canAct: myTurn,
+      canDouble: myTurn && me.hand.length === 2 && !me.doubled,
+    },
+    // legacy fields
+    legacyPhase,
+    bet: me?.bet ?? 0,
+    doubled: !!me?.doubled,
+    playerHand: me?.hand ?? [],
+    playerScore: me && me.hand.length ? scoreHand(me.hand) : { total: 0, soft: false, isBlackjack: false },
+    canDouble: myTurn && me.hand.length === 2 && !me.doubled,
+    outcome: me?.outcome ?? null,
+    payout: me?.payout ?? 0,
+    platinumPaid: me?.platinumPaid ?? 0,
+  };
+}
+
+function bjBroadcast(extraByKey = null) {
+  const t = getBjTable();
+  for (const v of t.viewers.values()) {
+    const payload = {
+      type: "state",
+      game: "blackjack",
+      balance: getBalance(v.player),
+      state: serializeTableFor(v.player),
+    };
+    const extra = extraByKey && extraByKey.get(v.key);
+    if (extra) Object.assign(payload, extra);
+    sendCasinoPacket(v.player, payload);
+  }
+}
+
+function bjReplyError(player, error) {
+  sendCasinoPacket(player, {
+    type: "state",
+    game: "blackjack",
+    balance: getBalance(player),
+    state: serializeTableFor(player),
+    error,
+  });
+}
+
+function bjJoin(player, rawSeat = null) {
+  const t = bjAddViewer(player);
+  const key = playerKey(player);
+  if (seatIndexOf(t, key) >= 0) return { ok: false, error: "You are already seated at this table." };
+  let idx = -1;
+  if (rawSeat !== null && rawSeat !== undefined && rawSeat !== "") {
+    idx = Math.floor(Number(rawSeat));
+    if (!Number.isInteger(idx) || idx < 0 || idx >= BJ_SEATS) return { ok: false, error: "Invalid seat." };
+    if (t.seats[idx]) return { ok: false, error: "That seat is taken." };
+  } else {
+    idx = t.seats.findIndex((s) => !s);
+    if (idx < 0) return { ok: false, error: "All 4 seats are taken — you can keep spectating." };
+  }
+  t.seats[idx] = newSeat(player, key);
+  if (t.phase !== "playing") t.seats[idx].message = "Seated. Place your bet.";
+  else t.seats[idx].message = "Seated. You'll join the next hand.";
+  t.message = displayName(player) + " took seat " + (idx + 1) + ".";
+  return { ok: true, seat: idx };
+}
+
+function refundLockedBet(seat) {
+  if (seat.bet > 0 && seat.ready && !seat.inRound) {
+    const amount = seat.bet;
+    seat.bet = 0;
+    seat.ready = false;
+    payoutGp(seat.player, amount);
+    return amount;
+  }
+  return 0;
+}
+
+function bjLeaveSeat(player, { silent = false } = {}) {
+  const t = getBjTable();
+  const key = playerKey(player);
+  const idx = seatIndexOf(t, key);
+  if (idx < 0) return { ok: false, error: "You are not seated at this table." };
+  const seat = t.seats[idx];
+  if (seat.inRound && t.phase === "playing") {
+    return { ok: false, error: "You can leave your seat after this hand finishes." };
+  }
+  const refunded = refundLockedBet(seat);
+  t.seats[idx] = null;
+  if (!silent) t.message = seat.name + " left seat " + (idx + 1) + " to spectate." + (refunded ? " Bet refunded." : "");
+  if (t.phase !== "playing") maybeAutoDeal(t);
+  return { ok: true, refunded };
+}
+
+function placeSeatBet(t, seat, rawBet) {
+  if (t.phase === "playing") return { ok: false, error: "A hand is in progress — wait for the next hand." };
+  if (seat.ready) return { ok: false, error: "Your bet is already placed for this hand." };
+  const check = validateBet(rawBet);
+  if (!check.ok) return check;
+  const spend = deductBet(seat.player, check.bet, Math.floor(check.bet * 2.5));
+  if (!spend.ok) return spend;
+  // new betting round clears previous results
+  if (t.phase === "settled") clearRoundForBetting(t);
+  seat.bet = check.bet;
+  seat.ready = true;
+  seat.outcome = null;
+  seat.payout = 0;
+  seat.message = "Bet placed: " + fmtGp(check.bet) + " GP.";
+  return { ok: true };
+}
+
+function clearRoundForBetting(t) {
+  t.phase = "betting";
+  t.dealerHand = [];
+  t.activeSeat = -1;
+  t.results = [];
+  for (const s of t.seats) {
+    if (!s) continue;
+    s.hand = [];
+    s.inRound = false;
+    s.done = false;
+    s.doubled = false;
+    s.outcome = null;
+    s.payout = 0;
+    s.platinumPaid = 0;
+    s.message = "";
+  }
+}
+
+function maybeAutoDeal(t) {
+  if (t.phase === "playing") return false;
+  const seated = seatedList(t);
+  if (seated.length >= 2 && seated.every((s) => s.ready)) {
+    bjStartRound(t);
+    return true;
+  }
+  return false;
+}
+
+function settleSeatBj(seat, outcome, ret, message) {
+  seat.done = true;
+  seat.outcome = outcome;
+  if (ret > 0) {
+    const paid = payoutGp(seat.player, ret);
+    seat.payout = paid.totalGp;
+    seat.platinumPaid = paid.platinumAdded;
+  } else {
+    seat.payout = 0;
+    seat.platinumPaid = 0;
+  }
+  seat.message = message;
+}
+
+function bjStartRound(t, injectedDeck = null) {
+  const participants = t.seats.filter((s) => s && s.ready && s.bet > 0);
+  if (participants.length === 0) return { ok: false, error: "No bets placed yet." };
+  clearRoundForBetting(t);
+  // clearRoundForBetting resets ready? no, it doesn't touch ready/bet
+  t.round++;
+  const deck = Array.isArray(injectedDeck) ? [...injectedDeck]
+    : (Array.isArray(bjInjectedDeck) ? [...bjInjectedDeck] : createShuffledDeck());
+  bjInjectedDeck = null;
+  t.deck = deck;
+
+  // Standard order: one card to each seat (seat order), dealer up, second card to each seat, dealer hole
+  const order = t.seats.map((s, i) => (s && s.ready && s.bet > 0 ? i : -1)).filter((i) => i >= 0);
+  for (const i of order) { t.seats[i].hand = []; t.seats[i].inRound = true; t.seats[i].doubled = false; t.seats[i].done = false; t.seats[i].ready = false; }
+  for (const s of t.seats) if (s && !s.inRound) { s.hand = []; s.message = s.bet > 0 ? s.message : "Sitting out this hand."; }
+  for (const i of order) t.seats[i].hand.push(t.deck.pop());
+  t.dealerHand = [t.deck.pop()];
+  for (const i of order) t.seats[i].hand.push(t.deck.pop());
+  t.dealerHand.push(t.deck.pop());
+
+  t.phase = "playing";
+  const dScore = scoreHand(t.dealerHand);
+
+  for (const i of order) {
+    const seat = t.seats[i];
+    const pScore = scoreHand(seat.hand);
+    if (pScore.isBlackjack || dScore.isBlackjack) {
+      if (pScore.isBlackjack && dScore.isBlackjack) {
+        settleSeatBj(seat, "push", seat.bet, "Both have Blackjack! Push — " + fmtGp(seat.bet) + " GP returned.");
+      } else if (pScore.isBlackjack) {
+        settleSeatBj(seat, "blackjack", Math.floor(seat.bet * 2.5), "BLACKJACK! Paid 3:2 — " + fmtGp(Math.floor(seat.bet * 2.5)) + " GP!");
+      } else {
+        settleSeatBj(seat, "lose", 0, "Dealer has Blackjack!");
+      }
+    } else {
+      seat.message = "Waiting for turn.";
+    }
+  }
+  if (dScore.isBlackjack) {
+    bjFinishRound(t);
+    return { ok: true };
+  }
+  t.message = "Cards dealt.";
+  advanceTurn(t, -1);
+  return { ok: true };
+}
+
+function advanceTurn(t, fromIdx) {
+  clearTurnTimer(t);
+  for (let i = fromIdx + 1; i < BJ_SEATS; i++) {
+    const s = t.seats[i];
+    if (s && s.inRound && !s.done) {
+      if (s.gone) {
+        // disconnected player: auto-stand
+        s.done = true;
+        s.message = "Auto-stood (left the table).";
+        continue;
+      }
+      t.activeSeat = i;
+      s.message = "Your turn — Hit, Stand, or Double Down.";
+      t.message = s.name + "'s turn.";
+      armTurnTimer(t, i);
+      return;
+    }
+  }
+  bjFinishRound(t);
+}
+
+function armTurnTimer(t, seatIdx) {
+  t.turnEndsAt = Date.now() + BJ_TURN_TIMEOUT_MS;
+  const round = t.round;
+  t.turnTimer = setTimeout(() => {
+    t.turnTimer = null;
+    if (t.phase !== "playing" || t.activeSeat !== seatIdx || t.round !== round) return;
+    const s = t.seats[seatIdx];
+    if (!s) return;
+    s.done = true;
+    s.message = "Time's up — auto-stood.";
+    advanceTurn(t, seatIdx);
+    bjBroadcast();
+  }, BJ_TURN_TIMEOUT_MS);
+  if (typeof t.turnTimer.unref === "function") t.turnTimer.unref();
+}
+
+function bjFinishRound(t) {
+  clearTurnTimer(t);
+  t.activeSeat = -1;
+  const contenders = t.seats.filter((s) => s && s.inRound && s.outcome == null);
+  if (contenders.length > 0) {
+    while (scoreHand(t.dealerHand).total < 17) t.dealerHand.push(t.deck.pop());
+  }
+  const dScore = scoreHand(t.dealerHand);
+  const results = [];
+  for (const s of t.seats) {
+    if (!s || !s.inRound) continue;
+    if (s.outcome == null) {
+      const pScore = scoreHand(s.hand);
+      if (dScore.total > 21 || pScore.total > dScore.total) {
+        const ret = s.bet * 2;
+        settleSeatBj(s, "win", ret, (dScore.total > 21 ? "Dealer busts (" + dScore.total + ")! " : "") + s.name + " wins (" + pScore.total + " vs " + dScore.total + ")! Paid " + fmtGp(ret) + " GP.");
+      } else if (pScore.total === dScore.total) {
+        settleSeatBj(s, "push", s.bet, "Push (" + pScore.total + " vs " + dScore.total + "). " + fmtGp(s.bet) + " GP returned.");
+      } else {
+        settleSeatBj(s, "lose", 0, "Dealer wins (" + dScore.total + " vs " + pScore.total + ").");
+      }
+    }
+    results.push({ seat: t.seats.indexOf(s), name: s.name, bet: s.bet, outcome: s.outcome, payout: s.payout });
+  }
+  t.results = results;
+  t.phase = "settled";
+  t.message = "Hand over — Dealer " + dScore.total + ". Place bets for the next hand.";
+  // Remove players who left/logged out mid-hand; their hands were settled normally.
+  for (let i = 0; i < BJ_SEATS; i++) {
+    const s = t.seats[i];
+    if (s && s.gone) {
+      t.seats[i] = null;
+      t.viewers.delete(s.key);
+    }
+  }
+  for (const s of t.seats) {
+    if (!s) continue;
+    s.inRound = false;
+    s.ready = false;
+    s.bet = 0;
+  }
+}
+
+function activeSeatFor(t, player) {
+  const idx = seatIndexOf(t, playerKey(player));
+  if (idx < 0) return { ok: false, error: "You are spectating — take a seat to play." };
+  if (t.phase !== "playing" || t.activeSeat !== idx) return { ok: false, error: "It's not your turn." };
+  const seat = t.seats[idx];
+  if (!seat.inRound || seat.done) return { ok: false, error: "No active hand." };
+  return { ok: true, idx, seat };
+}
+
+function tableHit(player) {
+  const t = getBjTable();
+  const a = activeSeatFor(t, player);
+  if (!a.ok) return a;
+  const s = a.seat;
+  s.hand.push(t.deck.pop());
+  const pScore = scoreHand(s.hand);
+  if (pScore.total > 21) {
+    settleSeatBj(s, "bust", 0, "Bust (" + pScore.total + ")! Lost " + fmtGp(s.bet) + " GP.");
+    advanceTurn(t, a.idx);
+  } else if (pScore.total === 21) {
+    s.done = true;
+    s.message = "21 — standing.";
+    advanceTurn(t, a.idx);
+  } else {
+    s.message = "Total: " + pScore.total + (pScore.soft ? " (soft)" : "") + ". Hit or Stand.";
+  }
+  return { ok: true };
+}
+
+function tableStand(player) {
+  const t = getBjTable();
+  const a = activeSeatFor(t, player);
+  if (!a.ok) return a;
+  a.seat.done = true;
+  a.seat.message = "Standing on " + scoreHand(a.seat.hand).total + ".";
+  advanceTurn(t, a.idx);
+  return { ok: true };
+}
+
+function tableDouble(player) {
+  const t = getBjTable();
+  const a = activeSeatFor(t, player);
+  if (!a.ok) return a;
+  const s = a.seat;
+  if (s.hand.length !== 2 || s.doubled) return { ok: false, error: "You can only Double Down on your initial 2-card hand." };
+  const extraBet = s.bet;
+  const spend = deductBet(s.player, extraBet, s.bet * 4);
+  if (!spend.ok) return spend;
+  s.bet += extraBet;
+  s.doubled = true;
+  s.hand.push(t.deck.pop());
+  const pScore = scoreHand(s.hand);
+  if (pScore.total > 21) {
+    settleSeatBj(s, "bust", 0, "Doubled down and busted (" + pScore.total + ")! Lost " + fmtGp(s.bet) + " GP.");
+  } else {
+    s.done = true;
+    s.message = "Doubled down — standing on " + pScore.total + ".";
+  }
+  advanceTurn(t, a.idx);
+  return { ok: true };
+}
+
+function tableDeal(player, rawBet, dealNow) {
+  const t = bjAddViewer(player);
+  const key = playerKey(player);
+  let idx = seatIndexOf(t, key);
+  if (idx < 0) {
+    if (dealNow) return { ok: false, error: "Take a seat before dealing." };
+    const j = bjJoin(player);
+    if (!j.ok) return j;
+    idx = j.seat;
+  }
+  if (t.phase === "playing") return { ok: false, error: "A hand is in progress — wait for the next hand." };
+  const seat = t.seats[idx];
+  if (!seat.ready && rawBet !== undefined && rawBet !== null && !dealNow) {
+    const pb = placeSeatBet(t, seat, rawBet);
+    if (!pb.ok) return pb;
+  }
+  const seated = seatedList(t);
+  if (seated.length <= 1) {
+    if (!seat.ready) return { ok: false, error: "Place your bet first." };
+    return bjStartRound(t);
+  }
+  if (!seat.ready) return { ok: false, error: "Place your bet first." };
+  if (maybeAutoDeal(t)) return { ok: true };
+  if (dealNow || seated.length > 1) {
+    // Deal Now: a ready player starts the hand; seated players who haven't bet sit out.
+    return bjStartRound(t);
+  }
+  return { ok: true };
+}
+
+function tableBet(player, rawBet) {
+  const t = bjAddViewer(player);
+  const idx = seatIndexOf(t, playerKey(player));
+  if (idx < 0) return { ok: false, error: "Take a seat before placing a bet." };
+  const pb = placeSeatBet(t, t.seats[idx], rawBet);
+  if (!pb.ok) return pb;
+  t.message = t.seats[idx].name + " placed a bet of " + fmtGp(t.seats[idx].bet) + " GP.";
+  maybeAutoDeal(t);
+  return { ok: true };
+}
+
+/** Player closed the modal, walked away, or logged out. */
+function bjRemoveViewer(player, { logout = false } = {}) {
+  const t = getBjTable();
+  const key = playerKey(player);
+  const idx = seatIndexOf(t, key);
+  if (idx >= 0) {
+    const seat = t.seats[idx];
+    seat.player = player;
+    if (seat.inRound && t.phase === "playing") {
+      seat.gone = true;
+      if (t.activeSeat === idx && !seat.done) {
+        seat.done = true;
+        seat.message = "Auto-stood (left the table).";
+        advanceTurn(t, idx);
+      } else if (!seat.done) {
+        seat.message = "Left the table — will auto-stand.";
+      }
+      t.viewers.delete(key);
+      bjBroadcast();
+      return;
+    }
+    refundLockedBet(seat);
+    t.seats[idx] = null;
+    t.message = seat.name + " left the table.";
+  }
+  t.viewers.delete(key);
+  if (logout || idx >= 0) bjBroadcast();
+}
+
 // --- Table Interactions & Plugin Message Handler ---
 function openBlackjack(player) {
   if (!isEnabled() || !player) return false;
-  const session = blackjackSessions.get(playerKey(player)) || null;
+  bjAddViewer(player);
   sendCasinoPacket(player, {
     type: "open",
     game: "blackjack",
     minBet: MIN_BET,
     maxBet: MAX_BET,
     balance: getBalance(player),
-    state: serializeBlackjackSession(session),
+    state: serializeTableFor(player),
   });
   return true;
 }
 
 function openRoulette(player) {
   if (!isEnabled() || !player) return false;
+  bjRemoveViewer(player);
   const hist = rouletteHistory.get(playerKey(player)) || [];
   sendCasinoPacket(player, {
     type: "open",
@@ -733,35 +1422,44 @@ function onPluginMessage(event) {
   const action = String(data.action ?? "");
 
   if (action === "close") {
+    bjRemoveViewer(player);
     sendCasinoPacket(player, { type: "close" });
     return;
   }
 
   if (!isNearCasino(player)) {
+    bjRemoveViewer(player);
     sendCasinoPacket(player, { type: "close", error: "You walked too far from the Edgeville Casino tables." });
     return;
   }
 
-  if (action === "bj_deal" || action === "bj_hit" || action === "bj_stand" || action === "bj_double") {
-    let res;
-    if (action === "bj_deal") res = blackjackDeal(player, data.bet);
-    else if (action === "bj_hit") res = blackjackHit(player);
-    else if (action === "bj_stand") res = blackjackStand(player);
-    else res = blackjackDouble(player);
+  if (action.startsWith("bj_")) {
+    bjAddViewer(player);
+    let res = { ok: true };
+    if (action === "bj_sync") res = { ok: true };
+    else if (action === "bj_join" || action === "bj_sit") res = bjJoin(player, data.seat);
+    else if (action === "bj_leave" || action === "bj_leave_seat") res = bjLeaveSeat(player);
+    else if (action === "bj_bet" || action === "bj_ready") res = tableBet(player, data.bet);
+    else if (action === "bj_deal") res = tableDeal(player, data.bet, false);
+    else if (action === "bj_deal_now") res = tableDeal(player, data.bet, true);
+    else if (action === "bj_hit") res = tableHit(player);
+    else if (action === "bj_stand") res = tableStand(player);
+    else if (action === "bj_double") res = tableDouble(player);
+    else res = { ok: false, error: "Unknown Blackjack action." };
 
-    const session = blackjackSessions.get(playerKey(player)) || null;
-    sendCasinoPacket(player, {
-      type: "state",
-      game: "blackjack",
-      balance: getBalance(player),
-      state: serializeBlackjackSession(session),
-      ...(res.ok ? {} : { error: res.error }),
-    });
+    const extra = new Map();
+    if (!res.ok) extra.set(playerKey(player), { error: res.error });
+    bjBroadcast(extra);
     return;
   }
 
   if (action === "rl_spin") {
-    const res = rouletteSpin(player, data.bet, data.betType, data.number);
+    let res;
+    if (Array.isArray(data.bets)) {
+      res = rouletteSpinMulti(player, data.bets);
+    } else {
+      res = rouletteSpin(player, data.bet, data.betType, data.number);
+    }
     const hist = rouletteHistory.get(playerKey(player)) || [];
     sendCasinoPacket(player, {
       type: "state",
@@ -787,6 +1485,7 @@ function onPlayerLogout(event) {
   }
   blackjackSessions.delete(key);
   rouletteHistory.delete(key);
+  bjRemoveViewer(player, { logout: true });
 }
 
 function onStartup() {
@@ -862,6 +1561,33 @@ module.exports = {
     onPlayerLogout,
     setApi: (v) => { api = v; },
     setRng: (fn) => { customRng = fn; },
-    clearSessions: () => { blackjackSessions.clear(); rouletteHistory.clear(); },
+    clearSessions: () => { blackjackSessions.clear(); rouletteHistory.clear(); resetBjTable(); },
+    rouletteSpinMulti,
+    getBjTable,
+    serializeTableFor,
+    bjJoin,
+    bjLeaveSeat,
+    tableBet,
+    tableDeal,
+    tableHit,
+    tableStand,
+    tableDouble,
+    bjRemoveViewer,
+    bjStartRound,
+    BJ_TURN_TIMEOUT_MS,
+    setInjectedDeck: (d) => { bjInjectedDeck = d; },
+    expireTurn: () => {
+      const t = getBjTable();
+      if (t.phase !== "playing" || t.activeSeat < 0) return false;
+      const i = t.activeSeat;
+      const seat = t.seats[i];
+      if (!seat) return false;
+      clearTurnTimer(t);
+      seat.done = true;
+      seat.message = "Time's up — auto-stood.";
+      advanceTurn(t, i);
+      bjBroadcast();
+      return true;
+    },
   },
 };

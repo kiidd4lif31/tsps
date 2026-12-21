@@ -185,22 +185,169 @@ function PlayingCard({ card }: { card: CasinoCard }) {
     );
 }
 
+type TablePhase = "betting" | "playing" | "settled";
+
+interface TableSeat {
+    index: number;
+    occupied: boolean;
+    name?: string;
+    isYou?: boolean;
+    bet?: number;
+    ready?: boolean;
+    inRound?: boolean;
+    hand?: CasinoCard[];
+    score?: HandScore;
+    doubled?: boolean;
+    done?: boolean;
+    active?: boolean;
+    outcome?: "blackjack" | "win" | "push" | "lose" | "bust" | null;
+    payout?: number;
+    message?: string;
+}
+
+interface TableYou {
+    seated: boolean;
+    seat: number;
+    role: "player" | "spectator";
+    ready: boolean;
+    bet: number;
+    myTurn: boolean;
+    canJoin: boolean;
+    canLeave: boolean;
+    canBet: boolean;
+    canDeal: boolean;
+    canAct: boolean;
+    canDouble: boolean;
+}
+
+interface BlackjackTableState {
+    multiplayer: true;
+    phase: TablePhase;
+    round: number;
+    seats: TableSeat[];
+    seatedCount: number;
+    maxSeats: number;
+    spectatorCount: number;
+    spectators: string[];
+    dealerHand: CasinoCard[];
+    dealerScore: HandScore;
+    activeSeat: number;
+    turnEndsAt: number;
+    turnMsLeft: number;
+    turnTimeoutMs: number;
+    message: string;
+    results: Array<{ seat: number; name: string; bet: number; outcome: string | null; payout: number }>;
+    you: TableYou;
+}
+
+interface RouletteBetResult {
+    betType: string;
+    number: number | null;
+    amount: number;
+    label: string;
+    won: boolean;
+    multiplier: number;
+    returned: number;
+}
+
+interface PlacedBet {
+    betType: RouletteBetType;
+    number: number | null;
+    amount: number;
+}
+
+function spotKey(betType: RouletteBetType, n: number | null): string {
+    return betType === "straight" ? `straight:${n}` : betType;
+}
+
+function spotLabel(betType: RouletteBetType, n: number | null): string {
+    switch (betType) {
+        case "red": return "Red";
+        case "black": return "Black";
+        case "even": return "Even";
+        case "odd": return "Odd";
+        case "low": return "1–18";
+        case "high": return "19–36";
+        case "dozen1": return "1st 12";
+        case "dozen2": return "2nd 12";
+        case "dozen3": return "3rd 12";
+        case "green": return "Green 0";
+        case "straight": return `#${n}`;
+    }
+}
+
+function MiniCard({ card }: { card: CasinoCard }) {
+    const hidden = card.rank === "?";
+    const { symbol, isRed } = suitSymbol(card.suit);
+    return (
+        <div
+            style={{
+                width: 36,
+                height: 50,
+                borderRadius: 5,
+                background: hidden ? "linear-gradient(135deg, #5c1919 0%, #2e0a0a 100%)" : "linear-gradient(180deg, #fffdf7 0%, #f1e8d6 100%)",
+                border: hidden ? "1px solid #d4af37" : "1px solid #c9b58a",
+                color: hidden ? "#d4af37" : isRed ? "#c62828" : "#1c1c1c",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontWeight: 700,
+                fontSize: 13,
+                userSelect: "none",
+            }}
+        >
+            {hidden ? "✦" : `${card.rank}${symbol}`}
+        </div>
+    );
+}
+
+function outcomeColor(outcome: string | null | undefined): string {
+    if (outcome === "blackjack" || outcome === "win") return "#7CFC8A";
+    if (outcome === "push") return "#ffd966";
+    if (outcome === "lose" || outcome === "bust") return "#ff8a80";
+    return "#f4e6c8";
+}
+
+const btnBase: React.CSSProperties = {
+    padding: "10px 14px",
+    borderRadius: 8,
+    fontWeight: 700,
+    fontSize: 14,
+    color: "#fff",
+};
+
+function actionBtn(enabled: boolean, from: string, to: string, border: string): React.CSSProperties {
+    return {
+        ...btnBase,
+        flex: 1,
+        minWidth: 110,
+        border: `1px solid ${border}`,
+        background: enabled ? `linear-gradient(180deg, ${from} 0%, ${to} 100%)` : "#332e27",
+        color: enabled ? "#fff" : "#777",
+        cursor: enabled ? "pointer" : "not-allowed",
+    };
+}
+
 export function EdgevilleCasinoModal() {
     const [game, setGame] = useState<"blackjack" | "roulette" | null>(null);
     const [balance, setBalance] = useState<BalanceState>({ coins: 0, platinum: 0, totalGp: 0 });
-    const [bjState, setBjState] = useState<BlackjackState | null>(null);
+    const [table, setTable] = useState<BlackjackTableState | null>(null);
     const [rlState, setRlState] = useState<RouletteState | null>(null);
     const [error, setError] = useState<string | null>(null);
 
     const [betAmount, setBetAmount] = useState<number>(MIN_BET);
     const [betText, setBetText] = useState<string>("500k");
 
-    // Roulette controls
-    const [rlBetType, setRlBetType] = useState<RouletteBetType>("red");
-    const [rlStraightNumber, setRlStraightNumber] = useState<number>(17);
+    // Multi-bet Roulette
+    const [rlBets, setRlBets] = useState<Record<string, PlacedBet>>({});
+    const [lastRlBets, setLastRlBets] = useState<Record<string, PlacedBet> | null>(null);
     const [isSpinning, setIsSpinning] = useState<boolean>(false);
     const [displayNumber, setDisplayNumber] = useState<number | null>(null);
     const spinTimerRef = useRef<number | null>(null);
+
+    // Turn countdown
+    const [now, setNow] = useState<number>(Date.now());
+    const turnReceivedAt = useRef<number>(Date.now());
 
     const clearSpinTimer = useCallback(() => {
         if (spinTimerRef.current !== null) {
@@ -247,7 +394,11 @@ export function EdgevilleCasinoModal() {
 
             if (d.game === "blackjack") {
                 setGame("blackjack");
-                if (d.state) setBjState(d.state as BlackjackState);
+                if (d.state && d.state.multiplayer) {
+                    turnReceivedAt.current = Date.now();
+                    setNow(Date.now());
+                    setTable(d.state as BlackjackTableState);
+                }
             } else if (d.game === "roulette") {
                 setGame("roulette");
                 if (d.state) {
@@ -295,6 +446,12 @@ export function EdgevilleCasinoModal() {
         return () => window.removeEventListener("keydown", onKeyDown, true);
     }, [game, closeCasino]);
 
+    useEffect(() => {
+        if (game !== "blackjack" || !table || table.phase !== "playing" || !table.turnEndsAt) return;
+        const id = window.setInterval(() => setNow(Date.now()), 500);
+        return () => window.clearInterval(id);
+    }, [game, table]);
+
     const applyBet = useCallback((value: number) => {
         const clamped = Math.min(MAX_BET, Math.max(MIN_BET, Math.floor(value)));
         setBetAmount(clamped);
@@ -307,25 +464,198 @@ export function EdgevilleCasinoModal() {
         if (parsed !== null) setBetAmount(parsed);
     }, []);
 
-    const rlBetLabel = useMemo(() => {
-        switch (rlBetType) {
-            case "red": return "Red (1:1)";
-            case "black": return "Black (1:1)";
-            case "even": return "Even (1:1)";
-            case "odd": return "Odd (1:1)";
-            case "low": return "1–18 (1:1)";
-            case "high": return "19–36 (1:1)";
-            case "dozen1": return "1st 12 (2:1)";
-            case "dozen2": return "2nd 12 (2:1)";
-            case "dozen3": return "3rd 12 (2:1)";
-            case "green": return "Green 0 (35:1)";
-            case "straight": return `Straight #${rlStraightNumber} (35:1)`;
-        }
-    }, [rlBetType, rlStraightNumber]);
+    // ----- Roulette multi-bet helpers -----
+    const addChip = useCallback((betType: RouletteBetType, n: number | null) => {
+        if (isSpinning) return;
+        const key = spotKey(betType, n);
+        setRlBets((prev) => {
+            const cur = prev[key]?.amount ?? 0;
+            return { ...prev, [key]: { betType, number: betType === "straight" ? n : null, amount: cur + betAmount } };
+        });
+    }, [betAmount, isSpinning]);
+
+    const removeSpot = useCallback((betType: RouletteBetType, n: number | null) => {
+        if (isSpinning) return;
+        const key = spotKey(betType, n);
+        setRlBets((prev) => {
+            if (!prev[key]) return prev;
+            const next = { ...prev };
+            delete next[key];
+            return next;
+        });
+    }, [isSpinning]);
+
+    const rlBetList = useMemo(() => Object.values(rlBets), [rlBets]);
+    const rlTotal = useMemo(() => rlBetList.reduce((s, b) => s + b.amount, 0), [rlBetList]);
+    const rlTotalOk = rlTotal >= MIN_BET && rlTotal <= MAX_BET;
+
+    const spinRoulette = useCallback(() => {
+        if (isSpinning || rlBetList.length === 0) return;
+        setLastRlBets(rlBets);
+        sendCasinoAction({
+            action: "rl_spin",
+            bets: rlBetList.map((b) => ({ betType: b.betType, number: b.number, amount: b.amount })),
+        });
+    }, [isSpinning, rlBetList, rlBets]);
+
+    const rebet = useCallback(() => {
+        if (isSpinning || !lastRlBets) return;
+        setRlBets({ ...lastRlBets });
+    }, [isSpinning, lastRlBets]);
 
     if (!game) return null;
 
-    const bjBusy = bjState?.phase === "player_turn";
+    const you = table?.you;
+    const seatedCount = table?.seatedCount ?? 0;
+    const solo = seatedCount <= 1;
+    const playing = table?.phase === "playing";
+    const turnLeftSec = table && table.turnEndsAt
+        ? Math.max(0, Math.ceil((table.turnMsLeft - (now - turnReceivedAt.current)) / 1000))
+        : 0;
+    const mySeat = you && you.seated && table ? table.seats[you.seat] : null;
+    const lastSpin = rlState?.lastSpin ?? null;
+    const lastResults = new Map<string, RouletteBetResult>();
+    if (lastSpin && Array.isArray((lastSpin as any).bets) && !isSpinning) {
+        for (const b of (lastSpin as any).bets as RouletteBetResult[]) lastResults.set(spotKey(b.betType as RouletteBetType, b.number), b);
+    }
+
+    const chipBadge = (betType: RouletteBetType, n: number | null) => {
+        const amt = rlBets[spotKey(betType, n)]?.amount;
+        if (!amt) return null;
+        return (
+            <span
+                style={{
+                    position: "absolute",
+                    top: -7,
+                    right: -4,
+                    padding: "1px 5px",
+                    borderRadius: 999,
+                    background: "radial-gradient(circle at 30% 30%, #fff3b0 0%, #d4af37 60%, #8a6d3b 100%)",
+                    border: "1px solid #5a4416",
+                    color: "#2a1d05",
+                    fontSize: 10,
+                    fontWeight: 800,
+                    boxShadow: "0 2px 4px rgba(0,0,0,0.6)",
+                    pointerEvents: "none",
+                    whiteSpace: "nowrap",
+                }}
+            >
+                {fmtGp(amt)}
+            </span>
+        );
+    };
+
+    const spotBorder = (betType: RouletteBetType, n: number | null, fallback: string) => {
+        const key = spotKey(betType, n);
+        if (rlBets[key]) return "2px solid #ffd966";
+        const res = lastResults.get(key);
+        if (res) return res.won ? "2px solid #7CFC8A" : "2px solid #b04a4a";
+        return fallback;
+    };
+
+    const outsideBtn = (betType: RouletteBetType, label: string, bg: string) => (
+        <button
+            key={betType}
+            type="button"
+            disabled={isSpinning}
+            onClick={() => addChip(betType, null)}
+            onContextMenu={(e) => {
+                e.preventDefault();
+                removeSpot(betType, null);
+            }}
+            title="Click to add chip · Right-click to remove"
+            style={{
+                position: "relative",
+                flex: "1 1 70px",
+                padding: "8px 4px",
+                borderRadius: 5,
+                background: bg,
+                border: spotBorder(betType, null, "1px solid rgba(255,255,255,0.18)"),
+                color: "#fff",
+                fontSize: 12,
+                fontWeight: 700,
+                cursor: isSpinning ? "not-allowed" : "pointer",
+            }}
+        >
+            {label}
+            {chipBadge(betType, null)}
+        </button>
+    );
+
+    const renderSeat = (seat: TableSeat) => {
+        if (!seat.occupied) {
+            const canSit = !!you && !you.seated;
+            return (
+                <button
+                    key={seat.index}
+                    type="button"
+                    disabled={!canSit}
+                    onClick={() => canSit && sendCasinoAction({ action: "bj_join", seat: seat.index })}
+                    style={{
+                        flex: "1 1 0",
+                        minWidth: 130,
+                        minHeight: 150,
+                        borderRadius: 10,
+                        border: "2px dashed #8a6d3b",
+                        background: "rgba(0,0,0,0.25)",
+                        color: canSit ? "#ffd966" : "#8a7a5a",
+                        fontWeight: 700,
+                        fontSize: 13,
+                        cursor: canSit ? "pointer" : "default",
+                    }}
+                >
+                    Seat {seat.index + 1}
+                    <div style={{ fontSize: 11, marginTop: 4 }}>{canSit ? "Click to sit" : "Empty"}</div>
+                </button>
+            );
+        }
+        const hand = seat.hand ?? [];
+        return (
+            <div
+                key={seat.index}
+                style={{
+                    flex: "1 1 0",
+                    minWidth: 130,
+                    minHeight: 150,
+                    borderRadius: 10,
+                    padding: 8,
+                    border: seat.active ? "2px solid #ffd966" : seat.isYou ? "2px solid #64b5f6" : "1px solid #594526",
+                    boxShadow: seat.active ? "0 0 14px rgba(255,217,102,0.55)" : "none",
+                    background: seat.isYou ? "rgba(20, 50, 80, 0.45)" : "rgba(0,0,0,0.3)",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 6,
+                }}
+            >
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 4, fontSize: 12 }}>
+                    <span style={{ fontWeight: 700, color: seat.isYou ? "#90caf9" : "#ffd966", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {seat.name}{seat.isYou ? " (You)" : ""}
+                    </span>
+                    <span style={{ color: "#b7a685" }}>#{seat.index + 1}</span>
+                </div>
+                <div style={{ fontSize: 12, color: "#f4e6c8" }}>
+                    Bet: {seat.bet ? `${fmtGp(seat.bet)} GP` : "—"}{seat.doubled ? " (doubled)" : ""}
+                </div>
+                <div style={{ display: "flex", gap: 4, flexWrap: "wrap", minHeight: 50 }}>
+                    {hand.map((c, i) => <MiniCard key={i} card={c} />)}
+                </div>
+                <div style={{ fontSize: 12 }}>
+                    {hand.length > 0 && seat.score ? `Total: ${seat.score.total}${seat.score.soft ? " (soft)" : ""}${seat.score.isBlackjack ? " · BJ" : ""}` : ""}
+                </div>
+                <div style={{ fontSize: 12, fontWeight: 700, color: outcomeColor(seat.outcome) }}>
+                    {seat.active
+                        ? `▶ ${seat.isYou ? "Your turn" : "Acting"}${turnLeftSec > 0 ? ` · ${turnLeftSec}s` : ""}`
+                        : seat.outcome
+                          ? `${seat.outcome.toUpperCase()}${seat.payout ? ` · +${fmtGp(seat.payout)}` : ""}`
+                          : table?.phase !== "playing" && seat.ready
+                            ? "✔ Ready"
+                            : seat.inRound === false && table?.phase === "playing"
+                              ? "Sitting out"
+                              : ""}
+                </div>
+            </div>
+        );
+    };
 
     return (
         <div
@@ -348,7 +678,7 @@ export function EdgevilleCasinoModal() {
             <div
                 style={{
                     width: "100%",
-                    maxWidth: game === "roulette" ? 760 : 660,
+                    maxWidth: game === "roulette" ? 760 : 820,
                     maxHeight: "92vh",
                     overflowY: "auto",
                     background: "linear-gradient(180deg, #2b2117 0%, #1b140d 100%)",
@@ -374,7 +704,9 @@ export function EdgevilleCasinoModal() {
                             {game === "blackjack" ? "♠ Edgeville Casino — Blackjack ♥" : "◎ Edgeville Casino — European Roulette"}
                         </div>
                         <div style={{ fontSize: 12, color: "#cbb790", marginTop: 2 }}>
-                            Min Bet: 500K GP · Max Bet: 1B GP · Large wins paid in Platinum tokens
+                            {game === "blackjack"
+                                ? "Min Bet: 500K GP · Max Bet: 1B GP · 4 seats · Spectators welcome · Dealer stands on all 17s · BJ pays 3:2"
+                                : "Total wager: 500K – 1B GP per spin · Multiple bets allowed · Large wins paid in Platinum tokens"}
                         </div>
                     </div>
                     <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
@@ -426,9 +758,8 @@ export function EdgevilleCasinoModal() {
 
                 {/* Body */}
                 <div style={{ padding: 18 }}>
-                    {game === "blackjack" && bjState ? (
+                    {game === "blackjack" && table && you ? (
                         <div>
-                            {/* Green felt table */}
                             <div
                                 style={{
                                     background: "radial-gradient(ellipse at center, #145a32 0%, #0b3b20 100%)",
@@ -438,30 +769,28 @@ export function EdgevilleCasinoModal() {
                                     boxShadow: "inset 0 0 28px rgba(0,0,0,0.65)",
                                 }}
                             >
-                                {/* Dealer Hand */}
-                                <div style={{ marginBottom: 16 }}>
+                                {/* Status line */}
+                                <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8, fontSize: 12, color: "#cbb790", marginBottom: 10 }}>
+                                    <span>
+                                        {you.seated ? `You are seated (Seat ${you.seat + 1})` : "You are spectating"} · {seatedCount}/{table.maxSeats} seats · {table.spectatorCount} spectator{table.spectatorCount === 1 ? "" : "s"}
+                                    </span>
+                                    <span>
+                                        {table.phase === "playing" ? "Hand in progress" : table.phase === "settled" ? "Hand over" : "Betting open"}
+                                        {playing && table.activeSeat >= 0 && turnLeftSec > 0 ? ` · Turn timer: ${turnLeftSec}s` : ""}
+                                    </span>
+                                </div>
+
+                                {/* Dealer */}
+                                <div style={{ marginBottom: 12 }}>
                                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-                                        <span style={{ fontSize: 14, color: "#ffd966", textTransform: "uppercase", letterSpacing: 1 }}>
-                                            Dealer
-                                        </span>
-                                        <span
-                                            style={{
-                                                padding: "2px 10px",
-                                                borderRadius: 999,
-                                                background: "rgba(0,0,0,0.45)",
-                                                border: "1px solid rgba(255,217,102,0.4)",
-                                                fontSize: 13,
-                                                color: "#fff",
-                                            }}
-                                        >
-                                            {bjState.dealerHand.length > 0
-                                                ? `Total: ${bjState.dealerScore.total}${bjState.phase === "player_turn" ? " + ?" : ""}`
-                                                : "Waiting"}
+                                        <span style={{ fontSize: 14, color: "#ffd966", textTransform: "uppercase", letterSpacing: 1 }}>Dealer</span>
+                                        <span style={{ padding: "2px 10px", borderRadius: 999, background: "rgba(0,0,0,0.45)", border: "1px solid rgba(255,217,102,0.4)", fontSize: 13, color: "#fff" }}>
+                                            {table.dealerHand.length > 0 ? `Total: ${table.dealerScore.total}${playing ? " + ?" : ""}` : "Waiting"}
                                         </span>
                                     </div>
-                                    <div style={{ display: "flex", gap: 10, minHeight: 98, alignItems: "center", flexWrap: "wrap" }}>
-                                        {bjState.dealerHand.length > 0 ? (
-                                            bjState.dealerHand.map((c, idx) => <PlayingCard key={`d-${idx}`} card={c} />)
+                                    <div style={{ display: "flex", gap: 10, minHeight: 98, alignItems: "center", flexWrap: "wrap", justifyContent: "center" }}>
+                                        {table.dealerHand.length > 0 ? (
+                                            table.dealerHand.map((c, idx) => <PlayingCard key={`d-${idx}`} card={c} />)
                                         ) : (
                                             <div style={{ color: "rgba(255,255,255,0.45)", fontSize: 13 }}>
                                                 Dealer stands on all 17s · Blackjack pays 3:2
@@ -470,7 +799,7 @@ export function EdgevilleCasinoModal() {
                                     </div>
                                 </div>
 
-                                {/* Status Banner */}
+                                {/* Message */}
                                 <div
                                     style={{
                                         margin: "12px 0",
@@ -479,133 +808,90 @@ export function EdgevilleCasinoModal() {
                                         textAlign: "center",
                                         fontSize: 15,
                                         fontWeight: 700,
-                                        background:
-                                            bjState.outcome === "blackjack" || bjState.outcome === "win"
-                                                ? "rgba(34, 139, 34, 0.45)"
-                                                : bjState.outcome === "push"
-                                                  ? "rgba(212, 175, 55, 0.35)"
-                                                  : bjState.outcome === "lose" || bjState.outcome === "bust"
-                                                    ? "rgba(180, 35, 35, 0.45)"
-                                                    : "rgba(0, 0, 0, 0.35)",
+                                        background: mySeat?.outcome ? (mySeat.outcome === "win" || mySeat.outcome === "blackjack" ? "rgba(34, 139, 34, 0.45)" : mySeat.outcome === "push" ? "rgba(212, 175, 55, 0.35)" : "rgba(180, 35, 35, 0.45)") : "rgba(0, 0, 0, 0.35)",
                                         border: "1px solid rgba(255, 217, 102, 0.35)",
                                         color: "#fff8e1",
                                     }}
                                 >
-                                    {bjState.message}
+                                    {table.message}
+                                    {mySeat?.message && table.phase === "settled" ? <div style={{ fontSize: 13, marginTop: 4, color: outcomeColor(mySeat.outcome) }}>{mySeat.message}</div> : null}
                                 </div>
 
-                                {/* Player Hand */}
-                                <div>
-                                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-                                        <span style={{ fontSize: 14, color: "#ffd966", textTransform: "uppercase", letterSpacing: 1 }}>
-                                            Your Hand {bjState.bet > 0 ? `(Bet: ${fmtGp(bjState.bet)} GP)` : ""}
-                                        </span>
-                                        <span
-                                            style={{
-                                                padding: "2px 10px",
-                                                borderRadius: 999,
-                                                background: "rgba(0,0,0,0.45)",
-                                                border: "1px solid rgba(255,217,102,0.4)",
-                                                fontSize: 13,
-                                                color: "#fff",
-                                            }}
-                                        >
-                                            {bjState.playerHand.length > 0
-                                                ? `Total: ${bjState.playerScore.total}${bjState.playerScore.soft ? " (Soft)" : ""}`
-                                                : "Ready"}
-                                        </span>
-                                    </div>
-                                    <div style={{ display: "flex", gap: 10, minHeight: 98, alignItems: "center", flexWrap: "wrap" }}>
-                                        {bjState.playerHand.length > 0 ? (
-                                            bjState.playerHand.map((c, idx) => <PlayingCard key={`p-${idx}`} card={c} />)
-                                        ) : (
-                                            <div style={{ color: "rgba(255,255,255,0.45)", fontSize: 13 }}>
-                                                Select your wager below and press Deal
-                                            </div>
-                                        )}
-                                    </div>
+                                {/* Seats */}
+                                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                                    {table.seats.map((s) => renderSeat(s))}
                                 </div>
                             </div>
 
-                            {/* Blackjack Action Controls */}
+                            {/* Blackjack controls */}
                             <div style={{ display: "flex", gap: 10, marginTop: 14, flexWrap: "wrap" }}>
-                                <button
-                                    type="button"
-                                    disabled={bjBusy}
-                                    onClick={() => sendCasinoAction({ action: "bj_deal", bet: betAmount })}
-                                    style={{
-                                        flex: 1,
-                                        minWidth: 110,
-                                        padding: "11px 16px",
-                                        borderRadius: 8,
-                                        border: "1px solid #d4af37",
-                                        background: bjBusy ? "#3b352c" : "linear-gradient(180deg, #b8860b 0%, #8b6508 100%)",
-                                        color: bjBusy ? "#888" : "#fff",
-                                        fontWeight: 700,
-                                        fontSize: 15,
-                                        cursor: bjBusy ? "not-allowed" : "pointer",
-                                    }}
-                                >
-                                    Deal ({fmtGp(betAmount)})
-                                </button>
-                                <button
-                                    type="button"
-                                    disabled={!bjBusy}
-                                    onClick={() => sendCasinoAction({ action: "bj_hit" })}
-                                    style={{
-                                        flex: 1,
-                                        minWidth: 90,
-                                        padding: "11px 16px",
-                                        borderRadius: 8,
-                                        border: "1px solid #4caf50",
-                                        background: !bjBusy ? "#2c332c" : "linear-gradient(180deg, #2e7d32 0%, #1b5e20 100%)",
-                                        color: !bjBusy ? "#777" : "#fff",
-                                        fontWeight: 700,
-                                        fontSize: 15,
-                                        cursor: !bjBusy ? "not-allowed" : "pointer",
-                                    }}
-                                >
-                                    Hit
-                                </button>
-                                <button
-                                    type="button"
-                                    disabled={!bjBusy}
-                                    onClick={() => sendCasinoAction({ action: "bj_stand" })}
-                                    style={{
-                                        flex: 1,
-                                        minWidth: 90,
-                                        padding: "11px 16px",
-                                        borderRadius: 8,
-                                        border: "1px solid #e57373",
-                                        background: !bjBusy ? "#382c2c" : "linear-gradient(180deg, #c62828 0%, #8e0000 100%)",
-                                        color: !bjBusy ? "#777" : "#fff",
-                                        fontWeight: 700,
-                                        fontSize: 15,
-                                        cursor: !bjBusy ? "not-allowed" : "pointer",
-                                    }}
-                                >
-                                    Stand
-                                </button>
-                                <button
-                                    type="button"
-                                    disabled={!bjBusy || !bjState.canDouble}
-                                    onClick={() => sendCasinoAction({ action: "bj_double" })}
-                                    style={{
-                                        flex: 1,
-                                        minWidth: 120,
-                                        padding: "11px 16px",
-                                        borderRadius: 8,
-                                        border: "1px solid #64b5f6",
-                                        background: !bjBusy || !bjState.canDouble ? "#2b3238" : "linear-gradient(180deg, #1976d2 0%, #0d47a1 100%)",
-                                        color: !bjBusy || !bjState.canDouble ? "#777" : "#fff",
-                                        fontWeight: 700,
-                                        fontSize: 15,
-                                        cursor: !bjBusy || !bjState.canDouble ? "not-allowed" : "pointer",
-                                    }}
-                                >
-                                    Double Down
-                                </button>
+                                {!you.seated ? (
+                                    <button
+                                        type="button"
+                                        disabled={!you.canJoin}
+                                        onClick={() => sendCasinoAction({ action: "bj_join" })}
+                                        style={actionBtn(you.canJoin, "#b8860b", "#8b6508", "#d4af37")}
+                                    >
+                                        {you.canJoin ? "Join Table" : "Table Full — Spectating"}
+                                    </button>
+                                ) : (
+                                    <>
+                                        {playing && you.myTurn ? (
+                                            <>
+                                                <button type="button" onClick={() => sendCasinoAction({ action: "bj_hit" })} style={actionBtn(true, "#2e7d32", "#1b5e20", "#4caf50")}>Hit</button>
+                                                <button type="button" onClick={() => sendCasinoAction({ action: "bj_stand" })} style={actionBtn(true, "#c62828", "#8e0000", "#e57373")}>Stand</button>
+                                                <button type="button" disabled={!you.canDouble} onClick={() => you.canDouble && sendCasinoAction({ action: "bj_double" })} style={actionBtn(you.canDouble, "#1976d2", "#0d47a1", "#64b5f6")}>Double Down</button>
+                                            </>
+                                        ) : solo ? (
+                                            <button
+                                                type="button"
+                                                disabled={playing}
+                                                onClick={() => sendCasinoAction({ action: "bj_deal", bet: betAmount })}
+                                                style={actionBtn(!playing, "#b8860b", "#8b6508", "#d4af37")}
+                                            >
+                                                Deal ({fmtGp(betAmount)})
+                                            </button>
+                                        ) : (
+                                            <>
+                                                <button
+                                                    type="button"
+                                                    disabled={!you.canBet}
+                                                    onClick={() => sendCasinoAction({ action: "bj_bet", bet: betAmount })}
+                                                    style={actionBtn(you.canBet, "#b8860b", "#8b6508", "#d4af37")}
+                                                >
+                                                    {you.ready ? `Bet Placed (${fmtGp(you.bet)})` : `Place Bet (${fmtGp(betAmount)})`}
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    disabled={!you.canDeal}
+                                                    onClick={() => sendCasinoAction({ action: "bj_deal_now" })}
+                                                    style={actionBtn(you.canDeal, "#6a1b9a", "#4a148c", "#ce93d8")}
+                                                >
+                                                    Deal Now
+                                                </button>
+                                            </>
+                                        )}
+                                        <button
+                                            type="button"
+                                            disabled={!you.canLeave}
+                                            onClick={() => sendCasinoAction({ action: "bj_leave" })}
+                                            style={{ ...actionBtn(you.canLeave, "#4e4436", "#2e2820", "#8a6d3b"), flex: "0 1 auto" }}
+                                        >
+                                            Leave Seat (Spectate)
+                                        </button>
+                                    </>
+                                )}
                             </div>
+                            {you.seated && !solo && !playing ? (
+                                <div style={{ marginTop: 6, fontSize: 12, color: "#cbb790" }}>
+                                    The hand deals automatically once every seated player has placed a bet, or when a player who placed a bet clicks Deal Now (players without a bet sit out).
+                                </div>
+                            ) : null}
+                            {playing && you.seated && !you.myTurn ? (
+                                <div style={{ marginTop: 6, fontSize: 12, color: "#cbb790" }}>
+                                    {table.activeSeat >= 0 ? `Waiting for ${table.seats[table.activeSeat]?.name ?? "another player"}…` : ""} Each turn has {Math.round(table.turnTimeoutMs / 1000)}s before auto-stand.
+                                </div>
+                            ) : null}
                         </div>
                     ) : null}
 
@@ -621,274 +907,256 @@ export function EdgevilleCasinoModal() {
                                     boxShadow: "inset 0 0 28px rgba(0,0,0,0.65)",
                                 }}
                             >
-                                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 14, flexWrap: "wrap" }}>
-                                    <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-                                        <div
-                                            style={{
-                                                width: 72,
-                                                height: 72,
-                                                borderRadius: "50%",
-                                                border: "4px solid #d4af37",
-                                                background:
-                                                    displayNumber === null
-                                                        ? "#1c1c1c"
-                                                        : numberColor(displayNumber) === "green"
-                                                          ? "#1b8a3c"
-                                                          : numberColor(displayNumber) === "red"
-                                                            ? "#b71c1c"
-                                                            : "#151515",
-                                                display: "flex",
-                                                alignItems: "center",
-                                                justifyContent: "center",
-                                                fontSize: 28,
-                                                fontWeight: 800,
-                                                color: "#fff",
-                                                boxShadow: isSpinning ? "0 0 20px #ffd966" : "0 4px 12px rgba(0,0,0,0.6)",
-                                            }}
-                                        >
-                                            {displayNumber === null ? "◎" : displayNumber}
+                                <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+                                    <div
+                                        style={{
+                                            width: 72,
+                                            height: 72,
+                                            borderRadius: "50%",
+                                            border: "4px solid #d4af37",
+                                            background:
+                                                displayNumber === null
+                                                    ? "#1c1c1c"
+                                                    : numberColor(displayNumber) === "green"
+                                                      ? "#1b8a3c"
+                                                      : numberColor(displayNumber) === "red"
+                                                        ? "#b71c1c"
+                                                        : "#151515",
+                                            display: "flex",
+                                            alignItems: "center",
+                                            justifyContent: "center",
+                                            fontSize: 28,
+                                            fontWeight: 800,
+                                            color: "#fff",
+                                            flex: "0 0 auto",
+                                        }}
+                                    >
+                                        {displayNumber === null ? "—" : displayNumber}
+                                    </div>
+                                    <div style={{ flex: 1, minWidth: 220 }}>
+                                        <div style={{ fontSize: 14, fontWeight: 700, color: "#fff8e1", minHeight: 20 }}>
+                                            {isSpinning ? "Spinning…" : lastSpin ? lastSpin.message : rlState.message}
                                         </div>
-                                        <div>
-                                            <div style={{ fontSize: 15, fontWeight: 700, color: "#ffd966" }}>
-                                                {isSpinning ? "Spinning European Wheel..." : `Selected Bet: ${rlBetLabel}`}
+                                        {lastSpin && !isSpinning && Array.isArray((lastSpin as any).bets) ? (
+                                            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+                                                {((lastSpin as any).bets as RouletteBetResult[]).map((b, i) => (
+                                                    <span key={i} style={{ fontSize: 11, padding: "2px 7px", borderRadius: 999, border: `1px solid ${b.won ? "#7CFC8A" : "#b04a4a"}`, color: b.won ? "#7CFC8A" : "#ffb4b4" }}>
+                                                        {b.label}: {fmtGp(b.amount)} {b.won ? `→ ${fmtGp(b.returned)}` : "✗"}
+                                                    </span>
+                                                ))}
                                             </div>
-                                            <div style={{ fontSize: 13, color: "#f4e6c8", marginTop: 4 }}>
-                                                {isSpinning ? "Good luck!" : rlState.message}
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    {/* Recent spins */}
-                                    <div style={{ display: "flex", gap: 4, flexWrap: "wrap", maxWidth: 260, justifyContent: "flex-end" }}>
-                                        {rlState.history.slice(0, 10).map((h, i) => (
-                                            <span
-                                                key={`h-${i}`}
-                                                style={{
-                                                    width: 26,
-                                                    height: 26,
-                                                    borderRadius: "50%",
-                                                    background: h.color === "green" ? "#1b8a3c" : h.color === "red" ? "#b71c1c" : "#1a1a1a",
-                                                    border: i === 0 ? "2px solid #ffd966" : "1px solid rgba(255,255,255,0.25)",
-                                                    display: "inline-flex",
-                                                    alignItems: "center",
-                                                    justifyContent: "center",
-                                                    fontSize: 11,
-                                                    fontWeight: 700,
-                                                    color: "#fff",
-                                                }}
-                                            >
-                                                {h.number}
-                                            </span>
-                                        ))}
-                                    </div>
-                                </div>
-
-                                {/* Outside Bets */}
-                                <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 6, marginTop: 14 }}>
-                                    {(
-                                        [
-                                            { id: "red", label: "Red 1:1", bg: "#9c1f1f" },
-                                            { id: "black", label: "Black 1:1", bg: "#1c1c1c" },
-                                            { id: "even", label: "Even 1:1", bg: "#264653" },
-                                            { id: "odd", label: "Odd 1:1", bg: "#264653" },
-                                            { id: "green", label: "Green 0 · 35:1", bg: "#1b7a37" },
-                                            { id: "low", label: "1–18 · 1:1", bg: "#2a3d45" },
-                                            { id: "high", label: "19–36 · 1:1", bg: "#2a3d45" },
-                                            { id: "dozen1", label: "1st 12 · 2:1", bg: "#3b3a28" },
-                                            { id: "dozen2", label: "2nd 12 · 2:1", bg: "#3b3a28" },
-                                            { id: "dozen3", label: "3rd 12 · 2:1", bg: "#3b3a28" },
-                                        ] as Array<{ id: RouletteBetType; label: string; bg: string }>
-                                    ).map((opt) => {
-                                        const active = rlBetType === opt.id;
-                                        return (
-                                            <button
-                                                key={opt.id}
-                                                type="button"
-                                                disabled={isSpinning}
-                                                onClick={() => setRlBetType(opt.id)}
-                                                style={{
-                                                    padding: "8px 6px",
-                                                    borderRadius: 6,
-                                                    background: opt.bg,
-                                                    border: active ? "2px solid #ffd966" : "1px solid rgba(255,255,255,0.2)",
-                                                    color: "#fff",
-                                                    fontSize: 12,
-                                                    fontWeight: 700,
-                                                    cursor: isSpinning ? "not-allowed" : "pointer",
-                                                    boxShadow: active ? "0 0 10px rgba(255,217,102,0.5)" : "none",
-                                                }}
-                                            >
-                                                {opt.label}
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-
-                                {/* Straight-Up 0-36 Board */}
-                                <div style={{ marginTop: 12 }}>
-                                    <div style={{ fontSize: 11, color: "#cbb790", marginBottom: 6 }}>
-                                        Straight-Up Number (35:1) — click any number 0–36:
-                                    </div>
-                                    <div style={{ display: "grid", gridTemplateColumns: "repeat(13, minmax(0, 1fr))", gap: 4 }}>
-                                        {Array.from({ length: 37 }, (_, n) => {
-                                            const col = numberColor(n);
-                                            const active = rlBetType === "straight" && rlStraightNumber === n;
-                                            return (
-                                                <button
-                                                    key={n}
-                                                    type="button"
-                                                    disabled={isSpinning}
-                                                    onClick={() => {
-                                                        setRlBetType("straight");
-                                                        setRlStraightNumber(n);
-                                                    }}
+                                        ) : null}
+                                        <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 8 }}>
+                                            {(rlState.history ?? []).map((h, i) => (
+                                                <span
+                                                    key={i}
                                                     style={{
-                                                        padding: "5px 0",
+                                                        minWidth: 22,
+                                                        textAlign: "center",
+                                                        padding: "2px 4px",
                                                         borderRadius: 4,
-                                                        background: col === "green" ? "#1b8a3c" : col === "red" ? "#a61c1c" : "#181818",
-                                                        border: active ? "2px solid #ffd966" : "1px solid rgba(255,255,255,0.18)",
-                                                        color: "#fff",
-                                                        fontSize: 12,
+                                                        fontSize: 11,
                                                         fontWeight: 700,
-                                                        cursor: isSpinning ? "not-allowed" : "pointer",
+                                                        color: "#fff",
+                                                        background: h.color === "green" ? "#1b8a3c" : h.color === "red" ? "#a61c1c" : "#181818",
+                                                        border: "1px solid rgba(255,255,255,0.18)",
                                                     }}
                                                 >
-                                                    {n}
-                                                </button>
-                                            );
-                                        })}
+                                                    {h.number}
+                                                </span>
+                                            ))}
+                                        </div>
                                     </div>
                                 </div>
                             </div>
 
-                            {/* Spin Button */}
-                            <div style={{ marginTop: 12 }}>
+                            {/* Betting layout */}
+                            <div style={{ marginTop: 12, padding: 10, borderRadius: 8, background: "rgba(0,0,0,0.3)", border: "1px solid #594526" }}>
+                                <div style={{ fontSize: 12, color: "#cbb790", marginBottom: 10 }}>
+                                    Pick a chip below, then click any number or outside bet to place it. Click again to stack more chips; right-click a spot to remove it.
+                                </div>
+                                <div style={{ display: "flex", gap: 4 }}>
+                                    <button
+                                        type="button"
+                                        disabled={isSpinning}
+                                        onClick={() => addChip("straight", 0)}
+                                        onContextMenu={(e) => { e.preventDefault(); removeSpot("straight", 0); }}
+                                        style={{
+                                            position: "relative",
+                                            width: 44,
+                                            borderRadius: 4,
+                                            background: "#1b8a3c",
+                                            border: spotBorder("straight", 0, "1px solid rgba(255,255,255,0.18)"),
+                                            color: "#fff",
+                                            fontWeight: 700,
+                                            cursor: isSpinning ? "not-allowed" : "pointer",
+                                        }}
+                                    >
+                                        0{chipBadge("straight", 0)}
+                                    </button>
+                                    <div style={{ flex: 1, display: "grid", gridTemplateColumns: "repeat(12, 1fr)", gap: 4 }}>
+                                        {[3, 2, 1].map((row) =>
+                                            Array.from({ length: 12 }, (_, col) => col * 3 + row).map((n) => {
+                                                const col = numberColor(n);
+                                                return (
+                                                    <button
+                                                        key={n}
+                                                        type="button"
+                                                        disabled={isSpinning}
+                                                        onClick={() => addChip("straight", n)}
+                                                        onContextMenu={(e) => { e.preventDefault(); removeSpot("straight", n); }}
+                                                        style={{
+                                                            position: "relative",
+                                                            padding: "8px 0",
+                                                            borderRadius: 4,
+                                                            background: col === "red" ? "#a61c1c" : "#181818",
+                                                            border: spotBorder("straight", n, "1px solid rgba(255,255,255,0.18)"),
+                                                            color: "#fff",
+                                                            fontSize: 12,
+                                                            fontWeight: 700,
+                                                            cursor: isSpinning ? "not-allowed" : "pointer",
+                                                        }}
+                                                    >
+                                                        {n}
+                                                        {chipBadge("straight", n)}
+                                                    </button>
+                                                );
+                                            }),
+                                        )}
+                                    </div>
+                                </div>
+                                <div style={{ display: "flex", gap: 4, marginTop: 10, marginLeft: 48 }}>
+                                    {outsideBtn("dozen1", "1st 12", "#2a3b2a")}
+                                    {outsideBtn("dozen2", "2nd 12", "#2a3b2a")}
+                                    {outsideBtn("dozen3", "3rd 12", "#2a3b2a")}
+                                </div>
+                                <div style={{ display: "flex", gap: 4, marginTop: 10, marginLeft: 48 }}>
+                                    {outsideBtn("low", "1–18", "#2a3b2a")}
+                                    {outsideBtn("even", "Even", "#2a3b2a")}
+                                    {outsideBtn("red", "Red", "#a61c1c")}
+                                    {outsideBtn("black", "Black", "#181818")}
+                                    {outsideBtn("odd", "Odd", "#2a3b2a")}
+                                    {outsideBtn("high", "19–36", "#2a3b2a")}
+                                    {outsideBtn("green", "Green 0", "#1b8a3c")}
+                                </div>
+                            </div>
+
+                            {/* Placed bets summary */}
+                            <div style={{ marginTop: 10, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", flex: 1 }}>
+                                    {rlBetList.length === 0 ? (
+                                        <span style={{ fontSize: 12, color: "#b7a685" }}>No bets placed.</span>
+                                    ) : (
+                                        rlBetList.map((b) => (
+                                            <span key={spotKey(b.betType, b.number)} style={{ fontSize: 12, padding: "3px 8px", borderRadius: 999, background: "#3a2d17", border: "1px solid #d4af37", color: "#ffd966" }}>
+                                                {spotLabel(b.betType, b.number)}: {fmtGp(b.amount)}
+                                            </span>
+                                        ))
+                                    )}
+                                </div>
+                                <div style={{ fontSize: 14, fontWeight: 700, color: rlTotal > 0 && !rlTotalOk ? "#ff8a80" : "#ffd966" }}>
+                                    Total Wager: {fmtGp(rlTotal)} GP
+                                    {rlTotal > 0 && rlTotal < MIN_BET ? " (min 500K)" : ""}
+                                    {rlTotal > MAX_BET ? " (max 1B)" : ""}
+                                </div>
+                            </div>
+
+                            {/* Spin / Clear / Rebet */}
+                            <div style={{ marginTop: 12, display: "flex", gap: 8, flexWrap: "wrap" }}>
                                 <button
                                     type="button"
-                                    disabled={isSpinning}
-                                    onClick={() =>
-                                        sendCasinoAction({
-                                            action: "rl_spin",
-                                            bet: betAmount,
-                                            betType: rlBetType,
-                                            ...(rlBetType === "straight" ? { number: rlStraightNumber } : {}),
-                                        })
-                                    }
-                                    style={{
-                                        width: "100%",
-                                        padding: "12px 16px",
-                                        borderRadius: 8,
-                                        border: "1px solid #d4af37",
-                                        background: isSpinning ? "#3b352c" : "linear-gradient(180deg, #b8860b 0%, #8b6508 100%)",
-                                        color: isSpinning ? "#888" : "#fff",
-                                        fontWeight: 700,
-                                        fontSize: 16,
-                                        cursor: isSpinning ? "not-allowed" : "pointer",
-                                    }}
+                                    disabled={isSpinning || rlBetList.length === 0 || !rlTotalOk}
+                                    onClick={spinRoulette}
+                                    style={{ ...actionBtn(!isSpinning && rlBetList.length > 0 && rlTotalOk, "#b8860b", "#8b6508", "#d4af37"), flex: 3, fontSize: 16, padding: "12px 16px" }}
                                 >
-                                    {isSpinning ? "Spinning..." : `Spin Wheel — ${fmtGp(betAmount)} GP on ${rlBetLabel}`}
+                                    {isSpinning ? "Spinning..." : `Spin Wheel — ${fmtGp(rlTotal)} GP on ${rlBetList.length} bet${rlBetList.length === 1 ? "" : "s"}`}
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={isSpinning || rlBetList.length === 0}
+                                    onClick={() => setRlBets({})}
+                                    style={actionBtn(!isSpinning && rlBetList.length > 0, "#c62828", "#8e0000", "#e57373")}
+                                >
+                                    Clear Bets
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={isSpinning || !lastRlBets}
+                                    onClick={rebet}
+                                    style={actionBtn(!isSpinning && !!lastRlBets, "#1976d2", "#0d47a1", "#64b5f6")}
+                                >
+                                    Rebet
                                 </button>
                             </div>
                         </div>
                     ) : null}
 
-                    {/* Shared Bet Controls (500K - 1B) */}
-                    <div
-                        style={{
-                            marginTop: 16,
-                            padding: 12,
-                            borderRadius: 8,
-                            background: "rgba(0, 0, 0, 0.3)",
-                            border: "1px solid #594526",
-                        }}
-                    >
-                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
-                            <span style={{ fontSize: 13, color: "#ffd966", fontWeight: 700 }}>
-                                Wager Amount (500K – 1B GP):
-                            </span>
-                            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                                <input
-                                    type="text"
-                                    value={betText}
-                                    disabled={bjBusy || isSpinning}
-                                    onChange={(e) => handleBetTextChange(e.target.value)}
-                                    onBlur={() => applyBet(betAmount)}
-                                    placeholder="e.g. 500k, 10m, 1b"
-                                    style={{
-                                        width: 130,
-                                        padding: "5px 8px",
-                                        borderRadius: 5,
-                                        border: "1px solid #8a6d3b",
-                                        background: "#14100b",
-                                        color: "#ffd966",
-                                        fontWeight: 700,
-                                        fontSize: 13,
-                                    }}
-                                />
-                                <button
-                                    type="button"
-                                    disabled={bjBusy || isSpinning}
-                                    onClick={() => applyBet(Math.floor(betAmount / 2))}
-                                    style={{
-                                        padding: "5px 9px",
-                                        borderRadius: 5,
-                                        border: "1px solid #8a6d3b",
-                                        background: "#2e2418",
-                                        color: "#f4e6c8",
-                                        fontWeight: 700,
-                                        fontSize: 12,
-                                        cursor: bjBusy || isSpinning ? "not-allowed" : "pointer",
-                                    }}
-                                >
-                                    ½×
-                                </button>
-                                <button
-                                    type="button"
-                                    disabled={bjBusy || isSpinning}
-                                    onClick={() => applyBet(betAmount * 2)}
-                                    style={{
-                                        padding: "5px 9px",
-                                        borderRadius: 5,
-                                        border: "1px solid #8a6d3b",
-                                        background: "#2e2418",
-                                        color: "#f4e6c8",
-                                        fontWeight: 700,
-                                        fontSize: 12,
-                                        cursor: bjBusy || isSpinning ? "not-allowed" : "pointer",
-                                    }}
-                                >
-                                    2×
-                                </button>
+                    {/* Shared chip / wager controls (500K - 1B) */}
+                    {!(game === "blackjack" && playing) ? (
+                        <div
+                            style={{
+                                marginTop: 16,
+                                padding: 12,
+                                borderRadius: 8,
+                                background: "rgba(0, 0, 0, 0.3)",
+                                border: "1px solid #594526",
+                            }}
+                        >
+                            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+                                <span style={{ fontSize: 13, color: "#ffd966", fontWeight: 700 }}>
+                                    {game === "roulette" ? "Chip Value (500K – 1B GP):" : "Wager Amount (500K – 1B GP):"}
+                                </span>
+                                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                                    <input
+                                        type="text"
+                                        value={betText}
+                                        disabled={isSpinning}
+                                        onChange={(e) => handleBetTextChange(e.target.value)}
+                                        onBlur={() => applyBet(betAmount)}
+                                        placeholder="e.g. 500k, 10m, 1b"
+                                        style={{
+                                            width: 130,
+                                            padding: "5px 8px",
+                                            borderRadius: 5,
+                                            border: "1px solid #8a6d3b",
+                                            background: "#14100b",
+                                            color: "#ffd966",
+                                            fontWeight: 700,
+                                            fontSize: 13,
+                                        }}
+                                    />
+                                    <button type="button" disabled={isSpinning} onClick={() => applyBet(Math.floor(betAmount / 2))} style={{ padding: "5px 9px", borderRadius: 5, border: "1px solid #8a6d3b", background: "#2e2418", color: "#f4e6c8", fontWeight: 700, fontSize: 12, cursor: "pointer" }}>½×</button>
+                                    <button type="button" disabled={isSpinning} onClick={() => applyBet(betAmount * 2)} style={{ padding: "5px 9px", borderRadius: 5, border: "1px solid #8a6d3b", background: "#2e2418", color: "#f4e6c8", fontWeight: 700, fontSize: 12, cursor: "pointer" }}>2×</button>
+                                </div>
+                            </div>
+                            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                                {BET_PRESETS.map((p) => {
+                                    const selected = betAmount === p.value;
+                                    return (
+                                        <button
+                                            key={p.label}
+                                            type="button"
+                                            disabled={isSpinning}
+                                            onClick={() => applyBet(p.value)}
+                                            style={{
+                                                flex: "1 1 62px",
+                                                padding: "6px 8px",
+                                                borderRadius: 5,
+                                                border: selected ? "1px solid #ffd966" : "1px solid #594526",
+                                                background: selected ? "#6b4f1d" : "#241c13",
+                                                color: selected ? "#fff" : "#cbb790",
+                                                fontWeight: 700,
+                                                fontSize: 12,
+                                                cursor: isSpinning ? "not-allowed" : "pointer",
+                                            }}
+                                        >
+                                            {p.label}
+                                        </button>
+                                    );
+                                })}
                             </div>
                         </div>
-
-                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                            {BET_PRESETS.map((p) => {
-                                const selected = betAmount === p.value;
-                                return (
-                                    <button
-                                        key={p.label}
-                                        type="button"
-                                        disabled={bjBusy || isSpinning}
-                                        onClick={() => applyBet(p.value)}
-                                        style={{
-                                            flex: "1 1 62px",
-                                            padding: "6px 8px",
-                                            borderRadius: 5,
-                                            border: selected ? "1px solid #ffd966" : "1px solid #594526",
-                                            background: selected ? "#6b4f1d" : "#241c13",
-                                            color: selected ? "#fff" : "#cbb790",
-                                            fontWeight: 700,
-                                            fontSize: 12,
-                                            cursor: bjBusy || isSpinning ? "not-allowed" : "pointer",
-                                        }}
-                                    >
-                                        {p.label}
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    </div>
+                    ) : null}
                 </div>
             </div>
         </div>

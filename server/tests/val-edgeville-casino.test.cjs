@@ -398,3 +398,282 @@ test("payouts land in a real Inventory (ItemContainer.adds), including Platinum-
     assert.equal(p.getInventory().getAmount(T.PLATINUM_TOKEN), 499);
   }
 });
+
+// ---- MAR-162: multi-bet Roulette ----
+test("Roulette multi-bet: several numbers + outside bets on one spin, one deduction, one fair spin, breakdown + total payout", () => {
+  const p = makeMockPlayer({ name: "rlmulti", coins: 100_000_000 });
+  const before = T.getBalance(p).totalGp;
+  // 1M on #17, 1M on #20, 2M on Red, 1M on 2nd 12 -> total 5M; spin lands 17 (black, 2nd dozen)
+  const res = T.rouletteSpinMulti(p, [
+    { betType: "straight", number: 17, amount: 1_000_000 },
+    { betType: "straight", number: 20, amount: 1_000_000 },
+    { betType: "red", amount: 2_000_000 },
+    { betType: "dozen2", amount: 1_000_000 },
+  ], 17);
+  assert.equal(res.ok, true, JSON.stringify(res));
+  assert.equal(res.spin.result, 17);
+  assert.equal(res.spin.totalBet, 5_000_000);
+  // 36M + 0 + 4M + 3M = 43M
+  assert.equal(res.spin.totalPayout, 39_000_000);
+  assert.equal(res.spin.payout, 39_000_000);
+  assert.equal(res.spin.bets.length, 4);
+  assert.deepEqual(res.spin.bets.map((b) => b.won), [true, false, false, true]);
+  assert.equal(res.spin.winningBets.length, 2);
+  assert.equal(T.getBalance(p).totalGp, before - 5_000_000 + 39_000_000);
+
+  // Stacking the same spot merges amounts
+  const p2 = makeMockPlayer({ name: "rlstack", coins: 100_000_000 });
+  const st = T.rouletteSpinMulti(p2, [
+    { betType: "straight", number: 5, amount: 500_000 },
+    { betType: "straight", number: 5, amount: 500_000 },
+  ], 5);
+  assert.equal(st.ok, true);
+  assert.equal(st.spin.bets.length, 1);
+  assert.equal(st.spin.bets[0].amount, 1_000_000);
+  assert.equal(st.spin.totalPayout, 36_000_000);
+});
+
+test("Roulette multi-bet: strict validation (positive integers, total 500K–1B), no deduction on invalid, multi-bet overflow paid in Platinum", (t) => {
+  mockSwitch(t, true);
+  const p = makeMockPlayer({ name: "rlval", coins: 2_000_000_000 });
+  const start = T.getBalance(p).totalGp;
+  assert.equal(T.rouletteSpinMulti(p, []).ok, false, "empty bets rejected");
+  assert.equal(T.rouletteSpinMulti(p, [{ betType: "red", amount: 0 }]).ok, false, "zero rejected");
+  assert.equal(T.rouletteSpinMulti(p, [{ betType: "red", amount: -1_000_000 }]).ok, false, "negative rejected");
+  assert.equal(T.rouletteSpinMulti(p, [{ betType: "red", amount: 500_000.5 }]).ok, false, "fraction rejected");
+  assert.equal(T.rouletteSpinMulti(p, [{ betType: "red", amount: "abc" }]).ok, false, "NaN rejected");
+  assert.equal(T.rouletteSpinMulti(p, [{ betType: "straight", number: 37, amount: 1_000_000 }]).ok, false, "number > 36 rejected");
+  assert.equal(T.rouletteSpinMulti(p, [{ betType: "split", amount: 1_000_000 }]).ok, false, "unknown type rejected");
+  assert.equal(T.rouletteSpinMulti(p, [{ betType: "red", amount: 200_000 }, { betType: "black", amount: 200_000 }]).ok, false, "total under 500K rejected");
+  assert.equal(T.rouletteSpinMulti(p, [{ betType: "red", amount: 600_000_000 }, { betType: "black", amount: 600_000_000 }]).ok, false, "total over 1B rejected");
+  assert.equal(T.getBalance(p).totalGp, start, "invalid multi-bets never deduct");
+
+  // Small chips allowed as long as the total spin wager is >= 500K
+  const small = T.rouletteSpinMulti(p, [{ betType: "red", amount: 250_000 }, { betType: "odd", amount: 250_000 }], 2);
+  assert.equal(small.ok, true);
+
+  // plugin_message multi-bet path + legacy single-bet path
+  const q = makeMockPlayer({ name: "rlmsg", coins: 100_000_000 });
+  T.setRng(() => 0);
+  T.onPluginMessage({ player: q, channel: T.CHANNEL, data: { action: "rl_spin", bets: [
+    { betType: "green", amount: 1_000_000 }, { betType: "straight", number: 0, amount: 1_000_000 }, { betType: "red", amount: 1_000_000 },
+  ] }, handled: false });
+  let last = q._packets[q._packets.length - 1];
+  assert.equal(last.state.lastSpin.result, 0);
+  assert.equal(last.state.lastSpin.totalBet, 3_000_000);
+  assert.equal(last.state.lastSpin.totalPayout, 72_000_000, "green 36x + straight 0 36x");
+  T.onPluginMessage({ player: q, channel: T.CHANNEL, data: { action: "rl_spin", bet: 500_000, betType: "green" }, handled: false });
+  last = q._packets[q._packets.length - 1];
+  assert.equal(last.state.lastSpin.payout, 18_000_000, "legacy single bet still works");
+
+  // Overflow: 500M straight #17 + 500M green on 17? use 17: 500M*36 = 18B -> platinum
+  const whale = makeMockPlayer({ name: "rlwhale2", coins: 1_500_000_000 });
+  const big = T.rouletteSpinMulti(whale, [{ betType: "straight", number: 17, amount: 500_000_000 }, { betType: "dozen2", amount: 500_000_000 }], 17);
+  assert.equal(big.ok, true);
+  assert.equal(big.spin.totalPayout, 18_000_000_000 + 1_500_000_000);
+  assert.ok(big.spin.platinumPaid > 0);
+  assert.equal(T.getBalance(whale).totalGp, 500_000_000 + 19_500_000_000);
+});
+
+// ---- MAR-162: multiplayer + spectating Blackjack ----
+function bjLast(p) {
+  return p._packets[p._packets.length - 1];
+}
+function bjSend(p, data) {
+  T.onPluginMessage({ player: p, channel: T.CHANNEL, data, handled: false });
+  return bjLast(p);
+}
+
+test("Blackjack table: solo player picks bet -> Deal immediately; win pays 2x", (t) => {
+  mockSwitch(t, true);
+  const a = makeMockPlayer({ name: "solo", coins: 10_000_000 });
+  assert.equal(T.openBlackjack(a), true);
+  let s = bjLast(a);
+  assert.equal(s.type, "open");
+  assert.equal(s.state.multiplayer, true);
+  assert.equal(s.state.you.seated, false, "opens as spectator");
+
+  T.setInjectedDeck(deckOf(
+    { rank: "10", suit: "S" }, { rank: "9", suit: "H" }, // seat1 first, dealer up
+    { rank: "K", suit: "D" }, { rank: "8", suit: "C" },  // seat1 second, dealer hole
+  ));
+  s = bjSend(a, { action: "bj_deal", bet: 1_000_000 });
+  assert.equal(s.state.you.seated, true, "solo Deal auto-sits");
+  assert.equal(s.state.phase, "playing");
+  assert.equal(s.state.you.myTurn, true);
+  assert.equal(T.getBalance(a).totalGp, 9_000_000);
+  s = bjSend(a, { action: "bj_stand" });
+  assert.equal(s.state.phase, "settled");
+  assert.equal(s.state.seats[0].outcome, "win");
+  assert.equal(T.getBalance(a).totalGp, 11_000_000);
+});
+
+test("Blackjack table: 4 seats, spectators see live state, multiplayer ready/auto-deal, seat-order turns, individual settlement", (t) => {
+  mockSwitch(t, true);
+  const a = makeMockPlayer({ name: "alice", coins: 10_000_000 });
+  const b = makeMockPlayer({ name: "bob", coins: 10_000_000 });
+  const c = makeMockPlayer({ name: "carol", coins: 10_000_000 });
+  const d = makeMockPlayer({ name: "dave", coins: 10_000_000 });
+  const e = makeMockPlayer({ name: "erin", coins: 10_000_000 });
+  const spec = makeMockPlayer({ name: "watcher", coins: 0 });
+  for (const p of [a, b, c, d, spec]) T.openBlackjack(p);
+
+  assert.equal(bjSend(a, { action: "bj_join", seat: 0 }).state.you.seat, 0);
+  assert.equal(bjSend(b, { action: "bj_join" }).state.you.seat, 1);
+  assert.equal(bjSend(c, { action: "bj_join" }).state.you.seat, 2);
+  assert.equal(bjSend(d, { action: "bj_join" }).state.you.seat, 3);
+  T.openBlackjack(e);
+  const full = bjSend(e, { action: "bj_join" });
+  assert.match(full.error, /taken/);
+  assert.equal(full.state.you.seated, false);
+
+  // Spectator sees everyone
+  let sv = bjLast(spec);
+  assert.equal(sv.state.you.role, "spectator");
+  assert.equal(sv.state.seatedCount, 4);
+  assert.deepEqual(sv.state.seats.map((x) => x.name), ["alice", "bob", "carol", "erin"].map((_, i) => ["alice", "bob", "carol", "dave"][i]));
+
+  // Bets: not all ready -> no deal yet
+  bjSend(a, { action: "bj_bet", bet: 1_000_000 });
+  bjSend(b, { action: "bj_bet", bet: 2_000_000 });
+  sv = bjSend(c, { action: "bj_bet", bet: 1_000_000 });
+  assert.equal(sv.state.phase, "betting", "waits for all seated to be ready");
+  assert.equal(bjSend(a, { action: "bj_bet", bet: 1_000_000 }).error !== undefined, true, "cannot double-place bet");
+
+  // Deal order: a1 b1 c1 d1 dealerUp a2 b2 c2 d2 dealerHole
+  T.setInjectedDeck(deckOf(
+    { rank: "10", suit: "S" }, { rank: "5", suit: "S" }, { rank: "10", suit: "H" }, { rank: "9", suit: "H" },
+    { rank: "6", suit: "D" },
+    { rank: "9", suit: "C" }, { rank: "6", suit: "C" }, { rank: "8", suit: "D" }, { rank: "9", suit: "D" },
+    { rank: "10", suit: "C" },
+    { rank: "K", suit: "S" }, // bob doubles: 11 + 10 = 21
+    { rank: "10", suit: "D" }, // dealer draws 16 + 10 = bust
+  ));
+  sv = bjSend(d, { action: "bj_bet", bet: 1_000_000 });
+  assert.equal(sv.state.phase, "playing", "auto-deals once all seated are ready");
+  assert.equal(sv.state.activeSeat, 0);
+  assert.deepEqual(sv.state.seats.map((x) => x.score.total), [19, 11, 18, 18]);
+  assert.equal(sv.state.dealerHand[1].rank, "?", "hole card hidden while playing");
+  // spectator got broadcast
+  assert.equal(bjLast(spec).state.phase, "playing");
+  assert.equal(bjLast(spec).state.seats[1].bet, 2_000_000);
+
+  // Out of turn rejected
+  assert.match(bjSend(b, { action: "bj_hit" }).error, /not your turn/);
+  assert.match(bjSend(spec, { action: "bj_stand" }).error, /spectating/);
+  // spectator cannot leave a seat they don't have; seated cannot leave mid-hand
+  assert.match(bjSend(a, { action: "bj_leave" }).error, /after this hand/);
+
+  assert.equal(bjSend(a, { action: "bj_stand" }).state.activeSeat, 1);
+  // bob doubles 11 -> draws K = 21
+  let bs = bjSend(b, { action: "bj_double" });
+  assert.equal(bs.state.seats[1].bet, 4_000_000);
+  assert.equal(bs.state.activeSeat, 2, "double ends bob's turn");
+  bjSend(c, { action: "bj_stand" });
+  const end = bjSend(d, { action: "bj_stand" });
+  assert.equal(end.state.phase, "settled");
+  assert.equal(end.state.dealerScore.total, 26);
+  assert.deepEqual(end.state.seats.map((x) => x.outcome), ["win", "win", "win", "win"]);
+  assert.equal(T.getBalance(a).totalGp, 11_000_000);
+  assert.equal(T.getBalance(b).totalGp, 14_000_000, "doubled 2M bet returns 8M on a win");
+  assert.equal(T.getBalance(c).totalGp, 11_000_000);
+  assert.equal(T.getBalance(d).totalGp, 11_000_000);
+  assert.equal(bjLast(spec).state.phase, "settled", "spectators see results");
+  assert.equal(bjLast(spec).state.dealerHand.length, 3);
+});
+
+test("Blackjack table: Deal Now skips unready seats, 30s turn timeout auto-stands, natural BJ 3:2, leave refunds locked bet", (t) => {
+  mockSwitch(t, true);
+  const a = makeMockPlayer({ name: "p1", coins: 10_000_000 });
+  const b = makeMockPlayer({ name: "p2", coins: 10_000_000 });
+  const c = makeMockPlayer({ name: "p3", coins: 10_000_000 });
+  for (const p of [a, b, c]) T.openBlackjack(p);
+  bjSend(a, { action: "bj_join" });
+  bjSend(b, { action: "bj_join" });
+  bjSend(c, { action: "bj_join" });
+
+  bjSend(a, { action: "bj_bet", bet: 1_000_000 });
+  bjSend(b, { action: "bj_bet", bet: 1_000_000 });
+  assert.match(bjSend(c, { action: "bj_deal_now" }).error, /Place your bet first/);
+
+  // a: A + K = BJ; b: 10+6=16; dealer 9 + 7 = 16 -> draws 5 = 21
+  T.setInjectedDeck(deckOf(
+    { rank: "A", suit: "S" }, { rank: "10", suit: "S" }, { rank: "9", suit: "D" },
+    { rank: "K", suit: "H" }, { rank: "6", suit: "C" }, { rank: "7", suit: "D" },
+    { rank: "5", suit: "C" },
+  ));
+  let s = bjSend(a, { action: "bj_deal_now" });
+  assert.equal(s.state.seats[0].outcome, "blackjack");
+  assert.equal(T.getBalance(a).totalGp, 11_500_000, "3:2 natural blackjack");
+  assert.equal(s.state.seats[2].inRound, false, "unready seat sits out");
+  assert.equal(s.state.phase, "playing");
+  assert.equal(s.state.activeSeat, 1);
+  assert.equal(s.state.turnTimeoutMs, 30_000);
+  assert.ok(s.state.turnEndsAt > Date.now());
+
+  // Timeout auto-stands seat 1
+  assert.equal(T.expireTurn(), true);
+  s = bjLast(b);
+  assert.equal(s.state.phase, "settled");
+  assert.equal(s.state.seats[1].outcome, "lose");
+  assert.equal(T.getBalance(b).totalGp, 9_000_000);
+
+  // Leave seat refunds un-dealt locked bet
+  bjSend(a, { action: "bj_bet", bet: 1_000_000 });
+  assert.equal(T.getBalance(a).totalGp, 10_500_000);
+  s = bjSend(a, { action: "bj_leave" });
+  assert.equal(s.state.you.seated, false);
+  assert.equal(T.getBalance(a).totalGp, 11_500_000, "locked bet refunded on leaving seat");
+
+  // Closing modal refunds locked bet too
+  bjSend(b, { action: "bj_bet", bet: 1_000_000 });
+  bjSend(b, { action: "close" });
+  assert.equal(T.getBalance(b).totalGp, 9_000_000);
+  assert.equal(T.getBjTable().seats.filter(Boolean).length, 1, "closed players leave their seats");
+});
+
+test("Blackjack table: logout / modal close mid-hand never loses or dupes GP and never stalls the table", (t) => {
+  mockSwitch(t, true);
+  const a = makeMockPlayer({ name: "q1", coins: 10_000_000 });
+  const b = makeMockPlayer({ name: "q2", coins: 10_000_000 });
+  T.openBlackjack(a);
+  T.openBlackjack(b);
+  bjSend(a, { action: "bj_join" });
+  bjSend(b, { action: "bj_join" });
+  bjSend(a, { action: "bj_bet", bet: 1_000_000 });
+  // a: 20, b: 20, dealer 10+8=18 -> a wins, b wins
+  T.setInjectedDeck(deckOf(
+    { rank: "10", suit: "S" }, { rank: "K", suit: "S" }, { rank: "10", suit: "D" },
+    { rank: "Q", suit: "H" }, { rank: "J", suit: "C" }, { rank: "8", suit: "D" },
+  ));
+  let s = bjSend(b, { action: "bj_bet", bet: 1_000_000 });
+  assert.equal(s.state.phase, "playing");
+  assert.equal(s.state.activeSeat, 0);
+
+  // a logs out on its turn -> auto-stand, turn moves to b
+  T.onPlayerLogout({ player: a });
+  s = bjLast(b);
+  assert.equal(s.state.activeSeat, 1);
+  s = bjSend(b, { action: "bj_stand" });
+  assert.equal(s.state.phase, "settled");
+  assert.equal(T.getBalance(a).totalGp, 11_000_000, "logged-out winner still paid");
+  assert.equal(T.getBalance(b).totalGp, 11_000_000);
+  assert.equal(T.getBjTable().seats[0], null, "logged-out seat freed after hand");
+
+  // b closes modal mid-hand while not acting: hand still resolves
+  const c = makeMockPlayer({ name: "q3", coins: 10_000_000 });
+  T.openBlackjack(c);
+  bjSend(c, { action: "bj_join" });
+  bjSend(b, { action: "bj_bet", bet: 1_000_000 });
+  T.setInjectedDeck(deckOf(
+    { rank: "10", suit: "S" }, { rank: "K", suit: "S" }, { rank: "10", suit: "D" },
+    { rank: "Q", suit: "H" }, { rank: "J", suit: "C" }, { rank: "8", suit: "D" },
+  ));
+  s = bjSend(c, { action: "bj_bet", bet: 1_000_000 });
+  assert.equal(s.state.phase, "playing");
+  bjSend(c, { action: "close" }); // c sits in seat 2? seat 0 free, c took seat 0
+  s = bjSend(b, { action: "bj_stand" });
+  assert.equal(s.state.phase, "settled", "table finishes after other player left");
+  assert.equal(T.getBalance(c).totalGp, 11_000_000);
+  assert.equal(T.getBalance(b).totalGp, 12_000_000);
+});
