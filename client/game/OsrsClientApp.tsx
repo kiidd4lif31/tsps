@@ -35,6 +35,7 @@ import {
 } from "../common/utils/StorageUtil";
 import { fetchCacheList, loadCacheFilesAuto } from "./Caches";
 import { GameContainer } from "./GameContainer";
+import { EdgevilleCasinoModal } from "../components/EdgevilleCasino/EdgevilleCasinoModal";
 import { pickRendererType } from "./GameRenderers";
 import { OsrsClient } from "./OsrsClient";
 import { GameState } from "./login/GameState";
@@ -724,6 +725,7 @@ function OsrsClientApp() {
             {bannerWrapper}
             {iosInstallToast}
             {content}
+            <EdgevilleCasinoModal />
             {cacheEditor ? (
                 <Suspense fallback={null}>
                     <CacheEditor client={osrsClient} />

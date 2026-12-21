@@ -165,6 +165,36 @@
           null
         ]
       }
+    },
+    {
+      "kind": "loc",
+      "id": 65002,
+      "baseId": 39896,
+      "fields": {
+        "name": "Blackjack Table",
+        "actions": [
+          "Play-Blackjack",
+          "Rules",
+          null,
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "kind": "loc",
+      "id": 65003,
+      "baseId": 39892,
+      "fields": {
+        "name": "Roulette Table",
+        "actions": [
+          "Play-Roulette",
+          "Rules",
+          null,
+          null,
+          null
+        ]
+      }
     }
   ]
 }
