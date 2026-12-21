@@ -291,9 +291,15 @@ function deductBet(player, amount, maxPotentialPayout = amount * 2) {
 
   if (coinsToTake > 0) inv.delete(COINS, coinsToTake);
   if (tokensToTake > 0) inv.delete(PLATINUM_TOKEN, tokensToTake);
-  if (changeCoins > 0) inv.add(COINS, changeCoins);
+  if (changeCoins > 0) addItem(inv, COINS, changeCoins);
 
   return { ok: true, coinsTaken: coinsToTake, tokensTaken: tokensToTake, changeCoins };
+}
+
+/** ItemContainer.add(item: Item) takes an Item object; adds(id, amount) is the (id, amount) form and refreshes. */
+function addItem(inv, id, amount) {
+  if (!inv || !(amount > 0)) return;
+  inv.adds(id, amount);
 }
 
 function payoutGp(player, amount) {
@@ -307,7 +313,7 @@ function payoutGp(player, amount) {
 
   // If the full payout fits safely into Coins without exceeding 32-bit int max:
   if (curCoins + gp <= MAX_STACK && canFitCurrency(inv, true, false)) {
-    inv.add(COINS, gp);
+    addItem(inv, COINS, gp);
     return { coinsAdded: gp, platinumAdded: 0, totalGp: gp };
   }
 
@@ -332,8 +338,8 @@ function payoutGp(player, amount) {
     }
   }
 
-  if (tokens > 0) inv.add(PLATINUM_TOKEN, tokens);
-  if (remCoins > 0) inv.add(COINS, remCoins);
+  if (tokens > 0) addItem(inv, PLATINUM_TOKEN, tokens);
+  if (remCoins > 0) addItem(inv, COINS, remCoins);
 
   return { coinsAdded: remCoins, platinumAdded: tokens, totalGp: tokens * GP_PER_TOKEN + remCoins };
 }

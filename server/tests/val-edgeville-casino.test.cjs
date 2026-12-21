@@ -42,9 +42,18 @@ function makeMockPlayer({ name = "valcasino", coins = 0, platinum = 0, freeSlots
   const inv = {
     getAmount: (id) => items.get(id) || 0,
     getFreeSlots: () => freeSlots,
-    add: (id, amt) => {
+    // Real ItemContainer.add(item: Item) takes an Item object, so (id, amount) must never be passed to it.
+    add: (item) => {
+      assert.ok(item && typeof item === "object" && typeof item.getId === "function",
+        "Inventory.add expects an Item object; use adds(id, amount)");
+      const id = item.getId();
+      const next = (items.get(id) || 0) + item.getAmount();
+      assert.ok(next <= T.MAX_STACK, "32-bit stack overflow on item " + id + ": " + next);
+      items.set(id, next);
+    },
+    adds: (id, amt) => {
       const next = (items.get(id) || 0) + amt;
-      assert.ok(next <= T.MAX_STACK, `32-bit stack overflow on item ${id}: ${next}`);
+      assert.ok(next <= T.MAX_STACK, "32-bit stack overflow on item " + id + ": " + next);
       items.set(id, next);
     },
     delete: (id, amt) => {
@@ -350,4 +359,42 @@ test("plugin_message channel val-casino opens UI and handles actions end-to-end"
   assert.equal(last.game, "roulette");
   assert.equal(last.state.lastSpin.won, true);
   assert.equal(last.state.lastSpin.payout, 18_000_000);
+});
+
+test("payouts land in a real Inventory (ItemContainer.adds), including Platinum-token change and overflow", () => {
+  const { Inventory } = require("../dist/game/model/container/impl/Inventory");
+  const { Player } = require("../dist/game/entity/impl/player/Player");
+  const realPlayer = (coins, platinum = 0) => {
+    const p = new Player(null);
+    p.setUsername("casinoreal" + Math.floor(Math.random() * 1e6));
+    const sender = new Proxy({}, { get: () => () => sender });
+    p.getPacketSender = () => sender;
+    p.sendMessage = () => {};
+    assert.ok(p.getInventory() instanceof Inventory);
+    if (coins > 0) p.getInventory().adds(T.COINS, coins);
+    if (platinum > 0) p.getInventory().adds(T.PLATINUM_TOKEN, platinum);
+    return p;
+  };
+  const worth = (p) => p.getInventory().getAmount(T.COINS) + p.getInventory().getAmount(T.PLATINUM_TOKEN) * 1000;
+
+  let p = realPlayer(1000);
+  const paid = T.payoutGp(p, 2500000);
+  assert.equal(p.getInventory().getAmount(T.COINS), 2501000, "coins paid into real inventory");
+  assert.equal(paid.coinsAdded, 2500000);
+
+  p = realPlayer(2000000000);
+  T.payoutGp(p, 1000000000);
+  assert.equal(worth(p), 3000000000, "overflow payout credited");
+  assert.ok(p.getInventory().getAmount(T.PLATINUM_TOKEN) > 0, "paid in platinum");
+
+  const take = T.takeBet ?? T.deductBet ?? T.chargeBet;
+  if (typeof take === "function") {
+    p = realPlayer(0, 1000); // 1,000,000 gp in tokens
+    const res = take(p, 500500, 1001000); // 501 tokens (501,000 gp) taken, 500 coins change
+    assert.notEqual(res && res.ok, false, JSON.stringify(res));
+    assert.equal(res.changeCoins, 500);
+    assert.equal(worth(p), 499500, "500,500 taken from platinum, change returned");
+    assert.equal(p.getInventory().getAmount(T.COINS), 500, "coin change added to real inventory");
+    assert.equal(p.getInventory().getAmount(T.PLATINUM_TOKEN), 499);
+  }
 });
