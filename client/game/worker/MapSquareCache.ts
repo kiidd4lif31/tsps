@@ -38,18 +38,10 @@ export type VarRead = [number, number, number];
  * cannot affect them; changes in the full border can affect lighting, collision and metadata.
  */
 export function isCacheable(input: SdMapLoaderInput): boolean {
-    if (!(
-        input.persistentCache === true &&
-        Number.isInteger(input.mapX) && Number.isInteger(input.mapY) &&
-        !input.doorOnly &&
-        !input.locOnly &&
-        !input.minimapOnly &&
-        !input.instance &&
-        !input.overrideRenderPos &&
-        !input.extraLocs?.length &&
-        !input.extraNpcs?.length
-    )) return false;
+    return isCacheableIgnoring(input, false);
+}
 
+function sceneBounds(input: SdMapLoaderInput) {
     // SdMapDataLoader builds a 64-tile core with six source tiles on every side.
     const minX = input.mapX * Scene.MAP_SQUARE_SIZE - 6;
     const minY = input.mapY * Scene.MAP_SQUARE_SIZE - 6;
@@ -62,11 +54,30 @@ export function isCacheable(input: SdMapLoaderInput): boolean {
         const [x, y, level] = key.split(",").map(Number);
         return !Number.isInteger(level) || level < 0 || level >= Scene.MAX_LEVELS || affectsPoint(x, y);
     };
-    for (const [key, override] of input.locOverrides ?? []) {
-        if (affectsKey(key)) return false;
-        if (override.moveToX !== undefined || override.moveToY !== undefined) {
-            if (override.moveToX === undefined || override.moveToY === undefined ||
-                affectsPoint(override.moveToX, override.moveToY)) return false;
+    return { minX, minY, maxX, maxY, affectsPoint, affectsKey };
+}
+
+function isCacheableIgnoring(input: SdMapLoaderInput, ignoreRuntimeChanges: boolean): boolean {
+    if (!(
+        input.persistentCache === true &&
+        Number.isInteger(input.mapX) && Number.isInteger(input.mapY) &&
+        !input.doorOnly &&
+        !input.locOnly &&
+        !input.minimapOnly &&
+        !input.instance &&
+        !input.overrideRenderPos &&
+        (ignoreRuntimeChanges || !input.extraLocs?.length) &&
+        !input.extraNpcs?.length
+    )) return false;
+
+    const { minX, minY, maxX, maxY, affectsPoint, affectsKey } = sceneBounds(input);
+    if (!ignoreRuntimeChanges) {
+        for (const [key, override] of input.locOverrides ?? []) {
+            if (affectsKey(key)) return false;
+            if (override.moveToX !== undefined || override.moveToY !== undefined) {
+                if (override.moveToX === undefined || override.moveToY === undefined ||
+                    affectsPoint(override.moveToX, override.moveToY)) return false;
+            }
         }
     }
     for (const changes of [input.locSpawns, input.terrainOverrides]) {
@@ -125,6 +136,73 @@ export function cacheKey(info: CacheInfo, input: SdMapLoaderInput, npcsHash: str
 
 export function cachePrefix(key: string): string {
     return key.slice(0, key.indexOf("|") + 1);
+}
+
+/**
+ * Like {@link isCacheable}, but runtime loc changes are allowed: loc overrides that touch the
+ * square's source scene, and locs the server added in the square (extraLocs). The square can
+ * still be stored under a key that names those changes ({@link runtimeLocCacheTag}). Val's server
+ * changes and adds many locs at runtime (Edgeville's hub and casino, Varrock, the Zul-Andra
+ * pier, ...), and every square they touch was rebuilt from scratch on each teleport back,
+ * seconds of "Loading - please wait." even on a repeat visit.
+ */
+export function isCacheableWithRuntimeLocs(input: SdMapLoaderInput): boolean {
+    return isCacheableIgnoring(input, true);
+}
+
+type LocOverride = NonNullable<SdMapLoaderInput["locOverrides"]> extends Map<string, infer V> ? V : never;
+
+/** The loc overrides that can change this square's build, as sorted [key, override] pairs. */
+function affectingLocOverrides(input: SdMapLoaderInput): Array<[string, LocOverride]> {
+    const { affectsPoint, affectsKey } = sceneBounds(input);
+    const out: Array<[string, LocOverride]> = [];
+    for (const [key, override] of input.locOverrides ?? []) {
+        let affects = affectsKey(key);
+        if (!affects && (override.moveToX !== undefined || override.moveToY !== undefined)) {
+            affects = override.moveToX === undefined || override.moveToY === undefined ||
+                affectsPoint(override.moveToX, override.moveToY);
+        }
+        if (affects) out.push([key, override]);
+    }
+    out.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    return out;
+}
+
+/**
+ * Key suffix for a square stored with its loc overrides: "" when no override touches it (the
+ * plain key, unchanged), otherwise a hash of every touching override and all of its fields.
+ */
+export function locOverrideCacheTag(input: SdMapLoaderInput): string {
+    const affecting = affectingLocOverrides(input);
+    if (affecting.length === 0) return "";
+    const fields = affecting.map(([key, o]) => [
+        key, o.newId, o.newRotation, o.moveToX, o.moveToY, o.seqId, o.seqRandomStart, o.matchType, o.matchRotation,
+    ]);
+    return "|ovr:" + fnv(JSON.stringify(fields)) + ":" + affecting.length;
+}
+
+
+/**
+ * Key suffix for a square stored with runtime loc changes: "" when none touch it (the plain key,
+ * unchanged), otherwise {@link locOverrideCacheTag} plus a hash of the locs added in the square
+ * (extraLocs, sorted, so the order they arrived in does not matter).
+ */
+export function runtimeLocCacheTag(input: SdMapLoaderInput): string {
+    let tag = locOverrideCacheTag(input);
+    const extra = input.extraLocs ?? [];
+    if (extra.length > 0) {
+        const fields = extra
+            .map((l) => [l.id, l.x, l.y, l.level, l.shape, l.rotation])
+            .sort((a, b) => {
+                for (let i = 0; i < a.length; i++) {
+                    const x = a[i] ?? 0, y = b[i] ?? 0;
+                    if (x !== y) return x < y ? -1 : 1;
+                }
+                return 0;
+            });
+        tag += "|add:" + fnv(JSON.stringify(fields)) + ":" + fields.length;
+    }
+    return tag;
 }
 
 // Var reads made by any build in this worker; extra reads from a concurrent load only cost hits.

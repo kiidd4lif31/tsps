@@ -9,6 +9,8 @@ import {
     cacheKey,
     fnv,
     isCacheable,
+    isCacheableWithRuntimeLocs,
+    runtimeLocCacheTag,
     readSquare,
     recordVarReads,
     setMapSquareCacheLimit,
@@ -436,24 +438,29 @@ const worker = {
             const mapInput = input as { mapProfileEnabled?: boolean; mapX?: number; mapY?: number };
             const sdInput = input as SdMapLoaderInput;
             // Built map squares are kept in IndexedDB; see MapSquareCache for what is keyed.
-            const cacheable = dataLoader.__type === "sdMapDataLoader" && isCacheable(sdInput);
+            const sdLoader = dataLoader.__type === "sdMapDataLoader";
+            const plainCacheable = sdLoader && isCacheable(sdInput);
+            // Squares touched by runtime loc overrides or added locs are stored too, keyed by them.
+            const runtimeCacheable = sdLoader && !plainCacheable && isCacheableWithRuntimeLocs(sdInput);
+            const cacheable = plainCacheable || runtimeCacheable;
             let key = "";
             let squareNpcs: NpcInstance[] = [];
             if (cacheable) {
                 trackVarReads(workerState.varManager);
-                // A square's geometry depends on which NPC types stand in it, not where: key on the
-                // types, and put the NPCs there now into a stored square (refreshNpcs).
+                // Wandering NPCs change which types stand in a square between visits, which made
+                // the player's own square miss its stored build on most teleports back. A stored
+                // square is keyed without them: refreshNpcs puts the NPCs there now into it, and
+                // the renderer rebuilds the square's NPC geometry whenever a map is added
+                // (onMapAdded -> NPC flush), so the stored NPC models are only a first frame.
                 squareNpcs = sdInput.loadNpcs
                     ? squareNpcInstances(workerState.npcInstances, sdInput.mapX, sdInput.mapY, sdInput.maxLevel)
                     : [];
-                const npcsHash = sdInput.loadNpcs
-                    ? fnv(JSON.stringify([...new Set(squareNpcs.map((npc) => npc.typeId))].sort((a, b) => a - b)))
-                    : "";
-                key = cacheKey(workerState.cache.info, sdInput, npcsHash, getDefinitionArchiveKey());
+                key = cacheKey(workerState.cache.info, sdInput, "", getDefinitionArchiveKey()) +
+                    (runtimeCacheable ? runtimeLocCacheTag(sdInput) : "");
                 const hit = await readSquare(key);
                 build.check();
                 const varsMatch = !!hit && varReadsMatch(workerState.varManager, hit.reads);
-                if (sdInput.mapProfileEnabled) console.info(`[map-profile] ${sdInput.mapX},${sdInput.mapY} stored square: ${!hit ? "none" : varsMatch ? "hit" : "vars differ"} key=${key.split("|")[1]} npcs=${npcsHash || "-"}`);
+                if (sdInput.mapProfileEnabled) console.info(`[map-profile] ${sdInput.mapX},${sdInput.mapY} stored square: ${!hit ? "none" : varsMatch ? "hit" : "vars differ"} key=${key.split("|")[1]} npcs=${sdInput.loadNpcs ? fnv(JSON.stringify([...new Set(squareNpcs.map((npc) => npc.typeId))].sort((a, b) => a - b))) : "-"}`);
                 if (hit && varsMatch) {
                     if (hit.chunks) getSceneChunkCache(workerState).store(getMapSquareId(sdInput.mapX, sdInput.mapY), hit.chunks);
                     // Geometry is shared across planes. Return it immediately; missing
