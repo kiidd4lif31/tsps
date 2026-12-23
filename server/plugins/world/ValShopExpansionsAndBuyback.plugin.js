@@ -204,6 +204,97 @@ function buildChargedBases() {
   }
 }
 
+
+/**
+ * Val (t988u): Edgeville shop gear should sell back at its Edgeville price minus the ladder discount. Older coin
+ * shops stock duplicates of Edgeville items far cheaper (PK Armor Shop 14 sells Primordial boots for 75,000 while
+ * shop 45 sells them for 15,000,000), and the anti-flip reference is the lowest coin-shop price. So every coin
+ * shop outside Edgeville that stocks an Edgeville item cheaper has its price raised to the Edgeville price
+ * (runtime itemPrices only; custom-shops.json is untouched). A lower Edgeville shop price for the same item is
+ * raised too, so no coin shop sells it below the canonical (highest) Edgeville price.
+ */
+const EDGEVILLE_PRICE_SHOPS = [40, 41, 42, 43, 44, 45, 46, 48];
+const raisedPrices = new Map(); // shop object -> Map(itemId -> previous itemPrices value or undefined)
+let lastSyncSignature = "";
+
+function isCoinShop(s) {
+  return String(s?.definition?.getCurrency?.() ?? "").toUpperCase() === "COINS";
+}
+
+function effectivePrice(s, id) {
+  const override = Number(s.itemPrices?.get?.(id) ?? 0);
+  return override > 0 ? override : Number(itemDef(id)?.getValue?.() ?? 0);
+}
+
+/** item id -> { price, shopId, conflicts: [[shopId, price]] } from Edgeville coin shops 40-46 and 48. */
+function edgevillePriceMap() {
+  const map = new Map();
+  for (const shopId of EDGEVILLE_PRICE_SHOPS) {
+    const s = runtimeShop(shopId);
+    if (!s?.originalAmounts || !isCoinShop(s)) continue;
+    for (const raw of s.originalAmounts.keys()) {
+      const id = Number(raw);
+      const base = unNote(id);
+      const price = effectivePrice(s, id);
+      if (!(price > 0) || price > 2_147_483_647) continue;
+      const cur = map.get(base);
+      if (!cur) map.set(base, { price, shopId, conflicts: [] });
+      else if (price !== cur.price) {
+        cur.conflicts.push([shopId, price]);
+        if (price > cur.price) { cur.conflicts.push([cur.shopId, cur.price]); cur.price = price; cur.shopId = shopId; }
+      }
+    }
+  }
+  return map;
+}
+
+function syncEdgevillePrices(force = false) {
+  if (!applied || !isEnabled()) return 0;
+  const map = edgevillePriceMap();
+  // Skip when nothing relevant changed since the last sync.
+  const shops = core?.ShopManager?.shopsById;
+  if (!shops) return 0;
+  // Cheap change check: shop count, total stock entries and the Edgeville prices. Other plugins adding stock later
+  // changes one of these; otherwise repeated buy/sell price lookups cost almost nothing.
+  let sig = shops.size + "/" + map.size;
+  for (const s of shops.values()) sig += ":" + (s.originalAmounts?.size ?? 0);
+  for (const v of map.values()) sig += "," + v.price;
+  if (!force && sig === lastSyncSignature) return 0;
+  let raised = 0;
+  for (const s of shops.values()) {
+    if (!s?.originalAmounts || !s.itemPrices || !isCoinShop(s)) continue;
+    for (const raw of s.originalAmounts.keys()) {
+      const id = Number(raw);
+      const base = unNote(id);
+      const entry = map.get(base) ?? (chargedBases.has(base) ? map.get(chargedBases.get(base)) : undefined);
+      if (!entry) continue;
+      const current = effectivePrice(s, id);
+      if (current > 0 && current < entry.price) {
+        let saved = raisedPrices.get(s);
+        if (!saved) { saved = new Map(); raisedPrices.set(s, saved); }
+        if (!saved.has(id)) saved.set(id, s.itemPrices.has(id) ? s.itemPrices.get(id) : undefined);
+        s.itemPrices.set(id, entry.price);
+        raised++;
+      }
+    }
+  }
+  if (raised > 0) core.ShopManager.lowestUnlimitedPrices = null;
+  // Raising only sets prices, never adds stock, so the signature computed above stays valid.
+  lastSyncSignature = sig;
+  return raised;
+}
+
+function restoreRaisedPrices() {
+  for (const [s, saved] of raisedPrices) {
+    for (const [id, prev] of saved) {
+      if (prev === undefined) s.itemPrices.delete(id); else s.itemPrices.set(id, prev);
+    }
+  }
+  raisedPrices.clear();
+  lastSyncSignature = "";
+  if (core?.ShopManager) core.ShopManager.lowestUnlimitedPrices = null;
+}
+
 function apply() {
   if (!core?.ShopManager?.shopsById || core.ShopManager.shopsById.size === 0) return false;
   const enabled = isEnabled();
@@ -219,6 +310,7 @@ function apply() {
     buildChargedBases();
     core.ShopManager.lowestUnlimitedPrices = null;
     applied = true;
+    syncEdgevillePrices(true);
   } else {
     for (const [shopId, saved] of savedPolicies) {
       const policy = runtimeShop(shopId)?.definition?.getSalesPolicy?.();
@@ -228,6 +320,7 @@ function apply() {
     }
     savedPolicies.clear();
     applied = false;
+    restoreRaisedPrices();
   }
   return true;
 }
@@ -244,6 +337,7 @@ function onShopOpened(event) {
     if (SKILLING_SHOPS.includes(shopId)) changed = addStock(shopId, SKILLING_STOCK, skillingPrice);
     if (shopId === ENDGAME_SHOP) changed = addStock(shopId, ENDGAME_STOCK, (_, fixed) => fixed);
     if (shopId === UNTRADEABLES_SHOP) changed = addStock(shopId, UNTRADEABLES_STOCK, (_, fixed) => fixed);
+    syncEdgevillePrices(true);
     if (changed) {
       core.ShopManager.lowestUnlimitedPrices = null;
       core?.ShopManager?.refresh?.(shopId);
@@ -262,10 +356,6 @@ function allowDropBuyback(request) {
   const shopId = Number(request.shopId);
   if (!isBuybackShop(shopId)) return;
   const id = unNote(Number(request.itemId));
-  if (RUNES.has(id)) {
-    request.sellable = false;
-    return;
-  }
   // The shop would already take it by default (cache-sellable, or its own stock in a specialist shop) only if no
   // earlier plugin refused it: an explicit no-buyback rule (anti-flip) stays in force.
   if (request.sellable !== true && defaultSellable(shopId, Number(request.itemId))) return;
@@ -298,7 +388,21 @@ function allowEdgevilleGearBuyback(request) {
   if (!isBuybackShop(shopId)) return;
   if (!buysForCoins(shopId)) return;
   const id = unNote(Number(request.itemId));
-  if (RUNES.has(id)) return;
+  if (PARTYHATS.has(id)) {
+    // Partyhats are only bought by the Partyhat Shop for tokens; never sold to a coin shop for 0.
+    request.sellable = false;
+    return;
+  }
+  if (RUNES.has(id)) {
+    // Val (t993u): runes sell back too, on the ladder, below the cheapest coin rune shop.
+    if (request.sellable !== true && runeReference(id) > 0) request.sellable = true;
+    return;
+  }
+  if (request.sellable !== true && stockedInEdgeville(id) && referencePrice(id) > 0) {
+    // Val (t993u): every item sold by the Edgeville shops, untradeable reward/quest/tool items included.
+    request.sellable = true;
+    return;
+  }
   if (request.sellable === true) return;
   if (EDGEVILLE_UNTRADEABLE_GEAR.has(id)) {
     request.sellable = true;
@@ -354,8 +458,10 @@ let edgevilleStockCache = null;
 let edgevilleStockCheckedAt = 0;
 /** True when any Edgeville coin shop 40-48 stocks the item (cached briefly; stock is added at runtime). */
 function stockedInEdgeville(id) {
-  const now = Date.now();
-  if (!edgevilleStockCache || now - edgevilleStockCheckedAt > 5000) {
+  let sig = "";
+  for (const shopId of EDGEVILLE_COIN_SHOPS) sig += (runtimeShop(shopId)?.originalAmounts?.size ?? 0) + ",";
+  if (!edgevilleStockCache || sig !== edgevilleStockCheckedAt) {
+    edgevilleStockCheckedAt = sig;
     const set = new Set();
     for (const shopId of EDGEVILLE_COIN_SHOPS) {
       const s = runtimeShop(shopId);
@@ -425,6 +531,13 @@ function lowestShopBuyPrice(itemId) {
  * Reference price: the lowest coin-shop buy price when any coin shop stocks the item (never above it, so an
  * item bought in the cheapest shop can never be sold back for more), else the cache value.
  */
+/** Runes: the lowest coin-shop price (Edgeville-synced), else the cache value. */
+function runeReference(id) {
+  const lowest = lowestShopBuyPrice(id);
+  if (lowest != null) return lowest;
+  return Number(itemDef(id)?.getValue?.() ?? 0);
+}
+
 function referencePrice(itemId) {
   // The item itself plus any charged form paid as it (e.g. Venator bow 27610 is stocked, its uncharged base 27612 is not).
   let lowest = lowestShopBuyPrice(itemId);
@@ -446,8 +559,13 @@ function chargedFormPrice(request) {
   const shopId = Number(request.shopId);
   if (!isBuybackShop(shopId)) return;
   const id = unNote(Number(request.itemId));
-  if (RUNES.has(id)) return;
-  if (EDGEVILLE_UNTRADEABLE_GEAR.has(id)) {
+  if (RUNES.has(id)) {
+    const runePrice = ladderSellPrice(runeReference(id));
+    if (runePrice > 0) request.price = runePrice;
+    return;
+  }
+  if (EDGEVILLE_UNTRADEABLE_GEAR.has(id) || stockedInEdgeville(id)) {
+
     // Untradeable gear has no tradeable base: price it as itself (lowest coin-shop price, else cache value).
     const gearPrice = ladderSellPrice(referencePrice(id));
     if (gearPrice > 0) request.price = gearPrice;
@@ -474,6 +592,29 @@ function chargeVenatorBow(event) {
   event.player?.getInventory?.()?.refreshItems?.();
 }
 
+/**
+ * Val (t991u): the Partyhat Shop (47) buys its six partyhats back in Platinum tokens at its price - 100,000 tokens
+ * (3m -> 2.9m tokens). It only buys partyhats, and no other shop buys them for coins in a way that could flip.
+ */
+const PARTYHAT_SHOP = 47;
+const PARTYHATS = new Set([1038, 1040, 1042, 1044, 1046, 1048]);
+
+function partyhatBuyback(request) {
+  if (!request || !isEnabled() || Number(request.shopId) !== PARTYHAT_SHOP) return;
+  const id = Number(request.itemId);
+  if (id === -1 || PARTYHATS.has(unNote(id))) request.buys = true;
+}
+
+function partyhatSellPrice(request) {
+  if (!request || !isEnabled() || Number(request.shopId) !== PARTYHAT_SHOP) return;
+  const id = unNote(Number(request.itemId));
+  if (!PARTYHATS.has(id)) return;
+  const s = runtimeShop(PARTYHAT_SHOP);
+  const price = Number(s?.itemPrices?.get?.(id) ?? 0);
+  // 1 Platinum token = 1,000 gp, so the 100k gp fee is 100 tokens.
+  if (price > 0) request.price = Math.max(1, price - 100);
+}
+
 /** Asks the bow its charges the way a player does (Check). */
 function venatorCharges(item) {
   return Number(item?.getMetaValue?.(VENATOR_CHARGE_KEY) ?? 0);
@@ -498,6 +639,9 @@ module.exports = {
     api.onCustomEvent("shop:can-sell", allowEdgevilleGearBuyback);
     api.onCustomEvent("shop:sell-price", chargedFormPrice);
     api.onCustomEvent("shop:purchase", chargeVenatorBow);
+    api.onCustomEvent("shop:buys-nothing-buyback", partyhatBuyback);
+    api.onCustomEvent("shop:buys-back", partyhatBuyback);
+    api.onCustomEvent("shop:sell-price-final", partyhatSellPrice);
   },
 };
 
@@ -507,6 +651,7 @@ module.exports._test = {
   ENDGAME_SHOP, UNTRADEABLES_SHOP, VENATOR_BOW, VENATOR_BOW_UNCHARGED, VENATOR_CHARGE_KEY, VENATOR_MAX_CHARGES,
   NOXIOUS_HALBERD, DRAGON_WARHAMMER, ARANEA_BOOTS, BOOK_OF_THE_DEAD, isBuybackShop, buildChargedBases,
   EDGEVILLE_UNTRADEABLE_GEAR, allowEdgevilleGearBuyback, stockedInEdgeville,
+  syncEdgevillePrices, edgevillePriceMap, raisedPrices, EDGEVILLE_PRICE_SHOPS,
   get applied() { return applied; },
 };
 Object.assign(module.exports._test, { ladderSellPrice, lowestShopBuyPrice, referencePrice, sellPriceOfBase });

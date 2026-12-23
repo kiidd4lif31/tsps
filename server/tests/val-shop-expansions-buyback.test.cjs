@@ -221,14 +221,23 @@ test("general stores keep buysAt 85% and changePer; home shops buy any tradeable
   });
 });
 
-test("non-shop-gear untradeables stay refused (quest/reward/tool items)", () => {
-  on(() => {
-    for (const id of [25818, 6570, 28220, 21295, 10551, 11665]) {
+test("Edgeville reward/quest/tool untradeables sell back on the ladder (Val t993u), and shop 45 buys the Eye of Ayak", () => {
+  withConfig({ [SWITCH]: true, "Val:magicShopAndSalve": true, "Val:unlimitedInfernalPickaxe": true, "Val:rcEssenceAndAltarWizard": true, "Val:divineRunePouchShop": true }, () => {
+    T.apply();
+    ShopManager.open(player(), 45, true); ShopManager.open(player(), 44, true);
+    for (const id of [25818, 6570, 28220, 21295, 10551, 11665, 28951, 21791, 7462, 22109, 11773, 12018, 13243, 5509, 13116, 27281]) {
       const r = sell(GENERAL, id);
-      assert.equal(r.sold, false, id + " refused");
-      assert.ok(r.messages.some((m) => /cannot be sold/.test(m)), r.messages.join(" / "));
+      assert.equal(r.sold, true, id + " sold: " + r.messages.join(" / "));
+      const ref = T.referencePrice(id);
+      assert.ok(r.paid > 0 && r.paid < ref || (ref <= 1 && r.paid >= 0), id + " paid " + r.paid + " ref " + ref);
+      const lowest = T.lowestShopBuyPrice(id);
+      if (lowest != null) assert.ok(r.paid < lowest, id + " paid " + r.paid + " < lowest coin price " + lowest);
     }
-    assert.equal(sell(45, 31113).sold, false, "shop 45 still never buys the Eye of Ayak back");
+    assert.equal(sell(GENERAL, 6570).paid, 2400000, "Fire cape 2.5m - 100k");
+    assert.equal(sell(GENERAL, 25818).paid, 900000, "Book of the Dead 1m - 100k");
+    const eye = sell(45, 31113);
+    assert.equal(eye.sold, true, "shop 45 buys the Eye of Ayak back");
+    assert.equal(eye.paid, 74900000, "Eye of Ayak 75m - 100k");
     assert.equal(sell(48, 21006).sold, false, "shop 48 buys nothing outside its own stock");
   });
 });
@@ -259,8 +268,8 @@ test("Edgeville untradeable combat gear is bought back at the sell-back ladder p
         assert.equal(r.paid, expected, name + " at shop " + shopId);
       }
     }
-    assert.equal(sell(GENERAL, 12006).paid, 279800, "Abyssal tentacle: PK Weapon Shop 13 lists it at 289,800");
-    assert.equal(sell(GENERAL, 24271).paid, 450000, "Neitiznot faceguard: PK Armor Shop 14 lists it at 550,000");
+    assert.equal(sell(GENERAL, 12006).paid, 4900000, "Abyssal tentacle: PK Weapon Shop 13 raised to the 5m Edgeville price");
+    assert.equal(sell(GENERAL, 24271).paid, 99900000, "Neitiznot faceguard: PK Armor Shop 14 raised to the 100m Edgeville price");
   });
 });
 
@@ -268,7 +277,7 @@ test("tradeable Edgeville shop stock refused by another plugin is bought back be
   on(() => {
     const kodai = sell(41, 21006);
     assert.equal(kodai.sold, true, kodai.messages.join(" / "));
-    assert.equal(kodai.paid, 140000, "Kodai: PK Weapon Shop 13 lists it at 150,000");
+    assert.equal(kodai.paid, 29900000, "Kodai: PK Weapon Shop 13 raised to the 30m Edgeville price");
     for (const [shopId, id] of [[40, 22978], [42, 21012], [42, 11785], [41, 30070], [40, 29577]]) {
       const r = sell(shopId, id);
       assert.equal(r.sold, true, "shop " + shopId + " buys " + id + ": " + r.messages.join(" / "));
@@ -277,18 +286,19 @@ test("tradeable Edgeville shop stock refused by another plugin is bought back be
     }
     const prims = sell(45, 13239);
     assert.equal(prims.sold, true, "shop 45 buys Primordial boots back");
-    assert.equal(prims.paid, 65000, "Primordial boots stay at 65,000 while PK Armor Shop 14 sells them for 75,000");
+    assert.equal(prims.paid, 14900000, "Primordial boots: 15m Edgeville price - 100k (PK Armor Shop 14 raised from 75,000)");
   });
 });
 
-test("general stores and home shops refuse every rune with the normal refusal message", () => {
+test("general stores and home shops buy every rune back on the ladder, below the cheapest coin rune shop", () => {
   on(() => {
     for (const rune of [554, 555, 556, 557, 558, 559, 560, 561, 562, 563, 564, 565, 566, 4694, 4699, 9075, 21880, 28929, 30843]) {
       for (const shopId of [GENERAL, 1222, 41, 44]) {
-        const r = sell(shopId, rune, 10);
-        assert.equal(r.sold, false, `rune ${rune} refused by ${shopId}`);
-        assert.equal(r.paid, 0);
-        assert.ok(r.messages.includes("This item cannot be sold."), r.messages.join(" / "));
+        const r = sell(shopId, rune, 1);
+        assert.equal(r.sold, true, `rune ${rune} bought by ${shopId}: ` + r.messages.join(" / "));
+        const ref = T.lowestShopBuyPrice(rune) ?? value(rune);
+        assert.equal(r.paid, T.ladderSellPrice(ref), `rune ${rune} pays the ladder price each`);
+        assert.ok(r.paid < ref, `rune ${rune}: no flip`);
       }
     }
   });
@@ -360,11 +370,11 @@ test("sell-back ladder in shops: shop prices, charged forms, Dragon hunter lance
     assert.equal(sell(GENERAL, 22323).paid, 4_900_000, "Sanguinesti staff 5m -> 4.9m");
     // Dragon hunter lance: Edgeville Melee Shop (40) sells it at 75m, but the PK Weapon Shop (13) sells it at 300,000,
     // so the safe reference is 300,000 -> 290,000 (74.9m would let players buy it for 300k and sell it for 74.9m).
-    assert.equal(T.lowestShopBuyPrice(22978), 300_000);
+    assert.equal(T.lowestShopBuyPrice(22978), 75_000_000, "PK Weapon Shop 13 raised to the 75m Edgeville price");
     assert.equal(shop(40).itemPrices.get(22978), 75_000_000);
     const lance = sell(GENERAL, 22978);
-    assert.equal(lance.paid, 290_000, "Dragon hunter lance buyback");
-    assert.equal(sell(40, 22978).paid, 290_000, "shop 40 buys the lance back at the same safe 290,000");
+    assert.equal(lance.paid, 74_900_000, "Dragon hunter lance buyback");
+    assert.equal(sell(40, 22978).paid, 74_900_000, "shop 40 buys the lance back at 74.9m");
 
     // Anti-flip: every item stocked by any coin shop sells back below the cheapest coin-shop price.
     let checked = 0;
@@ -392,5 +402,59 @@ test("sell-back of several at once pays the ladder price for each (changePer no 
     const whip1 = sell(GENERAL, 4151).paid;
     const whip5 = sell(GENERAL, 4151, 5, "Sell 5").paid;
     assert.equal(whip5, whip1 * 5, "five whips pay 5x the ladder price");
+  });
+});
+
+test("cheaper duplicate listings in older coin shops are raised to the Edgeville price, and Edgeville gear sells back at that price - 100k", () => {
+  withConfig({ [SWITCH]: true, "Val:vannakaWeapons": true, "Val:endgameShopWeapons": true, "Val:magicShopAndSalve": true, "Val:endgameArmourBuyback": true }, () => {
+    T.apply();
+    for (const sid of [40, 41, 42, 45, 46, 48]) ShopManager.open(player(), sid, true);
+    T.syncEdgevillePrices(true);
+    const cases = [
+      [13239, "Primordial boots", 14900000], [13237, "Pegasian boots", 14900000], [13235, "Eternal boots", 14900000],
+      [26382, "Torva full helm", 999900000], [26384, "Torva platebody", 999900000], [26386, "Torva platelegs", 999900000],
+      [21018, "Ancestral hat", 149900000], [21021, "Ancestral robe top", 149900000], [21024, "Ancestral robe bottom", 149900000],
+      [27235, "Masori mask (f)", 124900000], [27238, "Masori body (f)", 124900000], [27241, "Masori chaps (f)", 124900000],
+      [22978, "Dragon hunter lance", 74900000], [21012, "Dragon hunter crossbow", 74900000], [21006, "Kodai wand", 29900000],
+      [26374, "Zaryte crossbow", 299900000], [13576, "Dragon warhammer", 29900000], [2577, "Ranger boots", 4900000],
+      [13652, "Dragon claws", 29900000], [11785, "Armadyl crossbow", 29900000], [19553, "Amulet of torture", 15900000],
+    ];
+    for (const [id, name, expected] of cases) {
+      const r = sell(GENERAL, id);
+      assert.equal(r.sold, true, name + " sold: " + r.messages.join(" / "));
+      assert.equal(r.paid, expected, name + " at the general store");
+      assert.ok(r.paid < T.lowestShopBuyPrice(id), name + " below lowest coin price");
+    }
+    assert.equal(sell(40, 13576).paid, 29900000, "Dragon warhammer at shop 40");
+    assert.equal(sell(48, 13576).paid, 30000000, "shop 48 keeps its own 100% buyback of its stock");
+    // The older shops now charge the Edgeville price, so buying there and selling back loses money.
+    const price = (sid, id) => { const s = shop(sid); const o = Number(s.itemPrices.get(id) ?? 0); return o > 0 ? o : value(id); };
+    assert.equal(price(14, 13239), 15000000, "PK Armor Shop 14 charges 15m for Primordial boots");
+    assert.equal(price(13, 22978), 75000000, "PK Weapon Shop 13 charges 75m for the lance");
+    assert.equal(price(5, 13576), 30000000, "Melee Weapon Shop 5 charges 30m for the warhammer");
+    assert.equal(price(9, 21012), 75000000, "Range Weapon Shop 9 charges 75m for the DHCB");
+  });
+});
+
+test("Partyhat Shop buys partyhats back for its token price - 100 tokens (100k gp); coin shops never take partyhats", () => {
+  withConfig({ [SWITCH]: true }, () => {
+    T.apply();
+    for (const [id, expected] of [[1044, 2999900], [1040, 2999900], [1046, 2999900], [1038, 3999900], [1048, 3999900], [1042, 4999900]]) {
+      const p = player();
+      p.getInventory().add(new Item(id, 1), false);
+      ShopManager.open(p, 47, true);
+      ShopManager.handleWidgetAction(p, { groupId: ShopManager.SIDE_INTERFACE_ID, childId: 0, buttonNum: 0, option: "Sell 1", slot: slotOf(p, id), itemId: id });
+      assert.equal(held(p, id).length, 0, id + " sold to shop 47: " + p.messages.join(" / "));
+      assert.equal(p.getInventory().getAmount(13204), expected, id + " tokens");
+    }
+    const other = player();
+    other.getInventory().add(new Item(4151, 1), false);
+    ShopManager.open(other, 47, true);
+    ShopManager.handleWidgetAction(other, { groupId: ShopManager.SIDE_INTERFACE_ID, childId: 0, buttonNum: 0, option: "Sell 1", slot: slotOf(other, 4151), itemId: 4151 });
+    assert.equal(held(other, 4151).length, 1, "shop 47 does not buy other items");
+    for (const shopId of [GENERAL, 40]) {
+      const r = sell(shopId, 1042);
+      assert.equal(r.sold, false, "partyhat not sold to coin shop " + shopId);
+    }
   });
 });
