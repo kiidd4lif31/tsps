@@ -41,7 +41,7 @@
   function readHash() {
     var params = new URLSearchParams(location.hash.replace(/^#/, ""));
     var v = params.get("view");
-    state.view = v === "bosses" ? "bosses" : v === "prestige" ? "prestige" : v === "collection-log" ? "collection-log" : "skills";
+    state.view = v === "bosses" ? "bosses" : v === "prestige" ? "prestige" : v === "collection-log" ? "collection-log" : v === "boss-rush" ? "boss-rush" : "skills";
     state.skill = params.get("skill") || "overall";
     state.boss = params.get("boss") || "";
     state.offset = Math.max(0, parseInt(params.get("offset") || "0", 10) || 0);
@@ -58,6 +58,8 @@
       params.set("view", "prestige");
     } else if (state.view === "collection-log") {
       params.set("view", "collection-log");
+    } else if (state.view === "boss-rush") {
+      params.set("view", "boss-rush");
     } else if (state.skill !== "overall") {
       params.set("skill", state.skill);
     }
@@ -76,8 +78,9 @@
     var bossView = state.view === "bosses";
     var prestigeView = state.view === "prestige";
     var clogView = state.view === "collection-log";
-    var items = clogView ? [{ key: "collection-log", name: "Collection Log" }] : prestigeView ? [{ key: "prestige", name: "Prestige" }] : bossView ? bosses : skills;
-    var current = clogView ? "collection-log" : prestigeView ? "prestige" : bossView ? state.boss : state.skill;
+    var bossRushView = state.view === "boss-rush";
+    var items = bossRushView ? [{ key: "boss-rush", name: "Boss Rush" }] : clogView ? [{ key: "collection-log", name: "Collection Log" }] : prestigeView ? [{ key: "prestige", name: "Prestige" }] : bossView ? bosses : skills;
+    var current = bossRushView ? "boss-rush" : clogView ? "collection-log" : prestigeView ? "prestige" : bossView ? state.boss : state.skill;
     list.textContent = "";
     select.textContent = "";
     items.forEach(function (item) {
@@ -311,6 +314,45 @@
     renderPager(data);
   }
 
+  function fmtTimeMs(ms) {
+    var totalMs = Math.max(0, Math.floor(Number(ms) || 0));
+    if (!totalMs) return "-";
+    var totalSec = Math.floor(totalMs / 1000);
+    var mins = Math.floor(totalSec / 60);
+    var secs = totalSec % 60;
+    var tenths = Math.floor((totalMs % 1000) / 100);
+    return mins > 0 ? mins + "m " + String(secs).padStart(2, "0") + "." + tenths + "s" : secs + "." + tenths + "s";
+  }
+
+  function renderBossRush(data) {
+    common(data);
+    table.classList.remove("boss-table");
+    headCells[3].hidden = false;
+    headCells[0].textContent = "Rank";
+    headCells[1].textContent = "Name";
+    levelHeading.textContent = "Best Wave";
+    xpHeading.textContent = "Best Time";
+    renderList();
+    var modePrefix = data.mode && data.mode !== "all" ? data.modeName + " " : "";
+    title.textContent = modePrefix + "Boss Rush Leaderboard" + (state.name ? " - \"" + state.name + "\"" : "");
+    document.title = "Hiscores - Boss Rush";
+
+    if (!data.entries.length) {
+      message(state.name ? "No Boss Rush player named \"" + state.name + "\"." : "No Boss Rush runs recorded yet.");
+    } else {
+      rows.textContent = "";
+      data.entries.forEach(function (entry) {
+        var tr = document.createElement("tr");
+        tr.appendChild(cell("td", fmt(entry.rank), "col-rank"));
+        tr.appendChild(nameCell(entry, data, function () { lookUp(entry.name); }));
+        tr.appendChild(cell("td", "Wave " + fmt(entry.bestWave), "col-level"));
+        tr.appendChild(cell("td", fmtTimeMs(entry.bestWaveTimeMs), "col-xp"));
+        rows.appendChild(tr);
+      });
+    }
+    renderPager(data);
+  }
+
   function renderBosses(data) {
     if (Array.isArray(data.bosses) && data.bosses.length) bosses = data.bosses;
     if (data.boss) state.boss = data.boss;
@@ -538,10 +580,11 @@
     var bossView = state.view === "bosses";
     var prestigeView = state.view === "prestige";
     var clogView = state.view === "collection-log";
+    var bossRushView = state.view === "boss-rush";
     var params = new URLSearchParams();
     if (bossView) {
       if (state.boss) params.set("boss", state.boss);
-    } else if (!prestigeView && !clogView) {
+    } else if (!prestigeView && !clogView && !bossRushView) {
       params.set("skill", state.skill);
     }
     params.set("limit", String(PAGE_SIZE));
@@ -549,7 +592,7 @@
     if (state.name) params.set("name", state.name);
     else if (state.offset) params.set("offset", String(state.offset));
     var span = bossView ? 3 : 4;
-    var endpoint = clogView ? "/api/hiscores/collection-log?" : prestigeView ? "/api/hiscores/prestige?" : bossView ? "/api/hiscores/bosses?" : "/api/hiscores?";
+    var endpoint = bossRushView ? "/api/hiscores/boss-rush?" : clogView ? "/api/hiscores/collection-log?" : prestigeView ? "/api/hiscores/prestige?" : bossView ? "/api/hiscores/bosses?" : "/api/hiscores?";
     fetch(endpoint + params.toString(), { headers: { Accept: "application/json" } })
       .then(function (response) {
         return response.json().then(function (body) { return { ok: response.ok, body: body }; });
@@ -561,7 +604,8 @@
           pager.hidden = true;
           return;
         }
-        if (clogView) renderCollectionLog(result.body);
+        if (bossRushView) renderBossRush(result.body);
+        else if (clogView) renderCollectionLog(result.body);
         else if (prestigeView) renderPrestige(result.body);
         else if (bossView) renderBosses(result.body);
         else render(result.body);
