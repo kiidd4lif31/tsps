@@ -248,6 +248,47 @@ function edgevillePriceMap() {
   return map;
 }
 
+/**
+ * Val (t997u): named items whose buyback should follow a chosen price (the GE price he named) instead of a cheap
+ * older-shop price or the cache value. Every coin shop selling the item below the target is raised to it at runtime,
+ * so nobody can buy it cheaper and sell it back for more. Add more named items here later.
+ */
+const NAMED_PRICE_OVERRIDES = new Map([
+  [19550, 13_800_000], // Ring of suffering (GE 13,800,000) -> buyback 13,700,000
+  [20655, 13_800_000], // Ring of suffering (r)
+  [19710, 13_800_000], // Ring of suffering (i), untradeable, sold by PK Armor Shop 14
+]);
+
+function namedOverride(id) {
+  const t = NAMED_PRICE_OVERRIDES.get(id);
+  return t > 0 ? t : null;
+}
+
+/** Raise coin-shop listings of named items to their target price. */
+function applyNamedOverrides() {
+  const shops = core?.ShopManager?.shopsById;
+  if (!shops || NAMED_PRICE_OVERRIDES.size === 0) return 0;
+  let raised = 0;
+  for (const s of shops.values()) {
+    if (!s?.originalAmounts || !s.itemPrices || !isCoinShop(s)) continue;
+    for (const raw of s.originalAmounts.keys()) {
+      const id = Number(raw);
+      const target = namedOverride(unNote(id));
+      if (target == null) continue;
+      const current = effectivePrice(s, id);
+      if (current > 0 && current < target) {
+        let saved = raisedPrices.get(s);
+        if (!saved) { saved = new Map(); raisedPrices.set(s, saved); }
+        if (!saved.has(id)) saved.set(id, s.itemPrices.has(id) ? s.itemPrices.get(id) : undefined);
+        s.itemPrices.set(id, target);
+        raised++;
+      }
+    }
+  }
+  if (raised > 0) core.ShopManager.lowestUnlimitedPrices = null;
+  return raised;
+}
+
 function syncEdgevillePrices(force = false) {
   if (!applied || !isEnabled()) return 0;
   const map = edgevillePriceMap();
@@ -259,7 +300,7 @@ function syncEdgevillePrices(force = false) {
   let sig = shops.size + "/" + map.size;
   for (const s of shops.values()) sig += ":" + (s.originalAmounts?.size ?? 0);
   for (const v of map.values()) sig += "," + v.price;
-  if (!force && sig === lastSyncSignature) return 0;
+  if (!force && sig === lastSyncSignature) { applyNamedOverrides(); return 0; }
   let raised = 0;
   for (const s of shops.values()) {
     if (!s?.originalAmounts || !s.itemPrices || !isCoinShop(s)) continue;
@@ -281,6 +322,7 @@ function syncEdgevillePrices(force = false) {
   if (raised > 0) core.ShopManager.lowestUnlimitedPrices = null;
   // Raising only sets prices, never adds stock, so the signature computed above stays valid.
   lastSyncSignature = sig;
+  applyNamedOverrides();
   return raised;
 }
 
@@ -435,6 +477,8 @@ const EDGEVILLE_UNTRADEABLE_GEAR = new Set([
   29594, // Purging staff (shop 40, 50m)
   12006, 12007, 12008, // Abyssal tentacle (shop 40, 5m)
   20657, 20659, // Ring of suffering (ri) (shop 40, 16m)
+  20655, // Ring of suffering (r)
+  19710, // Ring of suffering (i), named GE buyback
   25867, 25869, // Bow of Faerdhinen (c) (shop 46, 120m)
   25865, // Bow of Faerdhinen
   25884, 25886, 25888, 25890, 25892, 25894, 25896, // Recoloured Bow of Faerdhinen (c)
@@ -546,6 +590,8 @@ function referencePrice(itemId) {
     const p = lowestShopBuyPrice(charged);
     if (p != null) lowest = lowest == null ? p : Math.min(lowest, p);
   }
+  const named = namedOverride(itemId);
+  if (named != null) return lowest == null ? named : Math.max(lowest, named);
   if (lowest != null) return lowest;
   return Number(itemDef(itemId)?.getValue?.() ?? 0);
 }
@@ -651,7 +697,7 @@ module.exports._test = {
   ENDGAME_SHOP, UNTRADEABLES_SHOP, VENATOR_BOW, VENATOR_BOW_UNCHARGED, VENATOR_CHARGE_KEY, VENATOR_MAX_CHARGES,
   NOXIOUS_HALBERD, DRAGON_WARHAMMER, ARANEA_BOOTS, BOOK_OF_THE_DEAD, isBuybackShop, buildChargedBases,
   EDGEVILLE_UNTRADEABLE_GEAR, allowEdgevilleGearBuyback, stockedInEdgeville,
-  syncEdgevillePrices, edgevillePriceMap, raisedPrices, EDGEVILLE_PRICE_SHOPS,
+  syncEdgevillePrices, edgevillePriceMap, raisedPrices, EDGEVILLE_PRICE_SHOPS, NAMED_PRICE_OVERRIDES, applyNamedOverrides,
   get applied() { return applied; },
 };
 Object.assign(module.exports._test, { ladderSellPrice, lowestShopBuyPrice, referencePrice, sellPriceOfBase });

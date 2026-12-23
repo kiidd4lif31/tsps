@@ -458,3 +458,24 @@ test("Partyhat Shop buys partyhats back for its token price - 100 tokens (100k g
     }
   });
 });
+
+test("named GE buyback: Ring of suffering and its variants (ri untouched)", () => {
+  withConfig({ [SWITCH]: true, "Val:vannakaRingOfSuffering": true }, () => {
+    T.apply();
+    ShopManager.open(player(), 40, true);
+    T.syncEdgevillePrices(true);
+    for (const id of [19550, 20655, 19710]) {
+      for (const shopId of [GENERAL, 40]) {
+        const r = sell(shopId, id);
+        assert.equal(r.sold, true, id + " sold to " + shopId + ": " + r.messages.join(" / "));
+        assert.equal(r.paid, 13700000, id + " pays 13.8m - 100k");
+      }
+    }
+    const price = (sid, id) => { const s = shop(sid); const o = Number(s.itemPrices.get(id) ?? 0); return o > 0 ? o : value(id); };
+    assert.equal(price(14, 19550), 13800000, "PK Armor Shop 14 charges 13.8m for Ring of suffering");
+    assert.equal(price(14, 19710), 13800000, "PK Armor Shop 14 charges 13.8m for Ring of suffering (i)");
+    const ri = sell(GENERAL, 20657);
+    assert.equal(ri.sold, true);
+    assert.ok(ri.paid >= 15900000, "Ring of suffering (ri) keeps its Edgeville 16m - 100k: " + ri.paid);
+  });
+});
