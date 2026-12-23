@@ -1072,9 +1072,105 @@ function smoothedFrameRuns(
     return runs;
 }
 
+/**
+ * Baked frames of animated loc groups, kept across builds. Animated locs are the one part of a
+ * loc-only rebuild that nothing else reuses (chunk reuse only covers static locs), and baking
+ * every frame's model into the square again is what made each runtime loc change - a Zulrah
+ * toxic smoke cloud appearing or fading - rebuild the shrine's squares for most of a second,
+ * so clouds showed late and the client hitched through the smoke phase. A group's frames
+ * depend only on the loc, its model type, rotation, sequence, smoothing, ground colour rule,
+ * face profile and the buffer's texture slots and vertex layout, so they are baked once into a
+ * buffer of their own and appended, rebased, on later builds.
+ */
+type BakedLocAnimation = { fragment: SceneFragment; anim: AnimationFrames };
+let locAnimationStore: { missCount: number } | undefined;
+const bakedLocAnimations = new Map<string, BakedLocAnimation>();
+let bakedLocAnimationBytes = 0;
+const BAKED_LOC_ANIMATION_BUDGET = 96 * 1024 * 1024;
+
+function rebaseAnimationRange(range: AnimationDrawRange, indexOffset: number): AnimationDrawRange {
+    if (!range) return range;
+    // An empty frame keeps the offset it was baked at (NULL_DRAW_RANGE stays [0, 0, 0]).
+    if (range[1] <= 0 && range[0] === 0 && range[2] === 0) return range;
+    const out: AnimationDrawRange = [range[0] + indexOffset, range[1], range[2]];
+    if (range.hdParts) {
+        const byRoute: Record<number, DrawRange> = {};
+        for (const [route, span] of Object.entries(range.hdParts.byRoute)) {
+            byRoute[Number(route)] = span[1] > 0 ? [span[0] + indexOffset, span[1], span[2]] : span;
+        }
+        const base = range.hdParts.base;
+        out.hdParts = { base: rebaseAnimationRange(base, indexOffset) as DrawRange, byRoute };
+    }
+    return out;
+}
+
+function placeBakedLocAnimation(sceneBuf: SceneBuffer, baked: BakedLocAnimation): AnimationFrames {
+    const indexOffset = sceneBuf.indexByteOffset();
+    sceneBuf.appendFragment(baked.fragment);
+    const anim = baked.anim;
+    return {
+        ...anim,
+        frames: anim.frames.map((frame) => rebaseAnimationRange(frame, indexOffset)),
+        framesAlpha: anim.framesAlpha?.map((frame) => rebaseAnimationRange(frame, indexOffset)),
+    };
+}
+
 function addLocAnimationFrames(
     locModelLoader: LocModelLoader,
     sceneBuf: SceneBuffer,
+    entity: LocEntity,
+    locType: LocType,
+    smoothAnimations: boolean,
+    maxSteps: number,
+    hdGroundColor?: HdGroundObjectColor,
+    hdFaceProfile?: number,
+): AnimationFrames | undefined {
+    // Callers that hand in a stand-in buffer (tests) get the frames baked straight into it.
+    if (typeof sceneBuf.toFragment !== "function" || typeof sceneBuf.appendFragment !== "function"
+        || !sceneBuf.textureIdIndexMap || !sceneBuf.vertexBuf
+        || sceneBuf.addModelAnimFrame !== SceneBuffer.prototype.addModelAnimFrame) {
+        return bakeLocAnimationFrames(locModelLoader, sceneBuf, entity, locType, smoothAnimations, maxSteps,
+            hdGroundColor, hdFaceProfile);
+    }
+    const missCount = locAnimationStore?.missCount;
+    let textureSlots = sceneBuf.textureIdIndexMap.size;
+    for (const [id, index] of sceneBuf.textureIdIndexMap) textureSlots = (Math.imul(textureSlots, 31) + id * 4099 + index) | 0;
+    const key = [
+        locType.id, entity.type, entity.rotation, entity.seqId, smoothAnimations ? 1 : 0, maxSteps,
+        hdGroundColor ? JSON.stringify(hdGroundColor) : "", hdFaceProfile ?? "",
+        textureSlots, sceneBuf.vertexBuf.stride, Number(sceneBuf.hdMaterials), Number(sceneBuf.smoothActor),
+        Number(sceneBuf.roofCutawayGeometry),
+    ].join(",");
+    const cached = bakedLocAnimations.get(key);
+    if (cached) {
+        bakedLocAnimations.delete(key);
+        bakedLocAnimations.set(key, cached);
+        return placeBakedLocAnimation(sceneBuf, cached);
+    }
+    const bakeBuf = new SceneBuffer(sceneBuf.textureLoader, sceneBuf.textureIdIndexMap, 1024, sceneBuf.smoothActor,
+        sceneBuf.hdMaterials, sceneBuf.roofCutawayGeometry);
+    const anim = bakeLocAnimationFrames(locModelLoader, bakeBuf, entity, locType, smoothAnimations, maxSteps,
+        hdGroundColor, hdFaceProfile);
+    if (!anim) return undefined;
+    const baked = { fragment: bakeBuf.toFragment(), anim };
+    // Frames baked while a cache archive was still arriving can be incomplete: use, don't keep.
+    if (missCount === undefined || locAnimationStore?.missCount === missCount) {
+        if (bakedLocAnimationBytes + baked.fragment.byteLength <= BAKED_LOC_ANIMATION_BUDGET || bakedLocAnimations.size === 0) {
+            bakedLocAnimations.set(key, baked);
+            bakedLocAnimationBytes += baked.fragment.byteLength;
+            while (bakedLocAnimationBytes > BAKED_LOC_ANIMATION_BUDGET && bakedLocAnimations.size > 1) {
+                const oldest = bakedLocAnimations.keys().next().value as string;
+                bakedLocAnimationBytes -= bakedLocAnimations.get(oldest)!.fragment.byteLength;
+                bakedLocAnimations.delete(oldest);
+            }
+        }
+    }
+    return placeBakedLocAnimation(sceneBuf, baked);
+}
+
+function bakeLocAnimationFrames(
+    locModelLoader: LocModelLoader,
+    bakeBuf: SceneBuffer,
     entity: LocEntity,
     locType: LocType,
     smoothAnimations: boolean,
@@ -1123,8 +1219,8 @@ function addLocAnimationFrames(
             frameStarts !== undefined,
         );
         if (model) {
-            frames[i] = sceneBuf.addModelAnimFrame(model, false, undefined, doubleSided, locType.id, "loc", hdGroundColor, hdFaceProfile);
-            framesAlpha[i] = sceneBuf.addModelAnimFrame(model, true, undefined, doubleSided, locType.id, "loc", hdGroundColor, hdFaceProfile);
+            frames[i] = bakeBuf.addModelAnimFrame(model, false, undefined, doubleSided, locType.id, "loc", hdGroundColor, hdFaceProfile);
+            framesAlpha[i] = bakeBuf.addModelAnimFrame(model, true, undefined, doubleSided, locType.id, "loc", hdGroundColor, hdFaceProfile);
             if (framesAlpha[i][1] > 0) {
                 alphaFrameCount++;
             }
@@ -1139,8 +1235,8 @@ function addLocAnimationFrames(
         const model = locModelLoader.getModelAnimated(locType, entity.type, entity.rotation, -1, 0);
         if (model) {
             baseFrame = frames.length;
-            frames.push(sceneBuf.addModelAnimFrame(model, false, undefined, doubleSided, locType.id, "loc", hdGroundColor, hdFaceProfile));
-            const alpha = sceneBuf.addModelAnimFrame(model, true, undefined, doubleSided, locType.id, "loc", hdGroundColor, hdFaceProfile);
+            frames.push(bakeBuf.addModelAnimFrame(model, false, undefined, doubleSided, locType.id, "loc", hdGroundColor, hdFaceProfile));
+            const alpha = bakeBuf.addModelAnimFrame(model, true, undefined, doubleSided, locType.id, "loc", hdGroundColor, hdFaceProfile);
             framesAlpha.push(alpha);
             if (alpha[1] > 0) alphaFrameCount++;
         }
@@ -1629,6 +1725,7 @@ export class SdMapDataLoader implements RenderDataLoader<SdMapLoaderInput, SdMap
     ): Promise<RenderDataResult<SdMapData | MinimapData | undefined>> {
         if (mapProfileEnabled) console.time(`load map ${mapX},${mapY}`);
         const sparseMissesBefore = state.js5?.store.missCount;
+        locAnimationStore = state.js5?.store;
         state.sceneBuilder.mapFileLoader.setRegionReplacements(mapRegionReplacements);
 
         const locTypeLoader = state.locTypeLoader;
