@@ -8,6 +8,7 @@
  *   and strictly blocked inside the Boss Rush arena.
  * - Right-click player option (slot 4: "Boss Rush Invite") active ONLY inside the Hub and cleared on exit,
  *   plus command fallbacks (::bossrush invite/accept/decline/leaveparty).
+ * - ::teleports / Spiritual Fairy Tree: "Boss Rush Hub" (Minigames tab) lands at (3327, 4755, 0) while Val:bossRush is on.
  * - Solo & Duo (max 2 players) escalating back-to-back bosses in a private 8x8 KBD/NMZ TemplatedInstanceArea.
  * - Clickable Escape Rope (65009, cloned from 3832) at arena local (36, 5, 0) with forfeit confirmation.
  * - Safe death: NEVER loses worn or inventory items, preserves Hardcore Ironman status (itemsLost = false),
@@ -873,6 +874,55 @@ function registerCombatMethods(pluginApi) {
       pluginApi.registerNpcCombatMethodProvider(boss.id, MethodClass, { singleton: false });
     }
   }
+}
+
+// ---- Spiritual Fairy Tree / ::teleports destination ---------------------------------------------
+
+/**
+ * "Boss Rush Hub" on the ::teleports Minigames tab (Minigames group). The Edgeville Spiritual Fairy Tree
+ * opens ::teleports, so the same entry is in the tree's menu. Added to the live destination list at
+ * startup (like ValHerbiboarAndFossilIsland / ValDt2AndBloodTorva) so data/teleports.json is unchanged
+ * and every existing row keeps its id. Only listed while Val:bossRush is on.
+ */
+const TELEPORT_DESTINATION = Object.freeze({
+  key: "boss-rush-hub",
+  name: "Boss Rush Hub",
+  tab: "minigames",
+  group: "Minigames",
+  tile: [HUB_SPAWN.x, HUB_SPAWN.y, HUB_SPAWN.z],
+  icon: "castlewars_ticket",
+  description: "The Boss Rush Hub: bank up, invite a duo partner, and enter the Boss Rush Portal.",
+  terms: "boss rush hub duo solo arena waves cashout",
+});
+
+function destinationsModule() {
+  try {
+    return require("../interface/teleportinterface/Destinations.TeleportInterface");
+  } catch {
+    return null;
+  }
+}
+
+let teleportExtra = null;
+let wrappedTeleportLookups = false;
+function syncTeleportDestination() {
+  const D = destinationsModule();
+  if (!D || !Array.isArray(D.DESTINATIONS)) return false;
+  if (!wrappedTeleportLookups) {
+    const byId = D.byId, byKey = D.byKey;
+    D.byId = (id) => byId(id) ?? (isEnabled() && teleportExtra && teleportExtra.id === id ? teleportExtra : undefined);
+    D.byKey = (key) => byKey(key) ?? (isEnabled() && teleportExtra && teleportExtra.key === key ? teleportExtra : undefined);
+    wrappedTeleportLookups = true;
+  }
+  const index = D.DESTINATIONS.findIndex((d) => d.key === TELEPORT_DESTINATION.key);
+  if (isEnabled() && index < 0) {
+    teleportExtra = { ...TELEPORT_DESTINATION, tile: [...TELEPORT_DESTINATION.tile], id: D.DESTINATIONS.length + 1, tabs: [TELEPORT_DESTINATION.tab], type: "NORMAL" };
+    D.DESTINATIONS.push(teleportExtra);
+  } else if (!isEnabled() && index >= 0 && D.DESTINATIONS[index] === teleportExtra) {
+    D.DESTINATIONS.splice(index, 1);
+    teleportExtra = null;
+  }
+  return true;
 }
 
 // ---- Hub Area & Objects --------------------------------------------------------------------------
@@ -2368,6 +2418,8 @@ module.exports = {
   isInBossRush,
   partyOf,
   teleportToHub,
+  TELEPORT_DESTINATION,
+  syncTeleportDestination,
   exitHubToEdgeville,
   inviteToParty,
   acceptInvite,
@@ -2443,7 +2495,11 @@ module.exports = {
       api.registerArea(hubArea);
     }
 
+    syncTeleportDestination();
+    api.onCustomEvent?.("plugins:loaded", () => { syncTeleportDestination(); });
+
     api.onServerStartup(() => {
+      syncTeleportDestination();
       if (isEnabled()) spawnHubObjects();
     });
 

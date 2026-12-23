@@ -610,3 +610,127 @@ test("::hiscores bossrush and ::hiscores br open /hiscores/#view=boss-rush", () 
   HiscoresCmd._test.hiscores({ player, parts: ["hiscores", "br"] });
   assert.deepEqual(opened, ["/hiscores/#view=boss-rush", "/hiscores/#view=boss-rush"]);
 });
+
+test("Spiritual Fairy Tree / ::teleports lists Boss Rush Hub (Minigames) only while Val:bossRush is on, lands at (3327, 4755, 0), and updates the Hub right-click option", async () => {
+  const { Server } = require("../dist/Server");
+  Server.installProductionPathResolver();
+  const { CachePipeline } = require("../dist/game/cache/CachePipeline");
+  const { RegionManager } = require("../dist/game/collision/RegionManager");
+  await CachePipeline.initialize(path.resolve(__dirname, ".."));
+  RegionManager.init();
+
+  const TeleportInterface = require("../plugins/interface/TeleportInterface.plugin");
+  const D = require("../plugins/interface/teleportinterface/Destinations.TeleportInterface");
+  const listed = () => D.DESTINATIONS.filter((d) => d.key === "boss-rush-hub");
+
+  const teleports = [];
+  const commands = new Map();
+  const buttons = new Map();
+  const customEvents = new Map();
+  TeleportInterface.register({
+    core: {
+      ...PluginManager.getCoreApi(),
+      TeleportHandler: {
+        // Mirrors TeleportHandler.checkReqs -> destinationAllowed -> plugin onCanTeleport hooks.
+        checkReqs: (player) => {
+          const ev = { player, allow: null };
+          BossRush._test.guardTeleport(ev);
+          return ev.allow !== false;
+        },
+        teleport: (player, location, type) => { teleports.push({ location, type }); player.moveTo(location); },
+      },
+      DialogueChainBuilder: class { add() { return this; } },
+      OptionDialogue: class { setTitle() { return this; } },
+    },
+    registerCustomInterface() {},
+    persistAttribute() {},
+    registerCommand: (name, handler) => commands.set(name, handler),
+    onCustomEvent: (name, handler) => customEvents.set(name, handler),
+    onInterfaceActionButton: (ids, handler) => ids.forEach((id) => buttons.set(id, handler)),
+    emitCustomEvent: () => {},
+  });
+
+  const p = makeFakePlayer("TreeVal");
+  let interfaceId = -1;
+  const attrs = new Map();
+  const texts = new Map();
+  Object.assign(p, {
+    getAttribute: (k) => attrs.get(k),
+    setAttribute: (k, v) => attrs.set(k, v),
+    getInterfaceId: () => interfaceId,
+    setInterfaceId: (id) => { interfaceId = id; },
+    getDialogueManager: () => ({ startDialogues() {} }),
+  });
+  const sender = p.getPacketSender();
+  p.getPacketSender = () => ({
+    ...sender,
+    sendSubInterface() { return this; },
+    sendString(text, id) { texts.set(id, text); return this; },
+    sendItemOnInterface() { return this; },
+    clearItemOnInterface() { return this; },
+    sendInterfaceDisplayState() { return this; },
+    sendInterfaceRemoval() { return this; },
+  });
+  BossRush._test.attach(makeFakeApi([p]));
+  BossRush._test.setHooks({ spawnObject: () => {}, createArea: makeFakeAreaFactory([]), spawnNpc: makeFakeNpcSpawner([]) });
+
+  // Switch OFF (unset under node --test): no Boss Rush Hub destination
+  PluginManager.getPluginConfig = () => undefined;
+  BossRush.syncTeleportDestination();
+  assert.equal(listed().length, 0, "switch off: no Boss Rush Hub destination");
+  assert.equal(D.byKey("boss-rush-hub"), undefined);
+
+  PluginManager.getPluginConfig = (k) => (k === BossRush.SWITCH ? false : undefined);
+  BossRush.syncTeleportDestination();
+  assert.equal(listed().length, 0, "explicit false: no Boss Rush Hub destination");
+
+  try {
+    PluginManager.getPluginConfig = (k) => (k === BossRush.SWITCH ? true : undefined);
+    BossRush.syncTeleportDestination();
+    BossRush.syncTeleportDestination();
+    assert.equal(listed().length, 1, "added once");
+    const d = listed()[0];
+    assert.equal(d.name, "Boss Rush Hub");
+    assert.equal(d.tab, "minigames");
+    assert.equal(d.group, "Minigames");
+    assert.deepEqual(d.tile, [3327, 4755, 0]);
+    assert.equal(D.byKey("boss-rush-hub"), d);
+    assert.equal(D.byId(d.id), d, "row click resolves");
+    assert.ok((PluginManager.getCoreApi().CacheDefinitions.getObjId(d.icon) ?? -1) >= 0, "icon exists");
+    const mini = JSON.stringify(D.layouts()[D.TAB_ORDER.indexOf("minigames")]);
+    assert.ok(mini.includes(String(d.id)), "on the Minigames tab");
+    const L = new (PluginManager.getCoreApi().Location)(3327, 4755, 0);
+    assert.equal(RegionManager.blocked(L, null), false, "Hub landing is walkable");
+
+    // The Spiritual Fairy Tree opens ::teleports through "teleports:open"
+    customEvents.get("teleports:open")({ player: p });
+    p.setAttribute("teleports:tab", "minigames");
+    const { DATA_PART_COMPONENTS } = require("../plugins/interface/teleportinterface/Layout.TeleportInterface");
+    const catalog = DATA_PART_COMPONENTS.flatMap((component) => JSON.parse(texts.get(TeleportInterface._test.uid(component)) ?? "[]"));
+    assert.ok(catalog.some((row) => row.id === d.id && row.name === "Boss Rush Hub"), "tree/::teleports catalog lists Boss Rush Hub");
+
+    // Click the row to teleport
+    const { ROW_UIDS, OP } = TeleportInterface._test;
+    buttons.get(ROW_UIDS[0])({ player: p, buttonId: ROW_UIDS[0], slot: d.id, opId: OP.TELEPORT });
+    assert.equal(teleports.length, 1, "teleport started");
+    assert.deepEqual([teleports[0].location.getX(), teleports[0].location.getY(), teleports[0].location.getZ()], [3327, 4755, 0]);
+    assert.equal(BossRush.isInHub(p), true);
+    BossRush._test.syncHubOption(p); // onPlayerLocationChange
+    assert.deepEqual(p.playerOptions.at(-1), { slot: 4, opt: "Boss Rush Invite", prio: false }, "Hub invite option set on arrival");
+
+    // Inside an active arena the same destination is refused
+    const started = BossRush.startRun(p);
+    assert.equal(started.ok, true);
+    BossRush._test.syncHubOption(p);
+    assert.deepEqual(p.playerOptions.at(-1), { slot: 4, opt: "null", prio: false }, "invite option cleared in arena");
+    teleports.length = 0;
+    buttons.get(ROW_UIDS[0])({ player: p, buttonId: ROW_UIDS[0], slot: d.id, opId: OP.TELEPORT });
+    assert.equal(teleports.length, 0, "teleport to Hub refused inside an active Boss Rush arena");
+    assert.equal(BossRush.isInBossRush(p), true);
+    BossRush.leaveRun(p);
+  } finally {
+    PluginManager.getPluginConfig = () => undefined;
+    BossRush.syncTeleportDestination();
+  }
+  assert.equal(listed().length, 0, "removed again when switched off");
+});
