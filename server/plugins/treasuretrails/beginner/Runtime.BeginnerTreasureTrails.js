@@ -120,7 +120,10 @@ function advance(player, snapshot, words = {}) {
   if (!trail) return false;
   dismissUri(player);
   const completed = trail.state.completed + 1;
-  if (completed >= trail.state.length) {
+  const lenReq = { player, tier: "beginner", length: trail.state.length, minimum: 1, maximum: 3, cap: null };
+  api?.emitCustomEvent?.("treasure-trails:trail-length", lenReq);
+  const targetLength = Number.isInteger(lenReq.cap) && lenReq.cap >= 1 ? Math.min(trail.state.length, lenReq.cap) : trail.state.length;
+  if (completed >= targetLength) {
     // Exact-slot deletion matters when several generic scrolls are carried.
     player.getInventory().deleteAtSlot(trail.slot, 1);
     player.getInventory().adds(data().casket, 1);

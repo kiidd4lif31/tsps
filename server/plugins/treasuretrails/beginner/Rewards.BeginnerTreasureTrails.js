@@ -6,6 +6,7 @@ const RewardScreen = require("../CasketRewardScreen.plugin");
 const TABLE = require("../../../data/definitions/reward-caskets.json").beginner;
 const Runtime = require("./Runtime.BeginnerTreasureTrails");
 const Caskets = require("../trails/Caskets.TreasureTrails");
+const Rolls = require("../Rolls.RewardCaskets");
 const { onEntrana } = require("../../areas/entrana/Bounds.Entrana");
 const OPENING_ATTRIBUTE = "treasure-trails:opening-beginner";
 let api;
@@ -19,18 +20,34 @@ function uniqueEligible(player, now = Date.now()) {
     now - created >= TABLE.restrictions.unique_minimum_account_age_seconds * 1000;
 }
 
-function roll(random = Math.random, eligibleForUniques = true, rolls = null) {
+function uniqueBoost(player) {
+  const rules = [];
+  if (player && api) api.emitCustomEvent("drops:chance", { player, source: Rolls.UNIQUES_SOURCE, rules });
+  if (!rules.length) return () => 1;
+  return (entry) => (entry.unique
+    ? rules.reduce((boost, rule) => (rule.pattern.test(entry.name ?? "") ? boost * rule.multiplier : boost), 1)
+    : 1);
+}
+
+function roll(random = Math.random, eligibleForUniques = true, rolls = null, player = null) {
   // The published table marks unique rows. Until eligible, sample the remaining
   // canonical weights directly; no retries, invented items or empty rewards.
   // This conditional distribution is an implementation assumption, not a
   // claimed disclosure of Jagex's unpublished restricted-account algorithm.
   const entries = eligibleForUniques ? TABLE.entries : TABLE.entries.filter(entry => !entry.unique);
-  const total = eligibleForUniques ? TABLE.out_of : entries.reduce((sum, entry) => sum + entry.weight, 0);
+  let total = eligibleForUniques ? TABLE.out_of : entries.reduce((sum, entry) => sum + entry.weight, 0);
+  const multiplier = eligibleForUniques ? uniqueBoost(player) : () => 1;
+  const weights = entries.map(entry => {
+    const factor = Number(multiplier(entry));
+    const weight = Number.isFinite(factor) && factor > 1 ? entry.weight * factor : entry.weight;
+    total += weight - entry.weight;
+    return weight;
+  });
   const drops = [];
   const count = Number.isInteger(rolls) ? rolls : between(...TABLE.rolls, random);
   for (let i = 0; i < count; i++) {
     let hit = random() * total;
-    const entry = entries.find(entry => (hit -= entry.weight) < 0);
+    const entry = entries.find((row, index) => (hit -= weights[index]) < 0);
     drops.push({ itemId: entry.item_id, amount: between(...entry.quantity, random), noted: entry.noted });
   }
   return drops;
@@ -91,7 +108,7 @@ function open(event) {
       const rolls = { player, tier: "beginner", rolls: between(minimum, maximum, Math.random), minimum, maximum };
       api?.emitCustomEvent?.("treasure-trails:casket-rolls", rolls);
       const casketRolls = Number.isInteger(rolls.rolls) ? Math.max(minimum, Math.min(maximum, rolls.rolls)) : null;
-      const request = {player, tier: "beginner", completed: count, milestones: TABLE.milestones, drops: roll(Math.random, uniqueEligible(player), casketRolls), handled: false, error: null};
+      const request = {player, tier: "beginner", completed: count, milestones: TABLE.milestones, drops: roll(Math.random, uniqueEligible(player), casketRolls, player), handled: false, error: null};
       api.emitCustomEvent("treasure-trails:milestone-rewards", request);
       if (!request.handled || request.error) throw request.error ?? new Error("Beginner milestone service unavailable");
       drops = prepareDrops(request.drops);

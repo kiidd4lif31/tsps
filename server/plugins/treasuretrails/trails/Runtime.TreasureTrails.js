@@ -150,10 +150,20 @@ function trailLength(tier, random = Math.random, player = null) {
   const [minimum, maximum] = tier.length;
   const length = minimum + Math.floor(random() * (maximum - minimum + 1));
   if (!player) return length;
-  // Content may set a new trail's length within its tier's ("treasure-trails:trail-length", a league relic's shortest trails).
-  const request = { player, tier: tier.name, length, minimum, maximum };
+  // Content may set a new trail's length ("treasure-trails:trail-length", e.g. a league relic or shorter-clues server rule).
+  const request = { player, tier: tier.name, length, minimum, maximum, minAllowed: minimum, cap: null };
   api?.emitCustomEvent?.("treasure-trails:trail-length", request);
-  return Number.isInteger(request.length) ? Math.max(minimum, Math.min(maximum, request.length)) : length;
+  const floor = Number.isInteger(request.minAllowed) && request.minAllowed >= 1 ? Math.min(minimum, request.minAllowed) : minimum;
+  return Number.isInteger(request.length) ? Math.max(floor, Math.min(maximum, request.length)) : length;
+}
+
+/** Effective step cap for an existing or new trail; lets a live shorter-clues rule finish long in-progress trails on their next step. */
+function effectiveLength(tier, storedLength, player = null) {
+  if (!player) return storedLength;
+  const [minimum, maximum] = tier.length;
+  const request = { player, tier: tier.name, length: storedLength, minimum, maximum, minAllowed: minimum, cap: null };
+  api?.emitCustomEvent?.("treasure-trails:trail-length", request);
+  return Number.isInteger(request.cap) && request.cap >= 1 ? Math.min(storedLength, request.cap) : storedLength;
 }
 
 /**
@@ -172,7 +182,7 @@ function validState(tier, item, state) {
   const step = data(tier).byRow.get(state?.row);
   const [minimum, maximum] = tier.length;
   return state?.version === 1 && step && step.itemId === item.getId() && typeof state.token === "string" &&
-    Number.isInteger(state.length) && state.length >= minimum && state.length <= maximum &&
+    Number.isInteger(state.length) && state.length >= 1 && state.length <= maximum &&
     Number.isInteger(state.completed) && state.completed >= 0 && state.completed < state.length;
 }
 
@@ -338,7 +348,7 @@ function rerollLocked(tier, current, random, player) {
 /** What a finished step leaves: the next step's clue, or the casket after the last. */
 function nextItem(trail, random = Math.random, player = null) {
   const completed = trail.state.completed + 1;
-  if (completed >= trail.state.length) return { casket: true, item: new core.Item(data(trail.tier).casket, 1) };
+  if (completed >= effectiveLength(trail.tier, trail.state.length, player)) return { casket: true, item: new core.Item(data(trail.tier).casket, 1) };
   // A step's own progress (a fight, a puzzle, master's done task, Falo's song, a hot/cold target
   // and a three-part step's parts) ends with it.
   const { defeated, solved, image, taskDone, song, hotcold, previous, parts, found, ...carried } = trail.state;
@@ -351,7 +361,7 @@ function advance(player, snapshot, random = Math.random, said = {}, show = true,
   const trail = stillHeld(player, snapshot);
   if (!trail) return false;
   const inventory = player.getInventory();
-  const finalReward = trail.state.completed + 1 >= trail.state.length ? nextItem(trail, random, player) : null;
+  const finalReward = trail.state.completed + 1 >= effectiveLength(trail.tier, trail.state.length, player) ? nextItem(trail, random, player) : null;
   const mergeCasket = finalReward && inventory.getItems().some(item => item && item.getId() === finalReward.item.getId() && item.getAmount() > 0);
   if (mergeCasket) {
     // Reserve this clue's slot while checking and crediting through the shared stack-aware API.
