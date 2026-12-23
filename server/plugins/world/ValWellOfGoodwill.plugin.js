@@ -11,12 +11,12 @@
  * "all" up to what the Well still needs). The minimum donation is 100,000 GP (or exactly what is left when
  * less than 100,000 GP is needed). Every donation is announced server-wide with the progress.
  *
- * When the Well reaches 10,000,000 GP (about 2.5M each for 4 players), a 2-hour server-wide boost starts:
+ * When the Well reaches 25,000,000 GP, a 2-hour server-wide boost starts:
  * +25% XP in every skill (onCanGainExperience multiplier) and +10% Boss & Raid Drop Rate (the same
  * "npc-drops:chance" rare boss rows and boss/raid "drops:chance" unique rolls as Weekend Bonus Events).
  * Both multiply on top of the world's rates, mode boosts and Weekend Bonus Events.
- * Donations while the boost is active count toward the next fill; each further 10M GP adds 2 hours to the
- * running boost (any GP past 10M carries over to the next fill).
+ * Donations while the boost is active count toward the next fill; each further 25M GP adds 2 hours to the
+ * running boost (any GP past 25M carries over to the next fill).
  *
  * ::well (or Inspect on the Well) shows progress, the boost time left and how to donate.
  * The pool and the boost expiry are saved in data/saves/val-well-of-goodwill.json across restarts.
@@ -37,7 +37,7 @@ const WELL_NAME = "Well of Goodwill";
 const WELL = { x: 3084, y: 3502, z: 0, type: 10, face: 1, sizeX: 2, sizeY: 2 };
 const OLD_WELL = { x: 3094, y: 3502, z: 0 };
 const REGULAR_WELL_ID = 884;
-const THRESHOLD = 10_000_000;
+const THRESHOLD = 25_000_000;
 const MIN_DONATION = 100_000;
 const BOOST_MS = 2 * 60 * 60 * 1000;
 const XP_MULTIPLIER = 1.25;
@@ -344,13 +344,13 @@ function loginNotice({ player } = {}) {
 
 module.exports = {
   name: "ValWellOfGoodwill",
-  description: "Edgeville Well of Goodwill: players donate coins (::well donate); at 10,000,000 GP the server gets 2 hours of +25% XP and +10% Boss & Raid drop rate.",
+  description: "Edgeville Well of Goodwill: players donate coins (::well donate); at 25,000,000 GP the server gets 2 hours of +25% XP and +10% Boss & Raid drop rate.",
   config: {
     [SWITCH]: {
       type: "boolean",
       label: "Well of Goodwill",
       defaultText: "On for Val's live server when unset; off under the base unit tests",
-      help: "Spawns the Well of Goodwill at (3094, 3502) in Edgeville. Donations (::well donate <amount>, minimum 100,000 GP) fill it at 10,000,000 GP for 2 hours of +25% XP and +10% Boss & Raid drop rate. ::well shows the status.",
+      help: "Spawns the Well of Goodwill at (3084, 3502) in Edgeville. Donations (::well donate <amount>, minimum 100,000 GP) fill it at 25,000,000 GP for 2 hours of +25% XP and +10% Boss & Raid drop rate. ::well shows the status.",
     },
   },
   register(pluginApi) {

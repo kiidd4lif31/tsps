@@ -1,4 +1,4 @@
-// Val: Well of Goodwill in Edgeville (MAR-121). 10,000,000 GP fill, 2 hours of +25% XP and +10% Boss & Raid drop rate.
+// Val: Well of Goodwill in Edgeville (MAR-121 / MAR-155). 25,000,000 GP fill, 2 hours of +25% XP and +10% Boss & Raid drop rate.
 // Run: node --test tests/val-well-of-goodwill.test.cjs
 const assert = require("node:assert/strict");
 const { test, before, after } = require("node:test");
@@ -210,7 +210,7 @@ test("::well shows progress, and amount parsing accepts k/m shorthand", (t) => {
   resetWell();
   const p = player("Viewer");
   const lines = cmd(p);
-  assert.match(lines[0], /0 \/ 10,000,000 GP/);
+  assert.match(lines[0], /0 \/ 25,000,000 GP/);
   assert.match(lines.join(" "), /::well donate/);
   assert.equal(W.parseAmount("2.5m"), 2_500_000);
   assert.equal(W.parseAmount("500k"), 500_000);
@@ -245,28 +245,28 @@ test("donations: inventory coins only, minimum 100k, shorthand, and clear errors
   cmd(a, "donate", "500k");
   assert.equal(a.coins(), 2_500_000);
   assert.equal(W.getState().pool, 500_000);
-  assert.ok(broadcastTexts().some((m) => /Alice donated 500,000 GP\. Progress: 500,000 \/ 10,000,000 GP/.test(m)));
+  assert.ok(broadcastTexts().some((m) => /Alice donated 500,000 GP\. Progress: 500,000 \/ 25,000,000 GP/.test(m)));
   on.delete(W.SWITCH);
 });
 
-test("4 players donating 2.5m each fill the Well to 10M and start the 2-hour boost", (t) => {
+test("4 players donating 6.25m each fill the Well to 25M and start the 2-hour boost", (t) => {
   mockSwitches(t);
   on.add(W.SWITCH);
   resetWell();
   assert.equal(W.boostActive(), false);
   assert.equal(xpMultiplier(), 1);
   const names = ["P1", "P2", "P3", "P4"];
-  const players = names.map((n) => player(n, 2_500_000));
+  const players = names.map((n) => player(n, 6_250_000));
   for (const p of players.slice(0, 3)) {
-    cmd(p, "donate", "2.5m");
+    cmd(p, "donate", "6.25m");
     assert.equal(p.coins(), 0);
     assert.equal(W.boostActive(), false);
   }
-  assert.equal(W.getState().pool, 7_500_000);
+  assert.equal(W.getState().pool, 18_750_000);
   const status = cmd(player("Viewer"));
-  assert.match(status[0], /7,500,000 \/ 10,000,000 GP/);
+  assert.match(status[0], /18,750,000 \/ 25,000,000 GP/);
 
-  cmd(players[3], "donate", "2.5m");
+  cmd(players[3], "donate", "6.25m");
   assert.equal(players[3].coins(), 0);
   assert.equal(W.getState().pool, 0);
   assert.equal(W.getState().boostUntil, T0 + 2 * HOUR);
@@ -293,12 +293,12 @@ test("4 players donating 2.5m each fill the Well to 10M and start the 2-hour boo
   assert.match(active.join(" "), /ACTIVE.*2h 0m left/);
 
   // Donations while active count toward the next fill; filling again adds 2 hours.
-  const rich = player("Rich", 20_000_000);
+  const rich = player("Rich", 35_000_000);
   cmd(rich, "donate", "4m");
   assert.equal(W.getState().pool, 4_000_000);
   assert.equal(W.getState().boostUntil, T0 + 2 * HOUR);
   cmd(rich, "donate", "all");
-  assert.equal(rich.coins(), 10_000_000, "'all' only takes what the Well still needs (6m)");
+  assert.equal(rich.coins(), 10_000_000, "'all' only takes what the Well still needs (21m)");
   assert.equal(W.getState().pool, 0);
   assert.equal(W.getState().boostUntil, T0 + 4 * HOUR);
 
@@ -317,18 +317,18 @@ test("a donation above what is left only takes the remainder; the last bit under
   mockSwitches(t);
   on.add(W.SWITCH);
   resetWell();
-  const p = player("Top", 20_000_000);
-  cmd(p, "donate", "9.95m");
-  assert.equal(W.getState().pool, 9_950_000);
+  const p = player("Top", 35_000_000);
+  cmd(p, "donate", "24.95m");
+  assert.equal(W.getState().pool, 24_950_000);
   cmd(p, "donate", "50k");
   assert.equal(W.getState().pool, 0, "remaining 50k accepted below the usual minimum");
   assert.equal(p.coins(), 10_000_000);
   assert.equal(W.boostActive(), true);
 
   resetWell();
-  const q = player("Over", 20_000_000);
-  cmd(q, "donate", "15m");
-  assert.equal(q.coins(), 10_000_000, "only 10m taken");
+  const q = player("Over", 35_000_000);
+  cmd(q, "donate", "30m");
+  assert.equal(q.coins(), 10_000_000, "only 25m taken");
   assert.equal(W.boostActive(), true);
   on.delete(W.SWITCH);
 });
@@ -346,7 +346,7 @@ test("pool and boost expiry persist across a reload", (t) => {
   assert.deepEqual(W.getState(), { pool: 3_000_000, boostUntil: 0 });
 
   cmd(p, "donate", "2m");
-  cmd(player("Saver2", 5_000_000), "donate", "5m");
+  cmd(player("Saver2", 20_000_000), "donate", "20m");
   assert.equal(W.getState().boostUntil, T0 + 2 * HOUR);
   W.setStateFile(stateFile);
   assert.deepEqual(W.getState(), { pool: 0, boostUntil: T0 + 2 * HOUR });
