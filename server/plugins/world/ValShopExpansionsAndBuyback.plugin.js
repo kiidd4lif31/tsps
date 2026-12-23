@@ -16,7 +16,11 @@
  * - Edgeville Untradeables Shop (45): Book of the Dead (25818) 1,000,000, the price of the other god books there.
  *
  * Universal drop buyback:
- * - Every general store pays 85% (buysAt 850) instead of the Wiki's 40%; changePer is kept.
+ * - Every general store pays 85% (buysAt 850) instead of the Wiki's 40%; changePer is kept. The sell-back ladder
+ *   below then sets the paid price ("shop:sell-price"), so changePer no longer changes what a sale pays:
+ *   reference >= 500,000: reference - 100,000; 10,000 < reference < 500,000: reference - 10,000;
+ *   reference <= 10,000: 85% of reference. The reference is the lowest price any coin shop charges for the item,
+ *   or the cache value when no coin shop stocks it.
  * - The Edgeville home shops 40-46 buy any item, like a general store (they only bought their own stock before).
  * - A tradeable item is bought even when the cache data carries no "sellable" flag (most newer drops: Eye of Ayak
  *   (uncharged), Aranea boots, Noxious halberd, Voidwaker pieces, ...), and so is a charged, untradeable form of a
@@ -302,22 +306,69 @@ function refusedByShopRule(shopId, id, rawId) {
   return Boolean(set && (set.has(id) || set.has(rawId)));
 }
 
-/** "shop:sell-price": a charged form is paid as its tradeable base. */
+/**
+ * Sell-back ladder (Val): reference price >= 500,000 pays reference - 100,000; above 10,000 and below
+ * 500,000 pays reference - 10,000; 10,000 or less keeps the 85% rate.
+ */
+function ladderSellPrice(reference) {
+  if (!(reference > 0)) return 0;
+  if (reference >= 500_000) return Math.max(1, reference - 100_000);
+  if (reference > 10_000) return Math.max(1, reference - 10_000);
+  return Math.floor(reference * BUYBACK_RATE / 1000);
+}
+
+/**
+ * Lowest price any coin shop charges for the item (its stock price, or the cache value where the shop has no
+ * price of its own), or null when no coin shop stocks it. Limited stock counts too, so a cheap limited shop
+ * can never be a source for a higher buyback.
+ */
+function lowestShopBuyPrice(itemId) {
+  const shops = core?.ShopManager?.shopsById;
+  if (!shops) return null;
+  let lowest = null;
+  for (const s of shops.values()) {
+    if (String(s?.definition?.getCurrency?.() ?? "").toUpperCase() !== "COINS") continue;
+    if (!s.originalAmounts?.has?.(itemId)) continue;
+    const override = Number(s.itemPrices?.get?.(itemId) ?? 0);
+    const price = override > 0 ? override : Number(itemDef(itemId)?.getValue?.() ?? 0);
+    if (price > 0) lowest = lowest == null ? price : Math.min(lowest, price);
+  }
+  return lowest;
+}
+
+/**
+ * Reference price: the lowest coin-shop buy price when any coin shop stocks the item (never above it, so an
+ * item bought in the cheapest shop can never be sold back for more), else the cache value.
+ */
+function referencePrice(itemId) {
+  // The item itself plus any charged form paid as it (e.g. Venator bow 27610 is stocked, its uncharged base 27612 is not).
+  let lowest = lowestShopBuyPrice(itemId);
+  for (const [charged, base] of chargedBases) {
+    if (base !== itemId) continue;
+    const p = lowestShopBuyPrice(charged);
+    if (p != null) lowest = lowest == null ? p : Math.min(lowest, p);
+  }
+  if (lowest != null) return lowest;
+  return Number(itemDef(itemId)?.getValue?.() ?? 0);
+}
+
+/**
+ * "shop:sell-price": buyback shops pay the sell-back ladder price of the item (a charged form is priced as its
+ * tradeable base). Runs before the unlimited-resale cap, which still applies afterwards.
+ */
 function chargedFormPrice(request) {
   if (!request || !isEnabled()) return;
   const shopId = Number(request.shopId);
   if (!isBuybackShop(shopId)) return;
-  const base = chargedBases.get(unNote(Number(request.itemId)));
-  if (base == null) return;
-  const price = Number(request.price);
-  const basePrice = sellPriceOfBase(shopId, base, request.player);
-  if (basePrice > 0 && !(price >= basePrice)) request.price = basePrice;
+  const id = unNote(Number(request.itemId));
+  if (RUNES.has(id)) return;
+  const base = chargedBases.get(id) ?? id;
+  const price = sellPriceOfBase(shopId, base, request.player);
+  if (price > 0) request.price = price;
 }
 
 function sellPriceOfBase(shopId, base, player) {
-  // 85% of the base's value, the rate these shops pay.
-  const value = Number(itemDef(base)?.getValue?.() ?? 0);
-  return Math.floor(value * BUYBACK_RATE / 1000);
+  return ladderSellPrice(referencePrice(base));
 }
 
 /** "shop:purchase": a Venator bow bought from the Endgame shop comes with full charges. */
@@ -339,13 +390,13 @@ function venatorCharges(item) {
 
 module.exports = {
   name: "ValShopExpansionsAndBuyback",
-  description: "Skilling shop bars/axes/logs/fletching/raw fish, Endgame shop weapons and Aranea boots, Book of the Dead, and 85% universal drop buyback (Val).",
+  description: "Skilling shop bars/axes/logs/fletching/raw fish, Endgame shop weapons and Aranea boots, Book of the Dead, and universal drop buyback (Val): reference price minus 100,000 from 500,000 up, minus 10,000 above 10,000, 85% at 10,000 or less.",
   config: {
     [SWITCH]: {
       type: "boolean",
       label: "Shop expansions and universal drop buyback",
       defaultText: "On for Val's live server when unset; off under the base unit tests",
-      help: "Adds skilling supplies to shops 44/21, weapons and Aranea boots to shop 48, Book of the Dead to shop 45, and lets general stores and Edgeville home shops buy tradeable drops at 85% (no runes).",
+      help: "Adds skilling supplies to shops 44/21, weapons and Aranea boots to shop 48, Book of the Dead to shop 45, and lets general stores and Edgeville home shops buy tradeable drops (no runes) for the lowest shop buy price (cache value if no shop stocks it) minus 100,000 from 500,000 up, minus 10,000 above 10,000, or 85% at 10,000 or less.",
     },
   },
   register(api) {
@@ -365,3 +416,4 @@ module.exports._test = {
   NOXIOUS_HALBERD, DRAGON_WARHAMMER, ARANEA_BOOTS, BOOK_OF_THE_DEAD, isBuybackShop, buildChargedBases,
   get applied() { return applied; },
 };
+Object.assign(module.exports._test, { ladderSellPrice, lowestShopBuyPrice, referencePrice, sellPriceOfBase });

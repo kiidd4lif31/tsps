@@ -76,14 +76,14 @@ function buy(p, shopId, id, option = "Buy 1") {
 }
 
 /** Sell one of id to shopId: { paid, messages, sold } */
-function sell(shopId, id, amount = 1) {
+function sell(shopId, id, amount = 1, option = "Sell 1") {
   const p = player();
   p.getInventory().add(new Item(id, amount), false);
   ShopManager.open(p, shopId, true);
   const slot = slotOf(p, id);
   const before = p.getInventory().getAmount(COINS);
   ShopManager.handleWidgetAction(p, {
-    groupId: ShopManager.SIDE_INTERFACE_ID, childId: 0, buttonNum: 0, option: "Sell 1", slot, itemId: id,
+    groupId: ShopManager.SIDE_INTERFACE_ID, childId: 0, buttonNum: 0, option, slot, itemId: id,
   });
   const left = held(p, id).reduce((t, x) => t + x.getAmount(), 0);
   return { paid: p.getInventory().getAmount(COINS) - before, messages: [...p.messages], sold: left < amount };
@@ -197,7 +197,7 @@ test("untradeables shop 45 sells the Book of the Dead (25818) at 1,000,000", () 
   });
 });
 
-test("general stores pay 85% and keep changePer; home shops buy any tradeable drop at 85%", () => {
+test("general stores keep buysAt 85% and changePer; home shops buy any tradeable drop at the sell-back ladder price", () => {
   on(() => {
     for (const id of [GENERAL, 1005, 1222, 1362]) {
       const policy = shop(id).definition.getSalesPolicy();
@@ -214,7 +214,8 @@ test("general stores pay 85% and keep changePer; home shops buy any tradeable dr
       for (const shopId of [GENERAL, 40, 42, 43, 44, 46]) {
         const r = sell(shopId, id);
         assert.ok(r.sold, `${name} sold to shop ${shopId}: ${r.messages.join(" / ")}`);
-        assert.ok(r.paid <= pct85(id) && r.paid >= Math.floor(pct85(id) * 0.9), `${name} at shop ${shopId} pays 85% (got ${r.paid}, 85% ${pct85(id)})`);
+        const expected = T.ladderSellPrice(T.referencePrice(T.chargedBases.get(id) ?? id));
+        assert.equal(r.paid, expected, `${name} at shop ${shopId} pays the sell-back ladder price (got ${r.paid}, expected ${expected})`);
       }
     }
   });
@@ -288,5 +289,71 @@ test("Resource Buyer: items bought from a shop are not earned, so they cannot be
       assert.equal(result.sold, 0, "nothing shop-bought is bought by the Resource Buyer");
       assert.equal(p.getInventory().getAmount(COINS), coins);
     });
+  });
+});
+
+test("sell-back ladder: >= 500k pays reference - 100k, 10,001..499,999 pays reference - 10k, <= 10k keeps 85%", () => {
+  const L = T.ladderSellPrice;
+  assert.equal(L(75_000_000), 74_900_000);
+  assert.equal(L(100_000_000), 99_900_000);
+  assert.equal(L(50_000_000), 49_900_000);
+  assert.equal(L(30_000_000), 29_900_000);
+  assert.equal(L(15_000_000), 14_900_000);
+  assert.equal(L(1_000_000), 900_000);
+  assert.equal(L(500_000), 400_000, "boundary 500,000");
+  assert.equal(L(499_999), 489_999, "boundary 499,999");
+  assert.equal(L(250_000), 240_000);
+  assert.equal(L(100_000), 90_000);
+  assert.equal(L(50_000), 40_000);
+  assert.equal(L(15_000), 5_000);
+  assert.equal(L(10_001), 1, "boundary 10,001");
+  assert.equal(L(10_000), 8_500, "boundary 10,000 keeps 85%");
+  assert.equal(L(1_000), 850);
+  assert.equal(L(1), 0);
+});
+
+test("sell-back ladder in shops: shop prices, charged forms, Dragon hunter lance, anti-flip over every coin shop stock", () => {
+  on(() => {
+    T.apply();
+    // Stocked at the Endgame shop: reference is that shop price.
+    assert.equal(sell(GENERAL, 29796).paid, 49_900_000, "Noxious halberd 50m -> 49.9m");
+    assert.equal(sell(40, 29806).paid, 14_900_000, "Aranea boots 15m -> 14.9m");
+    assert.equal(sell(GENERAL, 27610).paid, 99_900_000, "Venator bow (charged form priced via its stocked form) 100m -> 99.9m");
+    assert.equal(sell(GENERAL, 27612).paid, 99_900_000, "Venator bow (uncharged) paid as the 100m stocked form");
+    assert.equal(sell(GENERAL, 22323).paid, 4_900_000, "Sanguinesti staff 5m -> 4.9m");
+    // Dragon hunter lance: Edgeville Melee Shop (40) sells it at 75m, but the PK Weapon Shop (13) sells it at 300,000,
+    // so the safe reference is 300,000 -> 290,000 (74.9m would let players buy it for 300k and sell it for 74.9m).
+    assert.equal(T.lowestShopBuyPrice(22978), 300_000);
+    assert.equal(shop(40).itemPrices.get(22978), 75_000_000);
+    const lance = sell(GENERAL, 22978);
+    assert.equal(lance.paid, 290_000, "Dragon hunter lance buyback");
+    assert.equal(sell(40, 22978).sold, false, "shop 40 still refuses the lance");
+
+    // Anti-flip: every item stocked by any coin shop sells back below the cheapest coin-shop price.
+    let checked = 0;
+    for (const s of ShopManager.shopsById.values()) {
+      if (String(s.definition.getCurrency()).toUpperCase() !== "COINS") continue;
+      for (const id of s.originalAmounts.keys()) {
+        const lowest = T.lowestShopBuyPrice(id);
+        if (lowest == null) continue;
+        const paid = T.sellPriceOfBase(GENERAL, T.chargedBases.get(id) ?? id);
+        assert.ok(paid < lowest, "item " + id + " buyback " + paid + " < lowest shop price " + lowest);
+        checked++;
+      }
+    }
+    assert.ok(checked > 500, "checked " + checked + " stocked items");
+  });
+});
+
+test("sell-back of several at once pays the ladder price for each (changePer no longer lowers it), and cheap items keep 85%", () => {
+  on(() => {
+    const one = sell(GENERAL, 1511).paid; // logs, cheap
+    assert.ok(T.referencePrice(1511) <= 10_000);
+    assert.equal(one, Math.floor(T.referencePrice(1511) * 850 / 1000), "cheap item keeps 85% of its reference price");
+    const ten = sell(GENERAL, 1511, 10, "Sell 10").paid;
+    assert.equal(ten, one * 10, "ten cheap logs pay 10x");
+    const whip1 = sell(GENERAL, 4151).paid;
+    const whip5 = sell(GENERAL, 4151, 5, "Sell 5").paid;
+    assert.equal(whip5, whip1 * 5, "five whips pay 5x the ladder price");
   });
 });
