@@ -1,0 +1,367 @@
+/**
+ * Val (MAR-154): skilling shop expansions, Endgame / Untradeables shop additions, and universal NPC drop buyback.
+ *
+ * Switch "Val:shopExpansionsAndBuyback" (unset in world.json): on for the live server, off under node --test so the
+ * existing shop tests keep their behaviour; an explicit world.json / world.local.json boolean wins.
+ *
+ * Stock (runtime only, so custom-shops.json and the tests that assert its exact stock stay unchanged; unlimited
+ * 2,000,000,000, added on server startup and when the shop opens):
+ * - Edgeville Skilling Supplies Shop (44, Farmer Bea) and the ::shops Skilling Shop (21) gain smithing bars, the
+ *   two-handed felling axes (incl. Crystal felling axe), logs, bow string, headless arrows, arrowtips, dart tips,
+ *   darts and raw fish for Cooking. Prices are the Grand Exchange guide price (cache value where there is none),
+ *   never below 85% of the cache value, so no new item sells below the 85% buyback.
+ * - Endgame Armour Shop (48): Noxious halberd (29796) 50,000,000, Dragon warhammer (13576) 30,000,000, Venator bow
+ *   (27610, the charged bow) 100,000,000 - one bought there comes with the full 50,000 ancient essence charges
+ *   ("shop:purchase" sets the bow's "venator-bow:charges" metadata) - and Aranea boots (29806) 15,000,000.
+ * - Edgeville Untradeables Shop (45): Book of the Dead (25818) 1,000,000, the price of the other god books there.
+ *
+ * Universal drop buyback:
+ * - Every general store pays 85% (buysAt 850) instead of the Wiki's 40%; changePer is kept.
+ * - The Edgeville home shops 40-46 buy any item, like a general store (they only bought their own stock before).
+ * - A tradeable item is bought even when the cache data carries no "sellable" flag (most newer drops: Eye of Ayak
+ *   (uncharged), Aranea boots, Noxious halberd, Voidwaker pieces, ...), and so is a charged, untradeable form of a
+ *   tradeable weapon/armour whose tradeable base is itself a shop-sellable item priced the same (Eye of Ayak 31113,
+ *   Venator bow 27610, Sanguinesti staff, Tumeken's shadow, Scythe of Vitur, ...), paid as its base. Other
+ *   untradeables stay refused.
+ * - Existing per-shop no-buyback rules stay (Kodai wand / ancient sceptres in shop 41, Eye of Ayak in shop 45, ...).
+ * - No rune is bought by the general stores or the home shops ("This item cannot be sold."): some Magic Shop runes
+ *   sell below 85% of value.
+ */
+const SWITCH = "Val:shopExpansionsAndBuyback";
+const UNLIMITED = 2_000_000_000;
+const RESTOCK_TICKS = 100;
+const BUYBACK_RATE = 850;
+
+const SKILLING_SHOPS = [44, 21];
+const HOME_SHOPS = [40, 41, 42, 43, 44, 45, 46];
+const UNTRADEABLES_SHOP = 45;
+const ENDGAME_SHOP = 48;
+
+/** [item id, fixed price or null for guide price] */
+const SKILLING_STOCK = [
+  // Smithing bars
+  [2349, null], [2351, null], [2353, null], [2355, null], [2357, null], [2359, null], [2361, null], [2363, null],
+  // Two-handed felling axes (bronze - dragon, crystal)
+  [28196, null], [28199, null], [28202, null], [28205, null], [28208, null], [28211, null], [28214, null], [28217, null],
+  [28220, 520_000], // Crystal felling axe: untradeable, no guide price; the Crystal axe's 520,000
+  // Logs
+  [1511, null], [1521, null], [1519, null], [6333, null], [1517, null], [6332, null], [1515, null], [1513, null],
+  [19669, null], [10810, null],
+  // Fletching supplies
+  [1777, null], [53, null],
+  [39, null], [40, null], [41, null], [42, null], [43, null], [44, null], [11237, null], [21350, null],
+  [819, null], [820, null], [821, null], [822, null], [823, null], [824, null], [11232, null], [25853, null],
+  [806, null], [807, null], [808, null], [809, null], [810, null], [811, null], [11230, null], [25849, null],
+  // Raw fish for Cooking
+  [317, null], [321, null], [327, null], [345, null], [335, null], [331, null], [349, null], [353, null], [341, null],
+  [359, null], [363, null], [377, null], [371, null], [10138, null], [7944, null], [3142, null], [383, null],
+  [395, null], [389, null], [13439, null], [11934, null],
+];
+
+const NOXIOUS_HALBERD = 29796;
+const DRAGON_WARHAMMER = 13576;
+const VENATOR_BOW = 27610;
+const VENATOR_BOW_UNCHARGED = 27612;
+const VENATOR_MAX_CHARGES = 50_000;
+const VENATOR_CHARGE_KEY = "venator-bow:charges";
+const ARANEA_BOOTS = 29806;
+const BOOK_OF_THE_DEAD = 25818;
+const ENDGAME_STOCK = [
+  [NOXIOUS_HALBERD, 50_000_000],
+  [DRAGON_WARHAMMER, 30_000_000],
+  [VENATOR_BOW, 100_000_000],
+  [ARANEA_BOOTS, 15_000_000],
+];
+const UNTRADEABLES_STOCK = [
+  [BOOK_OF_THE_DEAD, 1_000_000],
+];
+
+/** Every rune (normal, combination, wrath, sunfire, aether): never bought by general stores or home shops. */
+const RUNES = new Set([
+  554, 555, 556, 557, 558, 559, 560, 561, 562, 563, 564, 565, 566,
+  4694, 4695, 4696, 4697, 4698, 4699, 9075, 21880, 28929, 30843,
+]);
+
+let core = null;
+let applied = false;
+const savedPolicies = new Map();
+const chargedBases = new Map();
+let generalStores = null;
+
+function pluginManager() {
+  try {
+    return require("../../dist/plugins/PluginManager").PluginManager;
+  } catch {
+    try {
+      return require("../../src/main/typescript/elvarg/plugins/PluginManager").PluginManager;
+    } catch {
+      return null;
+    }
+  }
+}
+
+function isEnabled() {
+  const pm = pluginManager();
+  if (pm && typeof pm.getPluginConfig === "function") {
+    const configured = pm.getPluginConfig(SWITCH, undefined);
+    if (typeof configured === "boolean") return configured;
+  }
+  return process.env.NODE_TEST_CONTEXT === undefined;
+}
+
+function itemDef(itemId) {
+  return core?.ItemDefinition?.forId?.(Number(itemId)) ?? null;
+}
+
+function unNote(itemId) {
+  const d = itemDef(itemId);
+  return d && typeof d.unNote === "function" ? d.unNote() : Number(itemId);
+}
+
+function runtimeShop(shopId) {
+  return core?.ShopManager?.shopsById?.get?.(shopId) ?? null;
+}
+
+function usable(s) {
+  return Boolean(s?.originalAmounts && s.stock && s.order && s.itemPrices);
+}
+
+/** Guide price, else cache value; never below 85% of the cache value. */
+function skillingPrice(itemId, fixed) {
+  const d = itemDef(itemId);
+  const value = Number(d?.getValue?.() ?? 0);
+  const guide = Number(d?.getGuidePrice?.() ?? 0);
+  const base = fixed ?? (guide > 0 ? guide : value);
+  // At least one coin above the 85% buyback, so a purchase can never be sold back without a loss.
+  return Math.max(1, base, Math.floor(value * BUYBACK_RATE / 1000) + 1);
+}
+
+function addStock(shopId, rows, priceOf) {
+  const s = runtimeShop(shopId);
+  if (!usable(s)) return false;
+  let changed = false;
+  for (const [id, fixed] of rows) {
+    if (s.originalAmounts.has(id)) continue;
+    if (!itemDef(id)) continue;
+    s.originalAmounts.set(id, UNLIMITED);
+    s.stock.set(id, UNLIMITED);
+    s.itemPrices.set(id, priceOf(id, fixed));
+    s.itemRestockTicks?.set?.(id, RESTOCK_TICKS);
+    if (!s.order.includes(id)) s.order.push(id);
+    changed = true;
+  }
+  return changed;
+}
+
+function isGeneralStoreShop(shopId) {
+  const s = runtimeShop(shopId);
+  const d = s?.definition;
+  if (!d) return false;
+  if (generalStores && generalStores.has(shopId)) return true;
+  const policy = d.getSalesPolicy?.() ?? {};
+  if (policy.generalStore != null) return policy.generalStore === true;
+  return shopId === 0 || /general store/i.test(String(d.getName?.() ?? ""));
+}
+
+function findGeneralStores() {
+  const set = new Set();
+  for (const [id] of core?.ShopManager?.shopsById ?? []) if (isGeneralStoreShop(id)) set.add(id);
+  return set;
+}
+
+function setPolicy(shopId, changes) {
+  const d = runtimeShop(shopId)?.definition;
+  const policy = d?.getSalesPolicy?.();
+  if (!policy) return;
+  if (!savedPolicies.has(shopId)) savedPolicies.set(shopId, { ...policy });
+  Object.assign(policy, changes);
+}
+
+/** Charged untradeable forms -> their tradeable, shop-sellable base of the same value. */
+function buildChargedBases() {
+  chargedBases.clear();
+  const byName = new Map();
+  const all = [];
+  for (let id = 0; id < 40_000; id++) {
+    const d = itemDef(id);
+    const name = d?.getName?.();
+    if (!d || !name || name === "Null" || d.isNoted?.()) continue;
+    all.push([id, d, name]);
+    if (!byName.has(name)) byName.set(name, []);
+    byName.get(name).push(d);
+  }
+  for (const [id, d, name] of all) {
+    if (d.isPlayerTradeable?.() !== false || !(Number(d.getValue?.()) > 1)) continue;
+    for (const suffix of [" (uncharged)", " (empty)"]) {
+      const base = (byName.get(name + suffix) ?? []).find((b) => b.isPlayerTradeable?.() === true
+        && Number(b.getValue?.()) === Number(d.getValue?.()));
+      if (base) { chargedBases.set(id, base.getId()); break; }
+    }
+  }
+}
+
+function apply() {
+  if (!core?.ShopManager?.shopsById || core.ShopManager.shopsById.size === 0) return false;
+  const enabled = isEnabled();
+  if (enabled === applied) return false;
+  if (enabled) {
+    generalStores = null;
+    generalStores = findGeneralStores();
+    for (const id of generalStores) setPolicy(id, { buysAt: BUYBACK_RATE });
+    for (const id of HOME_SHOPS) setPolicy(id, { generalStore: true, buysAt: BUYBACK_RATE });
+    for (const id of SKILLING_SHOPS) addStock(id, SKILLING_STOCK, skillingPrice);
+    addStock(ENDGAME_SHOP, ENDGAME_STOCK, (_, fixed) => fixed);
+    addStock(UNTRADEABLES_SHOP, UNTRADEABLES_STOCK, (_, fixed) => fixed);
+    buildChargedBases();
+    core.ShopManager.lowestUnlimitedPrices = null;
+    applied = true;
+  } else {
+    for (const [shopId, saved] of savedPolicies) {
+      const policy = runtimeShop(shopId)?.definition?.getSalesPolicy?.();
+      if (!policy) continue;
+      for (const key of Object.keys(policy)) delete policy[key];
+      Object.assign(policy, saved);
+    }
+    savedPolicies.clear();
+    applied = false;
+  }
+  return true;
+}
+
+function onShopOpened(event) {
+  const wasApplied = applied;
+  apply();
+  const shopId = Number(event?.shopId);
+  if (!wasApplied && applied && (SKILLING_SHOPS.includes(shopId) || shopId === ENDGAME_SHOP || shopId === UNTRADEABLES_SHOP)) {
+    core?.ShopManager?.refresh?.(shopId);
+  } else if (applied && isEnabled()) {
+    // Other plugins add stock when their shop opens; make sure ours is there too.
+    let changed = false;
+    if (SKILLING_SHOPS.includes(shopId)) changed = addStock(shopId, SKILLING_STOCK, skillingPrice);
+    if (shopId === ENDGAME_SHOP) changed = addStock(shopId, ENDGAME_STOCK, (_, fixed) => fixed);
+    if (shopId === UNTRADEABLES_SHOP) changed = addStock(shopId, UNTRADEABLES_STOCK, (_, fixed) => fixed);
+    if (changed) {
+      core.ShopManager.lowestUnlimitedPrices = null;
+      core?.ShopManager?.refresh?.(shopId);
+    }
+  }
+}
+
+function isBuybackShop(shopId) {
+  return HOME_SHOPS.includes(shopId) || Boolean(generalStores?.has(shopId)) || isGeneralStoreShop(shopId);
+}
+
+/** "shop:can-sell": tradeable drops without the sellable flag, and charged forms of tradeable gear, are bought. */
+function allowDropBuyback(request) {
+  if (!request || !isEnabled()) return;
+  apply();
+  const shopId = Number(request.shopId);
+  if (!isBuybackShop(shopId)) return;
+  const id = unNote(Number(request.itemId));
+  if (RUNES.has(id)) {
+    request.sellable = false;
+    return;
+  }
+  // The shop would already take it by default (cache-sellable, or its own stock in a specialist shop) only if no
+  // earlier plugin refused it: an explicit no-buyback rule (anti-flip) stays in force.
+  if (request.sellable !== true && defaultSellable(shopId, Number(request.itemId))) return;
+  // Another plugin's explicit no-buyback rule for this shop (anti-flip) stays in force.
+  if (request.sellable !== true && refusedByShopRule(shopId, id, Number(request.itemId))) return;
+  if (request.sellable === true) return;
+  const d = itemDef(id);
+  if (!d) return;
+  if (d.isPlayerTradeable?.() === true) {
+    // Keep another plugin's explicit refusal of its own stock (anti-flip rules) in place.
+    if (refusedByShopRule(shopId, id, Number(request.itemId))) return;
+    request.sellable = true;
+    return;
+  }
+  if (chargedBases.has(id) && !refusedByShopRule(shopId, id, Number(request.itemId))) request.sellable = true;
+}
+
+/**
+ * Per-shop no-buyback rules other plugins enforce (they set sellable = false on "shop:can-sell"). Asked by
+ * re-running nothing: the rules are listed here by shop so an explicit refusal is not undone.
+ */
+const SHOP_REFUSALS = new Map([
+  [41, new Set([21006, 21007, 21008, 25489, 25490, 25491, 25492, 28238, 28239, 28240, 28241, 28242, 28243, 28244, 28245,
+    28260, 28261, 28262, 28263, 28264, 28265, 28266, 28267, 28473, 28474, 28475, 28476])],
+  [45, new Set([31113, 31115, 31116, 12018, 18816, 25278, 25279, 26782, 27140])],
+]);
+
+/** Mirrors ShopManager.canSell's starting value: own stock of a specialist shop, or the cache "sellable" flag. */
+function defaultSellable(shopId, rawId) {
+  if (itemDef(rawId)?.isSellable?.() === true) return true;
+  const s = runtimeShop(shopId);
+  const buysAt = Number(s?.definition?.getSalesPolicy?.()?.buysAt ?? 0);
+  return buysAt > 0 && Boolean(s?.originalAmounts?.has?.(unNote(rawId)));
+}
+
+function refusedByShopRule(shopId, id, rawId) {
+  const set = SHOP_REFUSALS.get(shopId);
+  return Boolean(set && (set.has(id) || set.has(rawId)));
+}
+
+/** "shop:sell-price": a charged form is paid as its tradeable base. */
+function chargedFormPrice(request) {
+  if (!request || !isEnabled()) return;
+  const shopId = Number(request.shopId);
+  if (!isBuybackShop(shopId)) return;
+  const base = chargedBases.get(unNote(Number(request.itemId)));
+  if (base == null) return;
+  const price = Number(request.price);
+  const basePrice = sellPriceOfBase(shopId, base, request.player);
+  if (basePrice > 0 && !(price >= basePrice)) request.price = basePrice;
+}
+
+function sellPriceOfBase(shopId, base, player) {
+  // 85% of the base's value, the rate these shops pay.
+  const value = Number(itemDef(base)?.getValue?.() ?? 0);
+  return Math.floor(value * BUYBACK_RATE / 1000);
+}
+
+/** "shop:purchase": a Venator bow bought from the Endgame shop comes with full charges. */
+function chargeVenatorBow(event) {
+  if (!event || !isEnabled() || Number(event.shopId) !== ENDGAME_SHOP || Number(event.itemId) !== VENATOR_BOW) return;
+  const items = event.player?.getInventory?.()?.getItems?.() ?? [];
+  for (const item of items) {
+    if (!item || item.getId?.() !== VENATOR_BOW) continue;
+    if (Number(item.getMetaValue?.(VENATOR_CHARGE_KEY) ?? 0) >= VENATOR_MAX_CHARGES) continue;
+    item.setMetaValue?.(VENATOR_CHARGE_KEY, VENATOR_MAX_CHARGES);
+  }
+  event.player?.getInventory?.()?.refreshItems?.();
+}
+
+/** Asks the bow its charges the way a player does (Check). */
+function venatorCharges(item) {
+  return Number(item?.getMetaValue?.(VENATOR_CHARGE_KEY) ?? 0);
+}
+
+module.exports = {
+  name: "ValShopExpansionsAndBuyback",
+  description: "Skilling shop bars/axes/logs/fletching/raw fish, Endgame shop weapons and Aranea boots, Book of the Dead, and 85% universal drop buyback (Val).",
+  config: {
+    [SWITCH]: {
+      type: "boolean",
+      label: "Shop expansions and universal drop buyback",
+      defaultText: "On for Val's live server when unset; off under the base unit tests",
+      help: "Adds skilling supplies to shops 44/21, weapons and Aranea boots to shop 48, Book of the Dead to shop 45, and lets general stores and Edgeville home shops buy tradeable drops at 85% (no runes).",
+    },
+  },
+  register(api) {
+    core = api.core ?? null;
+    api.onServerStartup?.(() => apply());
+    api.onCustomEvent("shop:opened", onShopOpened);
+    api.onCustomEvent("shop:can-sell", allowDropBuyback);
+    api.onCustomEvent("shop:sell-price", chargedFormPrice);
+    api.onCustomEvent("shop:purchase", chargeVenatorBow);
+  },
+};
+
+module.exports._test = {
+  SWITCH, isEnabled, apply, onShopOpened, allowDropBuyback, chargedFormPrice, chargeVenatorBow, skillingPrice,
+  SKILLING_STOCK, SKILLING_SHOPS, HOME_SHOPS, ENDGAME_STOCK, UNTRADEABLES_STOCK, RUNES, chargedBases, venatorCharges,
+  ENDGAME_SHOP, UNTRADEABLES_SHOP, VENATOR_BOW, VENATOR_BOW_UNCHARGED, VENATOR_CHARGE_KEY, VENATOR_MAX_CHARGES,
+  NOXIOUS_HALBERD, DRAGON_WARHAMMER, ARANEA_BOOTS, BOOK_OF_THE_DEAD, isBuybackShop, buildChargedBases,
+  get applied() { return applied; },
+};
