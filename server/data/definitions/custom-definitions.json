@@ -195,6 +195,21 @@
           null
         ]
       }
+    },
+    {
+      "kind": "loc",
+      "id": 65004,
+      "baseId": 46078,
+      "fields": {
+        "name": "Safe Death Retrieval Chest",
+        "actions": [
+          "Claim",
+          "Check",
+          null,
+          null,
+          null
+        ]
+      }
     }
   ]
 }
