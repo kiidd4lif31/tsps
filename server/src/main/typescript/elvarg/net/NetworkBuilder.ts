@@ -343,6 +343,24 @@ const WORLD_INTERACTIONS = new Set([
  * server's answer) and logout, which World answers on the tick itself. A logged-in player's other
  * packets wait for the start of their next turn, as live OSRS acts on input on the next tick.
  */
+
+/** Val's welcome screen switch (ValWelcomeScreen plugin): unset in world.json, on live outside node --test, off under node --test, explicit boolean wins. */
+function valWelcomeScreenEnabled(): boolean {
+  const configured = PluginManager.getPluginConfig<unknown>("Val:welcomeScreen", undefined);
+  if (typeof configured === "boolean") return configured;
+  return process.env.NODE_TEST_CONTEXT === undefined;
+}
+const VAL_WELCOME_PLAY_UID = (378 << 16) | 72;
+function isValWelcomePlayClick(packet: { widgetId?: number; buttonNum?: number }): boolean {
+  if ((packet.buttonNum ?? 1) !== 1) return false;
+  const uid = (packet.widgetId ?? -1) >>> 0;
+  if (uid === VAL_WELCOME_PLAY_UID) return true;
+  try {
+    return uid === CacheDefinitions.getComponentId("welcome_screen:esckey");
+  } catch {
+    return false;
+  }
+}
 const IMMEDIATE_PACKETS = new Set([
   "hello",
   "ping",
@@ -795,8 +813,14 @@ export class ClientConnection {
           this.receivedDuringStall.set(packet, worldInteraction ? "interaction" : "other");
           if (inventoryTarget) this.rememberHeldInventoryTarget(this.player, packet);
         }
-        this.turnPackets.push(packet);
-        continue;
+        // Val's welcome screen (MAR-148): Play/Esc on the welcome screen (378) is acted on as it
+        // arrives instead of waiting for the player's next turn, so one click leaves interface 378
+        // without the up-to-a-tick (plus tick lag) wait. Gated by Val:welcomeScreen.
+        if (!(packet.type === "widget_action" && isValWelcomePlayClick(packet) && this.turnPackets.length === 0
+              && this.stalledInput == null && valWelcomeScreenEnabled())) {
+          this.turnPackets.push(packet);
+          continue;
+        }
       }
       if (this.player) LunarSpells.expireSpellbookSwap(this.player);
       if (this.player && !NON_INPUT_PACKETS.has(packet.type)) this.player.lastInputCycle = World.getProcessCycle();
