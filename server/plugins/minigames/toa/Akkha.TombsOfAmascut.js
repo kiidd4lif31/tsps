@@ -919,7 +919,7 @@ class AkkhaRoom extends Raid.Room {
   }
 
   affected(player) {
-    return this.isStarted() && player.getHitpoints() > 0 && this.inChallenge(player);
+    return this.isStarted() && !this.dying && player.getHitpoints() > 0 && this.inChallenge(player);
   }
 
   // -------------------------------------------------------------- final stand

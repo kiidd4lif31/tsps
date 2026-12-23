@@ -226,6 +226,7 @@ class KephriRoom extends Raid.Room {
   }
 
   onComplete() {
+    this.bomberTicks = 0;
     this.clearAdds();
     this.clearDung();
     const { raid } = this;
@@ -281,7 +282,6 @@ class KephriRoom extends Raid.Room {
     this.tickOverlords(players);
     this.tickSwarms();
     this.tickAgile();
-    this.tickBombers();
     if (this.shieldTicks > 0) {
       this.tickShield();
       return;
@@ -322,7 +322,7 @@ class KephriRoom extends Raid.Room {
   }
 
   tickBombers() {
-    if (this.bomberTicks <= 0 || this.phase >= 3) return;
+    if (this.bomberTicks <= 0 || this.shieldTicks <= 0 || this.phase >= 3) return;
     if (--this.bomberTicks === 0) {
       this.bomberTicks = BOMBER_INTERVAL;
       this.bombers();
@@ -333,6 +333,7 @@ class KephriRoom extends Raid.Room {
     const { NpcIdentifiers, Animation } = Shared.core();
     const kephri = this.kephri;
     if (--this.shieldTicks === 0) {
+      this.bomberTicks = 0;
       kephri.setNpcTransformationId(NpcIdentifiers.KEPHRI);
       kephri.setUntargetable(false);
       kephri.performAnimation(new Animation(ANIMATION.AWAKE));
@@ -343,6 +344,7 @@ class KephriRoom extends Raid.Room {
       }
       return;
     }
+    this.tickBombers();
     if (--this.swarmTicks <= 0) {
       this.swarmCount++;
       this.swarmTicks = this.swarmGap(this.swarmCount);
@@ -386,7 +388,7 @@ class KephriRoom extends Raid.Room {
     this.shieldTicks = length;
     this.swarmTicks = length === SLEEP_TICKS[0] ? SWARM_FIRST_LONG_SLEEP : SWARM_FIRST;
     this.swarmCount = 0;
-    if (this.phase === 1) this.bomberTicks = BOMBER_FIRST;
+    this.bomberTicks = BOMBER_FIRST;
     kephri.setNpcTransformationId(NpcIdentifiers.KEPHRI_2);
     kephri.setUntargetable(true);
     kephri.getCombat().reset();
@@ -406,6 +408,7 @@ class KephriRoom extends Raid.Room {
   finalDeath() {
     const { Animation, NpcIdentifiers } = Shared.core();
     this.dead = true;
+    this.bomberTicks = 0;
     this.kephri.setHitpoints(1);
     this.kephri.setUntargetable(true);
     this.kephri.getCombat().reset();
@@ -497,6 +500,7 @@ class KephriRoom extends Raid.Room {
       }
       // The hit shows a tick after the explosion (227/01759, 01753: 6 of 6).
       this.later(1, () => {
+        if (this.dead || this.isCompleted()) return;
         for (const player of hit) {
           if (player.getHitpoints() > 0 && this.inChallenge(player)) this.fireballHit(player, what);
         }
@@ -552,7 +556,7 @@ class KephriRoom extends Raid.Room {
 
   /** An egg left too long: plain eggs explode, brown ones hatch an agile scarab. */
   hatch(egg) {
-    if (!this.alive(egg)) return;
+    if (this.dead || this.isCompleted() || !this.alive(egg)) return;
     const location = egg.getLocation().clone();
     this.eggs.delete(egg);
     this.despawn(egg);

@@ -458,6 +458,8 @@ class Room {
   complete() {
     if (this.isCompleted()) return;
     this.stage = STAGE.COMPLETED;
+    this.cancelTasks();
+    this.closeBossHud();
     const raid = this.raid;
     const duration = Shared.cycle() - this.startCycle;
     raid.results.push({ key: this.key, ticks: duration });
@@ -477,8 +479,6 @@ class Room {
         raid.sendCompletionMessages(player, name, duration, total);
       }
     }
-    this.cancelTasks();
-    this.closeBossHud();
     this.onComplete();
     if (isEnd) {
       Shared.api().emitCustomEvent("toa:raid-won", { raid });

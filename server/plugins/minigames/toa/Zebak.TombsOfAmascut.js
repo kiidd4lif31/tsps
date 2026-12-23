@@ -247,6 +247,7 @@ class ZebakRoom extends Raid.Room {
   }
 
   onComplete() {
+    for (const player of this.roomPlayers()) player.getPacketSender().sendCameraReset();
     this.clearAll();
     const survivors = this.deathlessPlayers();
     this.raid.completeTask(TASK.MELEE_ONLY, survivors);

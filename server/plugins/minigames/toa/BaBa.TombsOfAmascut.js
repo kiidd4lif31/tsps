@@ -181,6 +181,10 @@ class BaBaRoom extends Raid.Room {
     this.reportTasks();
   }
 
+  onPlayerLeave(player) {
+    player.getMovementQueue().setBlockMovement(false);
+  }
+
   allInvocations() {
     const on = this.settingsCache;
     return on.shaking && on.gap && on.dash && on.japes && on.faith;
@@ -528,7 +532,7 @@ class BaBaRoom extends Raid.Room {
     this.setObject(SARCOPHAGUS + 1, { ...sarcophagus.tile, z: 0 }, 10, sarcophagus.index < 4 ? 1 : 3);
     const reach = SARCOPHAGUS_REACH[Math.min(2, Math.floor(this.pathLevel() / 2))];
     this.later(SARCOPHAGUS_FIRST_SHOT - SARCOPHAGUS_INTERVAL, () => this.repeat(SARCOPHAGUS_INTERVAL, () => {
-      if (!this.baba || this.baba.getHitpoints() <= 0) return false;
+      if (this.dying || this.isCompleted() || !this.baba || this.baba.getHitpoints() <= 0) return false;
       this.graphic(GRAPHIC.SARCO_OPEN, origin, { height: 150 });
       const tiles = [];
       for (let dx = -reach.width; dx <= reach.width; dx++) {
@@ -540,6 +544,7 @@ class BaBaRoom extends Raid.Room {
       for (const tile of Shared.shuffle(tiles).slice(0, Shared.random(SARCOPHAGUS_SHOTS.min, SARCOPHAGUS_SHOTS.max))) {
         Shared.tileProjectile(this.area, origin, tile, PROJECTILE.SARCO, { duration: 90, perTile: 0, startHeight: 37, endHeight: 0, angle: 44 });
         this.later(SARCOPHAGUS_LANDS, () => {
+          if (this.dying || this.isCompleted()) return;
           this.graphic(GRAPHIC.SARCO_IMPACT, tile, { delay: 5 });
           for (const player of this.challengePlayers()) {
             if (!player.getLocation().equals(tile)) continue;

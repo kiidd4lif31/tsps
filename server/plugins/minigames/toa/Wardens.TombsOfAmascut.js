@@ -1390,6 +1390,7 @@ class WardensFinalRoom extends WardenRoomBase {
     this.floorIndex = 0;
     this.floorTicks = COLLAPSE.FIRST;
     this.diedBefore = new Set();
+    this.crystalSpawned = false;
     this.hideVoidArt();
   }
 
@@ -1431,30 +1432,46 @@ class WardensFinalRoom extends WardenRoomBase {
 
   /** The room is over the moment the Warden hits 0: the timer's stopped already (Wiki, rec 14 4507). */
   onComplete() {
-    const { Animation } = Shared.core();
+    const { Animation, HitQueue } = Shared.core();
     this.phase = 4;
+    this.skullAttack = false;
+    this.skullTimer = 0;
+    this.thunderTaken.clear();
     this.awardTasks();
     for (const siphon of this.siphons) if (siphon) this.removeSiphon(siphon);
     this.siphons = [];
     const key = this.tumeken ? "tumeken" : "elidinis";
-    DEATH_WARDEN_SPOTS.forEach((spot, index) => {
+    const deathWardens = DEATH_WARDEN_SPOTS.map((spot, index) => {
       const npc = this.spawnFixed(DEATH_WARDEN[key], spot, { scale: false, points: 0, face: FACE_NORTH });
       npc?.setUntargetable(true);
       npc?.performAnimation(new Animation(ANIMATION.DEATH_BASE + index));
+      return npc;
     });
     if (this.warden) {
+      HitQueue?.dropHitsFrom?.(this.warden);
       this.despawn(this.warden);
       this.warden = null;
     }
     const phantoms = this.phantoms;
     this.phantoms = [];
     for (const phantom of phantoms) {
+      if (phantom.npc) HitQueue?.dropHitsFrom?.(phantom.npc);
       if (phantom.id === ids().AKKHAS_PHANTOM) this.later(1, () => phantom.npc?.performAnimation(new Animation(ANIMATION.AKKHA_DEATH)));
       this.later(PHANTOMS_LEAVE, () => this.despawn(phantom.npc));
     }
     for (const player of this.roomPlayers()) this.raid.sendHud(player);
-    this.later(CRYSTAL_AFTER, () => this.setObject(Shared.core().ObjectIdentifiers.TELEPORT_CRYSTAL_3, CRYSTAL_SPOT, 10, 0));
+    this.later(CRYSTAL_AFTER, () => {
+      for (const npc of deathWardens) this.despawn(npc);
+      this.setObject(Shared.core().ObjectIdentifiers.TELEPORT_CRYSTAL_3, CRYSTAL_SPOT, 10, 0);
+      this.crystalSpawned = true;
+    });
     this.later(AMASCUT_LEAVES, () => this.amascut?.performAnimation(new Animation(ANIMATION.AMASCUT_LEAVE)));
+    this.later(AMASCUT_LEAVES + 4, () => {
+      if (this.amascut) {
+        this.despawn(this.amascut);
+        this.amascut = null;
+      }
+    });
   }
 
   /** What the fight's end decides; failures were announced as they happened. */
@@ -1497,7 +1514,11 @@ class WardensFinalRoom extends WardenRoomBase {
   // -------------------------------------------------------------- tick
 
   tick() {
-    if (!this.isStarted() || !this.alive(this.warden)) return;
+    if (!this.isStarted()) return;
+    if (!this.alive(this.warden)) {
+      if (this.phase >= 3) this.complete();
+      return;
+    }
     if (this.phase === 2) {
       this.checkThresholds();
       if (!this.skullAttack) {
@@ -1548,7 +1569,7 @@ class WardensFinalRoom extends WardenRoomBase {
     this.floorRotation = (this.floorRotation + 1) % Data.FLOOR_ATTACKS.length;
     for (const [tick, tiles] of lands) {
       this.later(tick, () => {
-        if (this.skullAttack || this.phase !== 2) return;
+        if (!this.isStarted() || this.skullAttack || this.phase !== 2) return;
         for (const location of tiles) {
           for (const player of this.challengePlayers()) if (standingOn(player, location)) this.tileHit(player, DAMAGE.SLAM, "the Warden's attack");
         }
@@ -1596,6 +1617,7 @@ class WardensFinalRoom extends WardenRoomBase {
     this.soundAll(SOUND.SKULL_SEND);
     const tiles = Data.SKULLS[players.length >= 2 ? 1 : 0][index].map(tileOf);
     this.later(2, () => {
+      if (!this.isStarted() || this.phase !== 2) return;
       for (const location of tiles) {
         this.graphic(GRAPHIC.INCOMING, location);
         Shared.tileProjectile(this.area, warden, location, PROJECTILE.SKULL, { delay: 30, duration: 90, perTile: 0, startHeight: 87, endHeight: 20, angle: 20 });
@@ -1723,6 +1745,7 @@ class WardensFinalRoom extends WardenRoomBase {
     this.soundAll(SOUND.SKULL_FAIL);
     for (const [tick, tiles] of lands) {
       this.later(tick, () => {
+        if (!this.isStarted() || this.phase >= 4) return;
         for (const location of tiles) {
           for (const player of this.challengePlayers()) {
             if (!standingOn(player, location)) continue;
@@ -1790,6 +1813,7 @@ class WardensFinalRoom extends WardenRoomBase {
     Shared.tileProjectile(this.area, npc, launch, (phantom.zebakLevelled ? PROJECTILE.ZEBAK_LEVELLED : PROJECTILE.ZEBAK)[style],
       { delay: 30, duration: 90, perTile: 0, startHeight: 50, endHeight: 125, angle: 20 });
     this.later(4, () => {
+      if (!this.isStarted() || this.phase >= 4) return;
       const helper = this.spawn(ZEBAK_HELPER, { ...ZEBAK_LAUNCH, z: Z }, { scale: false, points: 0, inert: true });
       if (helper) this.later(ZEBAK_HELPER_TICKS, () => this.despawn(helper));
       for (const player of this.challengePlayers()) {
@@ -1798,6 +1822,7 @@ class WardensFinalRoom extends WardenRoomBase {
       }
     });
     this.later(7, () => {
+      if (!this.isStarted() || this.phase >= 4) return;
       for (const player of this.challengePlayers()) {
         const hit = this.strike(npc, player, null, style, PHANTOM_DAMAGE.ZEBAK, 0);
         if (hit.getTotalDamage() > 0) this.avoidable(player, "Zebak's Phantom");
@@ -1820,6 +1845,7 @@ class WardensFinalRoom extends WardenRoomBase {
     npc.performAnimation(new Animation(phantom.magic ? ANIMATION.AKKHA_MAGE : ANIMATION.AKKHA_RANGED));
     const players = this.challengePlayers();
     this.later(2, () => {
+      if (!this.isStarted() || this.phase >= 4) return;
       for (const player of players) {
         if (!this.challengePlayers().includes(player)) continue;
         Shared.tileProjectile(this.area, npc, player, PROJECTILE.AKKHA[style], { delay: 0, duration: 78, perTile: 0, startHeight: 101, endHeight: 34, angle: 12 });
@@ -1839,6 +1865,7 @@ class WardensFinalRoom extends WardenRoomBase {
     }
     for (const location of tiles) this.graphic(this.insanity ? GRAPHIC.RUBBLE_FASTER : GRAPHIC.RUBBLE, location, { delay: 20 });
     this.later(this.insanity ? 3 : 5, () => {
+      if (!this.isStarted() || this.phase >= 4) return;
       for (const location of tiles) {
         for (const player of this.challengePlayers()) {
           if (standingOn(player, location)) this.tileHit(player, PHANTOM_DAMAGE.BABA, "Ba-Ba's Phantom");
@@ -1853,6 +1880,7 @@ class WardensFinalRoom extends WardenRoomBase {
     const launch = tileOf(KEPHRI_LAUNCH);
     Shared.tileProjectile(this.area, phantom.npc, launch, PROJECTILE.KEPHRI_LAUNCH, { delay: 39, duration: 51, perTile: 0, startHeight: 175, endHeight: 250, angle: 50 });
     this.later(3, () => {
+      if (!this.isStarted() || this.phase >= 4) return;
       const tiles = [];
       const add = (location) => {
         if (!tiles.some((other) => other.getX() === location.getX() && other.getY() === location.getY())) tiles.push(location);
@@ -1868,6 +1896,7 @@ class WardensFinalRoom extends WardenRoomBase {
       }
       for (const location of tiles) this.graphic(GRAPHIC.INCOMING, location);
       this.later(3, () => {
+        if (!this.isStarted() || this.phase >= 4) return;
         const top = this.maxHit(PHANTOM_DAMAGE.KEPHRI) * (this.aerialAssault ? PHANTOM_DAMAGE.AERIAL_ASSAULT : 1);
         for (const location of tiles) {
           if (!Shared.floorFree(this.area, location)) continue;
@@ -1923,7 +1952,7 @@ class WardensFinalRoom extends WardenRoomBase {
     const row = FLOOR_TOP_ROW - Math.floor(this.floorIndex / COLLAPSE.TICKS);
     let ticks = 0;
     const fall = () => {
-      if (ticks++ >= COLLAPSE.TICKS || this.phase !== 3 || this.floorIndex >= Data.FLOOR_COLLAPSE.length) return false;
+      if (!this.isStarted() || ticks++ >= COLLAPSE.TICKS || this.phase !== 3 || this.floorIndex >= Data.FLOOR_COLLAPSE.length) return false;
       for (const [id, type, rotation, x, y] of Data.FLOOR_COLLAPSE[this.floorIndex]) {
         const location = tile(x, y);
         if (y === row) {
@@ -1960,22 +1989,28 @@ class WardensFinalRoom extends WardenRoomBase {
     const step = (clock - (THUNDER.FIRST - 1)) % THUNDER.EVERY;
     if (step >= THUNDER.WARNING_TICKS) return;
     if (step === 0) this.thunderTaken.clear();
+    let walkable = 0;
     const open = [];
     for (let y = FLOOR_MIN.y; y <= this.floorEdge(); y++) {
       for (let x = 0; x <= 20; x++) {
         const location = tile(FLOOR_MIN.x + x, y);
+        if (!Shared.floorFree(this.area, location)) continue;
+        walkable++;
         const key = `${location.getX()},${location.getY()}`;
-        if (!this.thunderTaken.has(key) && Shared.floorFree(this.area, location)) open.push(location);
+        if (!this.thunderTaken.has(key)) open.push(location);
       }
     }
-    const count = this.floorIndex > COLLAPSE.TICKS ? THUNDER.TILES_LATE : THUNDER.TILES_EARLY;
-    const strikes = Shared.shuffle(open).slice(0, count);
+    const baseCount = this.floorIndex > COLLAPSE.TICKS ? THUNDER.TILES_LATE : THUNDER.TILES_EARLY;
+    // Cap each of the 3 staggered waves to at most ~1/3 of the standing floor so safe tiles always
+    // exist even as rows collapse (on the 9-tile final row, 3 tiles strike per wave, leaving 6 safe).
+    const waveCap = walkable <= 1 ? 0 : Math.min(baseCount, Math.max(1, Math.floor(walkable / THUNDER.WARNING_TICKS)));
+    const strikes = Shared.shuffle(open).slice(0, waveCap);
     for (const location of strikes) {
       this.graphic(GRAPHIC.THUNDER_INCOMING, location);
       this.thunderTaken.add(`${location.getX()},${location.getY()}`);
     }
     this.later(THUNDER.LAND, () => {
-      if (this.phase !== 3) return;
+      if (!this.isStarted() || this.phase !== 3) return;
       this.soundAll(SOUND.THUNDER);
       for (const location of strikes) {
         this.graphic(GRAPHIC.FINAL_THUNDER, location);
@@ -2076,6 +2111,8 @@ function wardenDowned(event) {
       npc.setHitpoints(1);
       final.startLastPhase();
     } else {
+      final.phase = 4;
+      final.cancelTasks();
       final.complete();
     }
   } else if (npc.__toaSiphon) {
