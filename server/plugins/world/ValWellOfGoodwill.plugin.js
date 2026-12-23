@@ -4,7 +4,7 @@
  * Val: Well of Goodwill in Edgeville.
  *
  * A "Well of Goodwill" (custom loc 65001, the classic 2x2 Well 884 model, with Inspect and Donate options)
- * stands at (3094, 3502, 0) in the Edgeville hub, covering (3094..3095, 3502..3503): open ground east of
+ * stands at (3084, 3502, 0) in the Edgeville hub, replacing the regular well (MAR-166), covering (3094..3095, 3502..3503): open ground east of
  * world spawn (3089, 3502), one tile west of the Emblem Trader (3096, 3503), with open walkways around it.
  *
  * Players donate coins from their inventory with ::well donate <amount> (2.5m, 500k, 2500000, 2,500,000 or
@@ -32,7 +32,11 @@ const SWITCH = "Val:wellOfGoodwill";
 const WELL_ID = 65001;
 const WELL_BASE_ID = 884;
 const WELL_NAME = "Well of Goodwill";
-const WELL = { x: 3094, y: 3502, z: 0, type: 10, face: 1, sizeX: 2, sizeY: 2 };
+// MAR-166: the Well of Goodwill replaces the regular Edgeville well (884) at (3084, 3502, 0); it used to
+// stand at (3094, 3502, 0), north of the bank.
+const WELL = { x: 3084, y: 3502, z: 0, type: 10, face: 1, sizeX: 2, sizeY: 2 };
+const OLD_WELL = { x: 3094, y: 3502, z: 0 };
+const REGULAR_WELL_ID = 884;
 const THRESHOLD = 10_000_000;
 const MIN_DONATION = 100_000;
 const BOOST_MS = 2 * 60 * 60 * 1000;
@@ -272,6 +276,16 @@ function spawnWell(core) {
   if (!isEnabled() || !core) return false;
   const { GameObject, Location, ObjectManager, RegionManager, MapObjects } = core;
   if (RegionManager?.loadMapFiles) RegionManager.loadMapFiles(WELL.x, WELL.y);
+  // Remove the regular well (and a copy left at the old spot by an earlier layout) before placing ours.
+  if (MapObjects) {
+    for (const [wx, wy, id] of [[WELL.x, WELL.y, REGULAR_WELL_ID], [OLD_WELL.x, OLD_WELL.y, WELL_ID]]) {
+      for (const obj of [...(MapObjects.getObjectsAt(new Location(wx, wy, WELL.z), null) || [])]) {
+        if (obj && obj.getId() === id && obj.getLocation().getX() === wx && obj.getLocation().getY() === wy) {
+          ObjectManager.deregister(obj, true);
+        }
+      }
+    }
+  }
   if (MapObjects && wellsAt(MapObjects, Location).length > 0) return true;
   ObjectManager.register(new GameObject(WELL_ID, new Location(WELL.x, WELL.y, WELL.z), WELL.type, WELL.face, null), true);
   return true;
@@ -350,7 +364,7 @@ module.exports = {
     pluginApi.onObjectInteraction(WELL_NAME, { Inspect: inspectWell, Donate: donateWell });
   },
   _test: {
-    SWITCH, WELL_ID, WELL_BASE_ID, WELL_NAME, WELL, THRESHOLD, MIN_DONATION, BOOST_MS, XP_MULTIPLIER, BOSS_DROP_MULTIPLIER,
+    SWITCH, WELL_ID, WELL_BASE_ID, WELL_NAME, WELL, OLD_WELL, REGULAR_WELL_ID, THRESHOLD, MIN_DONATION, BOOST_MS, XP_MULTIPLIER, BOSS_DROP_MULTIPLIER,
     isEnabled, loadState, saveState, parseAmount, statusLines, command, donate, spawnWell, isOurWell, inspectWell, donateWell,
     experience, npcDropChance, dropChance, boostActive, loginNotice,
     getState: () => ({ ...state }),

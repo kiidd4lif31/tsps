@@ -28,8 +28,11 @@ const world = JSON.parse(fs.readFileSync(path.join(DEFINITIONS, "world.json"), "
 const COINS = 995;
 const HOUR = 60 * 60 * 1000;
 const T0 = Date.parse("2026-12-18T12:00:00Z");
-const WELL = [3094, 3502];
-const footprint = [[3094, 3502], [3095, 3502], [3094, 3503], [3095, 3503]];
+// MAR-166: the Well of Goodwill replaces the regular Edgeville well (884) at (3084, 3502); it used to stand at (3094, 3502).
+const WELL = [3084, 3502];
+const footprint = [[3084, 3502], [3085, 3502], [3084, 3503], [3085, 3503]];
+const OLD_FOOTPRINT = [[3094, 3502], [3095, 3502], [3094, 3503], [3095, 3503]];
+const objsAt = (x, y) => [...(MapObjects.getObjectsAt(new Location(x, y, 0), null) || [])].filter((o) => o.getLocation().getX() === x && o.getLocation().getY() === y);
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "val-well-"));
 let stateFile = path.join(tmpDir, "well.json");
@@ -154,9 +157,10 @@ test("the Well of Goodwill spawns in Edgeville on open ground without overlappin
   assert.deepEqual(def.getActions().filter(Boolean), ["Inspect", "Donate"]);
   assert.deepEqual([def.getSizeX(), def.getSizeY()], [2, 2]);
 
+  // Before the Well spawns, the regular well (884) stands on (3084, 3502) and blocks its 2x2 footprint.
+  assert.ok(objsAt(3084, 3502).some((o) => o.getId() === 884), "regular well 884 at (3084, 3502) before spawn");
   for (const [x, y] of footprint) {
-    assert.equal(RegionManager.blocked(new Location(x, y, 0), null), false, "open before spawn " + x + "," + y);
-    assert.deepEqual(MapObjects.getObjectsAt(new Location(x, y, 0), null) || [], [], "no object before spawn " + x + "," + y);
+    assert.equal(RegionManager.blocked(new Location(x, y, 0), null), true, "regular well blocks " + x + "," + y);
   }
 
   on.add(W.SWITCH);
@@ -165,14 +169,20 @@ test("the Well of Goodwill spawns in Edgeville on open ground without overlappin
   const wells = wellsAt();
   assert.equal(wells.length, 1);
   assert.equal(wells[0].getType(), 10);
+  // MAR-166: the regular well is gone, and nothing is left on the Well's old spot north of the bank.
+  for (const [x, y] of footprint) assert.ok(!objsAt(x, y).some((o) => o.getId() === 884), "regular well removed " + x + "," + y);
+  for (const [x, y] of OLD_FOOTPRINT) {
+    assert.ok(!objsAt(x, y).some((o) => o.getId() === W.WELL_ID), "no Well of Goodwill left at " + x + "," + y);
+    assert.equal(RegionManager.blocked(new Location(x, y, 0), null), false, "old Well spot open " + x + "," + y);
+  }
   for (const [x, y] of footprint) assert.ok(RegionManager.blocked(new Location(x, y, 0), null), "well blocks " + x + "," + y);
 
   // Walkways stay open on every side of the Well.
   for (const y of [3502, 3503]) {
-    assert.equal(RegionManager.blocked(new Location(3093, y, 0), null), false, "west 3093," + y);
-    assert.equal(RegionManager.blocked(new Location(3096, y, 0), null), false, "east 3096," + y);
+    assert.equal(RegionManager.blocked(new Location(3083, y, 0), null), false, "west 3083," + y);
+    assert.equal(RegionManager.blocked(new Location(3086, y, 0), null), false, "east 3086," + y);
   }
-  for (const x of [3094, 3095]) {
+  for (const x of [3084, 3085]) {
     assert.equal(RegionManager.blocked(new Location(x, 3501, 0), null), false, "south " + x + ",3501");
     assert.equal(RegionManager.blocked(new Location(x, 3504, 0), null), false, "north " + x + ",3504");
   }

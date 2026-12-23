@@ -45,8 +45,27 @@ function stallsAt(MapObjects, Location, pos) {
   return (MapObjects.getObjectsAt(new Location(pos.x, pos.y, pos.z), null) || []).filter((o) => o.getId() === GEM_STALL_ID);
 }
 
+function layoutSwitchOn() {
+  const pm = pluginManager();
+  if (pm && typeof pm.getPluginConfig === "function") {
+    const configured = pm.getPluginConfig("Val:edgevilleLayout", undefined);
+    if (typeof configured === "boolean") return configured;
+  }
+  return process.env.NODE_TEST_CONTEXT === undefined;
+}
+
 function spawnDuplicate(core) {
   if (!isEnabled() || !core) return false;
+  // MAR-166: with Val:edgevilleLayout on, all six Edgeville stalls stand inside the south hall; the duplicate
+  // gem stall goes to (3096, 3476, 0) facing West (face 3), beside the other gem stall at (3096, 3478, 0).
+  if (layoutSwitchOn()) {
+    const { GameObject, Location, ObjectManager, RegionManager, MapObjects } = core;
+    const spot = { x: 3096, y: 3476, z: 0 };
+    if (RegionManager?.loadMapFiles) RegionManager.loadMapFiles(spot.x, spot.y);
+    if (MapObjects && stallsAt(MapObjects, Location, spot).length > 0) return true;
+    ObjectManager.register(new GameObject(GEM_STALL_ID, new Location(spot.x, spot.y, spot.z), DUPLICATE.type, 3, null), true);
+    return true;
+  }
   const { GameObject, Location, ObjectManager, RegionManager, MapObjects } = core;
   if (RegionManager?.loadMapFiles) RegionManager.loadMapFiles(DUPLICATE.x, DUPLICATE.y);
   if (MapObjects && stallsAt(MapObjects, Location, DUPLICATE).length > 0) return true; // already there

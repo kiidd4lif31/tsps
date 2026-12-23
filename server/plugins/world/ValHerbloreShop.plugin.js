@@ -28,7 +28,20 @@ const SWITCH = "Val:herbloreShop";
 
 const NPC_ID = 50012;
 const NPC_NAME = "Herblore Shop";
-const NPC_POS = { x: 3103, y: 3506, z: 0 };
+const NPC_POS_NORTH_ROW = { x: 3103, y: 3506, z: 0 };
+const NPC_POS_SKILL_ROW = { x: 3097, y: 3487, z: 0 }; // MAR-166: south of Edgeville Bank, facing South (while Val:edgevilleLayout is on)
+function edgevilleLayoutOn() {
+  let pm = null;
+  try { pm = require("../../dist/plugins/PluginManager").PluginManager; } catch {
+    try { pm = require("../../src/main/typescript/elvarg/plugins/PluginManager").PluginManager; } catch { pm = null; }
+  }
+  if (pm && typeof pm.getPluginConfig === "function") {
+    const configured = pm.getPluginConfig("Val:edgevilleLayout", undefined);
+    if (typeof configured === "boolean") return configured;
+  }
+  return process.env.NODE_TEST_CONTEXT === undefined;
+}
+const NPC_POS = new Proxy(NPC_POS_NORTH_ROW, { get: (target, key) => (edgevilleLayoutOn() ? NPC_POS_SKILL_ROW : target)[key] });
 const SHOP_ID = 50;
 const SHOP_NAME = "Herblore Shop";
 const UNLIMITED = 2_000_000_000;

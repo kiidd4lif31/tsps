@@ -111,7 +111,7 @@ test("NPC 50012 Herblore Shop is defined with Talk-to and Trade", () => {
   assert.deepEqual(def.getActions().filter(Boolean), ["Talk-to", "Trade"]);
 });
 
-test("the Herblore Shop NPC spawns at (3103, 3506) on a walkable tile, alone, shoulder to shoulder with the row", () => {
+test("the Herblore Shop NPC spawns at (3097, 3487) on a walkable tile, alone, shoulder to shoulder with the MAR-166 skilling row south of the bank", () => {
   setSwitch(true);
   switches.set("Val:edgevilleLayout", true);
   try {
@@ -120,13 +120,14 @@ test("the Herblore Shop NPC spawns at (3103, 3506) on a walkable tile, alone, sh
     V.spawnNpc();
     const live = Array.from(World.getNpcs()).filter(Boolean);
     const at = (x, y) => live.filter((n) => n.getLocation().getX() === x && n.getLocation().getY() === y && n.getLocation().getZ() === 0);
-    const mine = at(3103, 3506);
-    assert.equal(mine.length, 1, "one NPC on 3103,3506");
+    const mine = at(3097, 3487);
+    assert.equal(mine.length, 1, "one NPC on 3097,3487");
+    assert.equal(at(3103, 3506).length, 0, "old north-row tile 3103,3506 empty");
     assert.equal(mine[0].getId(), 50012);
-    assert.ok(at(3102, 3506).length <= 1, "at most the Skilling Reward Shop beside it");
-    const L = new Location(3103, 3506, 0);
+    assert.ok(at(3096, 3487).length <= 1, "at most the Skilling Reward Shop beside it");
+    const L = new Location(3097, 3487, 0);
     assert.equal(RegionManager.blocked(L, null), false, "walkable");
-    assert.equal(RegionManager.blocked(new Location(3103, 3505, 0), null), false, "walkway south open");
+    assert.equal(RegionManager.blocked(new Location(3097, 3486, 0), null), false, "walkway south open");
     const deco = (o) => [673, 1257, 1258, 1259, 1838, 1844, 1902, 37434].includes(o.getId());
     assert.ok((MapObjects.getObjectsAt(L, null) || []).every(deco), "no blocking object");
   } finally {

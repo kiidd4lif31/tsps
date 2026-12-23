@@ -329,7 +329,7 @@ test("shop 44 sells the Barbarian rod (11323) for 5,000 and stocks feathers (314
 
 const buyers = () => Array.from(World.getNpcs()).filter((n) => n && n.getId() === V.BUYER_ID);
 
-test("Resource Buyer NPC 50010 is defined, spawns once at (3100, 3506), shoulder to shoulder next to the Unique Grinder, with no overlap", () => {
+test("Resource Buyer NPC 50010 is defined, spawns once at (3094, 3487) in the MAR-166 skilling row south of the bank, shoulder to shoulder next to Farmer Bea, with no overlap", () => {
   const def = NpcDefinition.forId(50010);
   assert.equal(def.getName(), "Resource Buyer");
   assert.deepEqual(def.getActions().filter(Boolean), ["Talk-to", "Sell-all", "Trade"]);
@@ -348,18 +348,21 @@ test("Resource Buyer NPC 50010 is defined, spawns once at (3100, 3506), shoulder
   V.spawnBuyer();
   const list = buyers();
   assert.equal(list.length, 1);
-  assert.deepEqual([list[0].getLocation().getX(), list[0].getLocation().getY(), list[0].getLocation().getZ()], [3100, 3506, 0]);
+  assert.deepEqual([list[0].getLocation().getX(), list[0].getLocation().getY(), list[0].getLocation().getZ()], [3094, 3487, 0]);
 
-  const [x, y] = [3100, 3506];
+  const [x, y] = [3094, 3487];
   assert.equal(RegionManager.blocked(new Location(x, y, 0), null), false, "walkable");
-  // Same shop-row scenery as the Unique Grinder's tile (3099, 3506): only the row's wall/roof decoration objects.
+  // South of the bank: no objects on the tile.
   const deco = (o) => [1257, 1258, 1259, 1838, 1902].includes(o.getId());
   assert.ok((MapObjects.getObjectsAt(new Location(x, y, 0), null) || []).every(deco), "no blocking object on the tile");
-  const grinder = Array.from(World.getNpcs()).find((n) => n && n.getId() === 50006);
-  assert.ok(grinder, "Unique Grinder spawned by the layout");
-  assert.deepEqual([grinder.getLocation().getX(), grinder.getLocation().getY()], [3099, 3506], "Unique Grinder at (3099, 3506)");
-  assert.equal(Math.abs(grinder.getLocation().getX() - x) + Math.abs(grinder.getLocation().getY() - y), 1, "buyer right next to the grinder");
-  // The tile south (the shop-row walkway) is open so players can reach it.
+  const f = list[0].getFace?.();
+  assert.equal(f?.direction?.id ?? f, 6, "buyer faces South");
+  // MAR-166: Farmer Bea stands right next to the buyer in the skilling row.
+  const grinder = Array.from(World.getNpcs()).find((n) => n && n.getId() === 3218);
+  assert.ok(grinder, "Farmer Bea spawned by the layout");
+  assert.deepEqual([grinder.getLocation().getX(), grinder.getLocation().getY()], [3093, 3487], "Farmer Bea at (3093, 3487)");
+  assert.equal(Math.abs(grinder.getLocation().getX() - x) + Math.abs(grinder.getLocation().getY() - y), 1, "buyer right next to Farmer Bea");
+  // The tile south (the skilling-row walkway) is open so players can reach it.
   for (const [nx, ny] of [[x, y - 1]]) {
     assert.equal(RegionManager.blocked(new Location(nx, ny, 0), null), false, "open " + nx + "," + ny);
   }
@@ -369,11 +372,9 @@ test("Resource Buyer NPC 50010 is defined, spawns once at (3100, 3506), shoulder
       if ((npc.level ?? 0) === 0) occupied.set(npc.x + "," + npc.y, npc.name);
     }
   }
-  for (let sx = 3090; sx <= 3097; sx++) occupied.set(sx + ",3506", "shop row");
-  occupied.set("3098,3506", "Farmer Bea");
-  occupied.set("3099,3506", "Unique Grinder");
-  occupied.set("3101,3506", "Runecrafting Wizard");
-  occupied.set("3102,3506", "Skilling Reward Shop");
+  // MAR-166: the north row (y=3506) is cleared; PvM shops at x=3084, skilling shops at y=3487.
+  for (let sy = 3490; sy <= 3496; sy++) occupied.set("3084," + sy, "PvM shop row");
+  for (let sx = 3091; sx <= 3097; sx++) if (sx !== 3094) occupied.set(sx + ",3487", "skilling shop row");
   // npc-spawns-custom.json lists the shop row at its old x (3093..3102); the layout moved it to 3090..3099.
   for (let sx = 3100; sx <= 3102; sx++) occupied.delete(sx + ",3506");
   occupied.set("3096,3503", "Emblem Trader");
@@ -382,8 +383,8 @@ test("Resource Buyer NPC 50010 is defined, spawns once at (3100, 3506), shoulder
     [3094, 3502, "Well"], [3095, 3502, "Well"], [3094, 3503, "Well"], [3095, 3503, "Well"],
     [3087, 3504, "pool"], [3088, 3504, "pool"], [3087, 3505, "pool"], [3088, 3505, "pool"],
     [3086, 3500, "fairy tree"], [3087, 3500, "fairy tree"], [3086, 3501, "fairy tree"], [3087, 3501, "fairy tree"],
-    [3099, 3484, "gem stall"], [3100, 3484, "gem stall"], [3099, 3485, "gem stall"], [3100, 3485, "gem stall"],
-    [3099, 3486, "gem stall"], [3100, 3486, "gem stall"], [3099, 3487, "gem stall"], [3100, 3487, "gem stall"]]) {
+    [3096, 3476, "gem stall"], [3097, 3476, "gem stall"], [3096, 3477, "gem stall"], [3097, 3477, "gem stall"],
+    [3096, 3478, "gem stall"], [3097, 3478, "gem stall"], [3096, 3479, "gem stall"], [3097, 3479, "gem stall"]]) {
     occupied.set(ox + "," + oy, what);
   }
   assert.equal(occupied.has(x + "," + y), false, "overlaps " + occupied.get(x + "," + y));
@@ -447,7 +448,7 @@ test("Resource Buyer sells a mixed inventory of noted and unnoted resources in o
   give(p, 590, 1);     // tinderbox, not bought
   earnHeld(p);
   const expected = 10 * 750 + 2 * 12500 + 5 * 1250 + 6000 + 4 * 13500 + 3 * 22500 + 40000;
-  const buyer = { getId: () => 50010, getSpawnPosition: () => new Location(3100, 3506, 0) };
+  const buyer = { getId: () => 50010, getSpawnPosition: () => new Location(V.BUYER_POS.x, V.BUYER_POS.y, 0) };
   assert.equal(V.sellNow({ player: p, npc: buyer }), true);
   assert.equal(amount(p, COINS), 100 + expected);
   for (const id of [1512, 1513, 11329, 11332, 385, 452, 2363]) assert.equal(amount(p, id), 0, "sold " + id);
@@ -497,7 +498,7 @@ test("loop fix: shop-bought cooked Dark crabs / Sharks, raw fish, ores and bars 
     for (const [id, n] of SHOP_BOUGHT) give(p, id, n);
     give(p, COINS, 50);
     p.messages.length = 0;
-    const buyer = buyers()[0] ?? { getId: () => 50010, getSpawnPosition: () => new Location(3100, 3506, 0) };
+    const buyer = { getId: () => 50010, getSpawnPosition: () => new Location(V.BUYER_POS.x, V.BUYER_POS.y, 0) };
     const result = viaTrade ? (V.sellNow({ player: p, npc: buyer }), null) : V.sellAll(p);
     if (result) { assert.equal(result.coins, 0); assert.equal(result.sold, 0); }
     assert.equal(amount(p, COINS), 50, "0 gp paid");

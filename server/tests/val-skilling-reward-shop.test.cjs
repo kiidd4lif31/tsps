@@ -298,7 +298,7 @@ test("production perks: Rogue's doubles loot, Carpenter's saves a material, Zeal
 
 // ------------------------------------------------------------------ NPC and rows
 
-test("NPC 50011 defined; the single north shop row (3090..3102, 3506) is walkable and unobstructed", () => {
+test("NPC 50011 defined; the MAR-166 PvM row (3084, 3490..3496) and skilling row (3091..3097, 3487) are walkable and unobstructed", () => {
   const def = NpcDefinition.forId(V.NPC_ID);
   assert.equal(def.getName(), "Skilling Reward Shop");
   assert.deepEqual(def.getActions().filter(Boolean), ["Talk-to", "Trade"]);
@@ -313,19 +313,21 @@ test("NPC 50011 defined; the single north shop row (3090..3102, 3506) is walkabl
     const live = Array.from(World.getNpcs()).filter(Boolean);
     const at = (x, y) => live.filter((n) => n.getLocation().getX() === x && n.getLocation().getY() === y && n.getLocation().getZ() === 0);
     const name = (n) => n.getDefinition?.()?.getName?.() ?? NpcDefinition.forId(n.getId())?.getName?.();
-    const row1 = [3090, 3091, 3092, 3093, 3094, 3095, 3096, 3097].map((x) => at(x, 3506));
-    assert.deepEqual(row1.map((l) => l.length), [1, 1, 1, 1, 1, 1, 1, 1], "combat row one NPC per tile");
-    assert.deepEqual(row1.map((l) => l[0].getId()), [403, 50003, 3247, 50002, 2883, 775, 50004, 50005]);
-    const row2 = [3098, 3099, 3100, 3101, 3102].map((x) => at(x, 3506));
-    assert.deepEqual(row2.map((l) => l.length), [1, 1, 1, 1, 1], "skilling row one NPC per tile");
-    assert.deepEqual(row2.map((l) => l[0].getId()), [3218, 50006, 50010, 4399, 50011], row2.map((l) => l.map(name)).join(","));
+    // MAR-166: PvM/combat shops east of the Casino (x=3084, facing East), skilling shops south of the bank (y=3487, facing South).
+    const pvm = [3496, 3495, 3494, 3493, 3492, 3491, 3490].map((y) => at(3084, y));
+    assert.deepEqual(pvm.map((l) => l.length), [1, 1, 1, 1, 1, 1, 1], "PvM row one NPC per tile");
+    assert.deepEqual(pvm.map((l) => l[0].getId()), [403, 50003, 3247, 2883, 50004, 50005, 50006]);
+    const row2 = [3091, 3092, 3093, 3094, 3095, 3096].map((x) => at(x, 3487));
+    assert.deepEqual(row2.map((l) => l.length), [1, 1, 1, 1, 1, 1], "skilling row one NPC per tile");
+    assert.deepEqual(row2.map((l) => l[0].getId()), [50002, 775, 3218, 50010, 4399, 50011], row2.map((l) => l.map(name)).join(","));
+    for (let x = 3090; x <= 3103; x++) assert.equal(at(x, 3506).length, 0, "old north shop row y=3506 empty " + x);
     for (const x of [3099, 3100, 3101, 3102, 3103]) assert.equal(at(x, 3504).length, 0, "old Skilling & Utility row y=3504 empty " + x);
     const deco = (o) => [673, 1257, 1258, 1259, 1838, 1844, 1902, 37434].includes(o.getId());
-    for (const [x, y, walkY] of [...[3090, 3091, 3092, 3093, 3094, 3095, 3096, 3097].map((x) => [x, 3506, 3505]),
-      ...[3098, 3099, 3100, 3101, 3102].map((x) => [x, 3506, 3505])]) {
+    for (const [x, y, wx, wy] of [...[3496, 3495, 3494, 3493, 3492, 3491, 3490].map((y) => [3084, y, 3085, y]),
+      ...[3091, 3092, 3093, 3094, 3095, 3096].map((x) => [x, 3487, x, 3486])]) {
       assert.equal(RegionManager.blocked(new Location(x, y, 0), null), false, "walkable " + x + "," + y);
-      assert.equal(RegionManager.blocked(new Location(x, 3505, 0), null), false, "walkway " + x + ",3505");
-      assert.equal(RegionManager.canMove(x, walkY, x, y, 0, 1, 1, null), true, "reachable " + x + "," + y);
+      assert.equal(RegionManager.blocked(new Location(wx, wy, 0), null), false, "walkway " + wx + "," + wy);
+      assert.equal(RegionManager.canMove(wx, wy, x, y, 0, 1, 1, null), true, "reachable " + x + "," + y);
       assert.ok((MapObjects.getObjectsAt(new Location(x, y, 0), null) || []).every(deco), "no blocking object " + x + "," + y);
     }
   } finally {

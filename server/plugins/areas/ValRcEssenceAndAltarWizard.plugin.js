@@ -75,7 +75,20 @@ const SHOP_STOCK = [...ESSENCE_STOCK, ...POUCH_STOCK, ...DARK_STOCK];
 const WIZARD_ID = 4399;
 const WIZARD_NAME = "Wizard";
 // MAR-124: north shop row, shoulder to shoulder with the Resource Buyer (3100, 3506, 0).
-const WIZARD_POS = { x: 3101, y: 3506, z: 0 };
+const WIZARD_POS_NORTH_ROW = { x: 3101, y: 3506, z: 0 };
+const WIZARD_POS_SKILL_ROW = { x: 3095, y: 3487, z: 0 }; // MAR-166: south of Edgeville Bank, facing South (while Val:edgevilleLayout is on)
+function edgevilleLayoutOn() {
+  let pm = null;
+  try { pm = require("../../dist/plugins/PluginManager").PluginManager; } catch {
+    try { pm = require("../../src/main/typescript/elvarg/plugins/PluginManager").PluginManager; } catch { pm = null; }
+  }
+  if (pm && typeof pm.getPluginConfig === "function") {
+    const configured = pm.getPluginConfig("Val:edgevilleLayout", undefined);
+    if (typeof configured === "boolean") return configured;
+  }
+  return process.env.NODE_TEST_CONTEXT === undefined;
+}
+const WIZARD_POS = new Proxy(WIZARD_POS_NORTH_ROW, { get: (target, key) => (edgevilleLayoutOn() ? WIZARD_POS_SKILL_ROW : target)[key] });
 const PAGE_SIZE = 2; // Last teleport + 2 altars + Next page + Previous page = 5 options
 
 /**

@@ -252,13 +252,16 @@ test("Spiritual Fairy Tree left-click opens ::teleports and right-click teleport
 });
 
 // ---------------------------------------------------------------------------
-// MAR-108: shop-row NPCs moved 3 tiles west, (3093..3102, 3506) -> (3090..3099, 3506).
+// MAR-108 / MAR-166: shop-row NPCs leave the north row y=3506. PvM / combat shopkeepers stand on x=3084
+// east of the Casino facing East; skilling / untradeables shopkeepers stand on y=3487 south of the bank facing South.
 // ---------------------------------------------------------------------------
 const { NPC } = require("../dist/game/entity/impl/npc/NPC");
 const { Direction } = require("../dist/game/model/Direction");
 const { MapObjects } = require("../dist/game/entity/impl/object/MapObjects");
 
 const SHOP_ROW_IDS = [403, 50003, 3247, 50002, 2883, 775, 3218, 50004, 50005, 50006];
+const PVM_IDS = [403, 50003, 3247, 2883, 50004, 50005, 50006];
+const SKILL_IDS = [50002, 775, 3218];
 
 function liveNpcs() {
   const out = [];
@@ -276,25 +279,28 @@ function npcsOf(id, x, y) {
 function removeShopRowNpcs() {
   for (const npc of liveNpcs()) {
     const pos = npc.getSpawnPosition();
-    if (SHOP_ROW_IDS.includes(npc.getId()) && (pos.getY() === 3506 || pos.getY() === 3504) && pos.getZ() === 0 && pos.getX() >= 3089 && pos.getX() <= 3103) {
-      World.getNpcs().remove(npc);
-    }
+    if (!SHOP_ROW_IDS.includes(npc.getId()) || pos.getZ() !== 0) continue;
+    const onNorth = (pos.getY() === 3506 || pos.getY() === 3504) && pos.getX() >= 3089 && pos.getX() <= 3103;
+    const onPvm = pos.getX() === 3084 && pos.getY() >= 3490 && pos.getY() <= 3496;
+    const onSkill = pos.getY() === 3487 && pos.getX() >= 3091 && pos.getX() <= 3093;
+    if (onNorth || onPvm || onSkill) World.getNpcs().remove(npc);
   }
 }
 
-test("MAR-108/MAR-124: shop row table keeps all 10 NPCs; single north shop row on y=3506", () => {
+test("MAR-108/MAR-166: shop row table keeps all 10 NPCs; PvM row on x=3084 facing East, skilling row on y=3487 facing South", () => {
   const row = Layout._test.SHOP_ROW;
   assert.equal(row.length, 10);
   assert.deepEqual(row.map((e) => e.id).slice().sort((a, b) => a - b), SHOP_ROW_IDS.slice().sort((a, b) => a - b));
   assert.deepEqual(row.map((e) => e.oldX).slice().sort((a, b) => a - b), [3093, 3094, 3095, 3096, 3097, 3098, 3099, 3100, 3101, 3102]);
   const at = (id) => { const e = row.find((r) => r.id === id); return [e.newX, e.y]; };
-  // Combat & Gear, west to east along y=3506.
-  assert.deepEqual([403, 50003, 3247, 50002, 2883, 775, 50004, 50005].map(at),
-    [3090, 3091, 3092, 3093, 3094, 3095, 3096, 3097].map((x) => [x, 3506]));
-  // East end of the same row: Farmer Bea and the Unique Grinder (the Buyer, Wizard and Skilling Reward Shop follow).
-  assert.deepEqual([3218, 50006].map(at), [[3098, 3506], [3099, 3506]]);
+  // PvM / combat, north to south along x=3084, facing East.
+  assert.deepEqual(PVM_IDS.map(at), [3496, 3495, 3494, 3493, 3492, 3491, 3490].map((y) => [3084, y]));
+  // Skilling / untradeables, west to east along y=3487, facing South.
+  assert.deepEqual(SKILL_IDS.map(at), [[3091, 3487], [3092, 3487], [3093, 3487]]);
   for (const e of row) {
     assert.equal(e.z, 0);
+    assert.equal(e.face, PVM_IDS.includes(e.id) ? "EAST" : "SOUTH", e.name + " facing");
+    assert.equal(e.group, PVM_IDS.includes(e.id) ? "pvm" : "skill", e.name + " group");
   }
 
   // npc-spawns-custom.json is untouched: it still lists the original row (other tests assert it).
@@ -323,7 +329,7 @@ test("MAR-108: old (3093..3102, 3506) shop-row spawns are only vetoed when Val:e
   assert.equal(PluginManager.emitCanSpawnNpc(308, new Location(3096, 3503, 0)), null, "moved Emblem Trader still allowed");
 });
 
-test("MAR-108: applyLayout removes already-present old shop-row NPCs and respawns all 10: Combat & Gear at (3090..3097, 3506, 0) facing South, Farmer Bea and Unique Grinder at (3098..3099, 3506, 0) facing South", (t) => {
+test("MAR-108/MAR-166: applyLayout removes already-present old shop-row NPCs and respawns all 10: PvM shopkeepers at (3084, 3490..3496, 0) facing East, Untradeables, Fishmonger and Farmer Bea at (3091..3093, 3487, 0) facing South", (t) => {
   mockSwitch(t, true);
   t.after(removeShopRowNpcs);
   removeShopRowNpcs();
@@ -331,6 +337,10 @@ test("MAR-108: applyLayout removes already-present old shop-row NPCs and respawn
   // Simulate the old row already being live in the world.
   for (const e of Layout._test.SHOP_ROW) {
     World.getNpcs().add(NPC.create(e.id, new Location(e.oldX, 3506, 0)));
+  }
+  // ...and the previous MAR-108 north row.
+  for (const e of Layout._test.SHOP_ROW) {
+    World.getNpcs().add(NPC.create(e.id, new Location(Layout._test.PREVIOUS_ROW[e.id], 3506, 0)));
   }
 
   assert.equal(Layout._test.applyLayout(core), true);
@@ -340,8 +350,8 @@ test("MAR-108: applyLayout removes already-present old shop-row NPCs and respawn
     const moved = npcsOf(e.id, e.newX, e.y);
     assert.equal(moved.length, 1, `${e.name} spawned exactly once at (${e.newX}, ${e.y}, 0)`);
     assert.equal(moved[0].getMovementCoordinator().getRadius(), 0, `${e.name} wanderRadius 0`);
-    const face = e.face === "NORTH" ? Direction.NORTH : Direction.SOUTH;
-    assert.equal(moved[0].getFace()?.getDirection?.() ?? moved[0].getFace(), face, `${e.name} faces ${e.face ?? "SOUTH"}`);
+    const face = e.face === "EAST" ? Direction.EAST : Direction.SOUTH;
+    assert.equal(moved[0].getFace()?.getDirection?.() ?? moved[0].getFace(), face, `${e.name} faces ${e.face}`);
   }
 
   // Running the layout again does not duplicate anyone.
@@ -350,40 +360,37 @@ test("MAR-108: applyLayout removes already-present old shop-row NPCs and respawn
     assert.equal(npcsOf(e.id, e.newX, e.y).length, 1, `${e.name} still exactly once after a second applyLayout`);
   }
 
-  // Every tile of the Combat & Gear row holds exactly one shop NPC (shoulder to shoulder, no shared tiles).
-  for (let x = 3090; x <= 3097; x++) {
+  // Every tile of the PvM row holds exactly one shop NPC (shoulder to shoulder, no shared tiles).
+  for (let y = 3490; y <= 3496; y++) {
     const here = liveNpcs().filter((npc) => {
       const pos = npc.getSpawnPosition();
-      return pos.getX() === x && pos.getY() === 3506 && pos.getZ() === 0;
+      return pos.getX() === 3084 && pos.getY() === y && pos.getZ() === 0;
     });
-    assert.equal(here.length, 1, `exactly one NPC on (${x}, 3506)`);
+    assert.equal(here.length, 1, `exactly one NPC on (3084, ${y})`);
+    assert.ok(PVM_IDS.includes(here[0].getId()), `PvM shopkeeper on (3084, ${y})`);
   }
-  // Farmer Bea and the Unique Grinder are back at the east end of the row.
-  for (const x of [3098, 3099]) {
+  // The skilling row south of the bank holds exactly Untradeables, Fishmonger and Farmer Bea.
+  for (const x of [3091, 3092, 3093]) {
     const here = liveNpcs().filter((npc) => {
       const pos = npc.getSpawnPosition();
-      return pos.getX() === x && pos.getY() === 3506 && pos.getZ() === 0;
+      return pos.getX() === x && pos.getY() === 3487 && pos.getZ() === 0;
     });
-    assert.equal(here.length, 1, "exactly one NPC on (" + x + ", 3506)");
+    assert.equal(here.length, 1, "exactly one NPC on (" + x + ", 3487)");
+    assert.ok(SKILL_IDS.includes(here[0].getId()), `skilling shopkeeper on (${x}, 3487)`);
   }
-  // Nothing is left on the old Skilling & Utility row.
-  for (const x of [3099, 3100, 3101, 3102, 3103]) {
-    const here = liveNpcs().filter((npc) => {
-      const pos = npc.getSpawnPosition();
-      return SHOP_ROW_IDS.includes(npc.getId()) && pos.getX() === x && pos.getY() === 3504 && pos.getZ() === 0;
-    });
-    assert.equal(here.length, 0, "no shop-row NPC left on (" + x + ", 3504)");
-  }
-  for (const x of [3100, 3101, 3102]) {
-    const here = liveNpcs().filter((npc) => {
-      const pos = npc.getSpawnPosition();
-      return pos.getX() === x && pos.getY() === 3506 && pos.getZ() === 0;
-    });
-    assert.equal(here.length, 0, `no NPC left on (${x}, 3506)`);
+  // Nothing is left on the old rows.
+  for (const y of [3504, 3506]) {
+    for (let x = 3090; x <= 3103; x++) {
+      const here = liveNpcs().filter((npc) => {
+        const pos = npc.getSpawnPosition();
+        return SHOP_ROW_IDS.includes(npc.getId()) && pos.getX() === x && pos.getY() === y && pos.getZ() === 0;
+      });
+      assert.equal(here.length, 0, `no shop-row NPC left on (${x}, ${y})`);
+    }
   }
 });
 
-test("MAR-108: new shop row (3090..3099, 3506) stands on walkable tiles with open player tiles to the south and no overlap with pool, tree, Emblem Trader or teleport spawns", () => {
+test("MAR-166: PvM row (3084, 3490..3496) and skilling row (3091..3093, 3487) stand on walkable tiles with open player tiles in front, clear of the Casino, pool, tree, Emblem Trader and teleport spawns", () => {
   const poolTiles = footprint(Layout._test.NEW_POOL);
   const treeTiles = footprint(Layout._test.TREE_POS);
   const emblem = [Layout._test.NEW_EMBLEM_TRADER.x, Layout._test.NEW_EMBLEM_TRADER.y];
@@ -395,9 +402,14 @@ test("MAR-108: new shop row (3090..3099, 3506) stands on walkable tiles with ope
     const x = e.newX;
     const y = e.y;
     assert.equal(RegionManager.blocked(new Location(x, y, 0), null), false, `${e.name}'s tile (${x}, ${y}) is walkable`);
-    assert.equal(RegionManager.blocked(new Location(x, 3505, 0), null), false, `player tile (${x}, 3505) on the walkway by ${e.name} is walkable`);
-    assert.equal(RegionManager.canMove(x, 3505, x, y, 0, 1, 1, null), true, `players can step from (${x}, 3505) to ${e.name}`);
-    for (const [px, py] of poolTiles) assert.ok(!(px === x && py === y), `${e.name} overlaps the pool`);
+    // Players stand in front: east of the PvM row, south of the skilling row.
+    const [px, py] = e.group === "pvm" ? [x + 1, y] : [x, y - 1];
+    assert.equal(RegionManager.blocked(new Location(px, py, 0), null), false, `player tile (${px}, ${py}) by ${e.name} is walkable`);
+    assert.equal(RegionManager.canMove(px, py, x, y, 0, 1, 1, null), true, `players can step from (${px}, ${py}) to ${e.name}`);
+    // Not inside the Casino house (x=3077..3081, y=3489..3496) or on its door (3079, 3497).
+    assert.ok(!(x >= 3077 && x <= 3081 && y >= 3489 && y <= 3496), `${e.name} inside the Casino`);
+    assert.ok(!(x === 3079 && y === 3497), `${e.name} on the Casino door`);
+    for (const [qx, qy] of poolTiles) assert.ok(!(qx === x && qy === y), `${e.name} overlaps the pool`);
     for (const [tx, ty] of treeTiles) assert.ok(!(tx === x && ty === y), `${e.name} overlaps the tree`);
     assert.ok(!(emblem[0] === x && emblem[1] === y), `${e.name} overlaps the Emblem Trader`);
     for (const [sx, sy] of spawnTiles) assert.ok(!(sx === x && sy === y), `${e.name} overlaps teleport spawn (${sx}, ${sy})`);

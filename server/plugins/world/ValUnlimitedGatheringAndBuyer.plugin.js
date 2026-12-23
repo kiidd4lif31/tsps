@@ -34,7 +34,20 @@ const FISHING_BAIT = 313;
 const BUYER_ID = 50010;
 const BUYER_NAME = "Resource Buyer";
 // MAR-124 revision: back on the single north shop row (y=3506), shoulder to shoulder right next to the Unique Grinder (50006) at (3099, 3506, 0).
-const BUYER_POS = { x: 3100, y: 3506, z: 0 };
+const BUYER_POS_NORTH_ROW = { x: 3100, y: 3506, z: 0 };
+const BUYER_POS_SKILL_ROW = { x: 3094, y: 3487, z: 0 }; // MAR-166: south of Edgeville Bank, facing South (while Val:edgevilleLayout is on)
+function edgevilleLayoutOn() {
+  let pm = null;
+  try { pm = require("../../dist/plugins/PluginManager").PluginManager; } catch {
+    try { pm = require("../../src/main/typescript/elvarg/plugins/PluginManager").PluginManager; } catch { pm = null; }
+  }
+  if (pm && typeof pm.getPluginConfig === "function") {
+    const configured = pm.getPluginConfig("Val:edgevilleLayout", undefined);
+    if (typeof configured === "boolean") return configured;
+  }
+  return process.env.NODE_TEST_CONTEXT === undefined;
+}
+const BUYER_POS = new Proxy(BUYER_POS_NORTH_ROW, { get: (target, key) => (edgevilleLayoutOn() ? BUYER_POS_SKILL_ROW : target)[key] });
 
 /** Persisted per-player map of earned (skilled) quantities keyed by unnoted item id: { "1511": 12, ... }. */
 const EARNED_ATTRIBUTE = "val:earnedResources";

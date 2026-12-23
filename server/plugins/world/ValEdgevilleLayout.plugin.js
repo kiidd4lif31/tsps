@@ -46,18 +46,59 @@ const SHOP_ROW_SHIFT_X = -3;
 //   Farmer Bea (3098), Unique Grinder (3099), then the Resource Buyer (3100), the altar-teleport Wizard (3101)
 //   and the Skilling Reward Shop (3102), which spawn themselves.
 const SKILLING_ROW_Y = 3504;
+// MAR-166: the north row is split in two.
+//   PvM / combat shopkeepers stand on x=3084, the open strip east of the Casino's east wall (x=3082) and its
+//   fence line (x=3083), facing East toward the road and Edgeville Bank, north to south y=3496..3490.
+//   Skilling / resource / untradeables shopkeepers stand on y=3487, directly south of Edgeville Bank's south
+//   wall (y=3488), facing South toward the old stall strip, west to east x=3091..3093.
+const PVM_ROW_X = 3084;
+const SKILL_ROW_Y = 3487;
 const SHOP_ROW = [
-  { name: "Vannaka", id: 403, oldX: 3093, newX: 3090, y: SHOP_ROW_Y },
-  { name: "Elven Crystal Merchant", id: 50003, oldX: 3094, newX: 3091, y: SHOP_ROW_Y },
-  { name: "Wizard Akutha", id: 3247, oldX: 3095, newX: 3092, y: SHOP_ROW_Y },
-  { name: "Untradeables", id: 50002, oldX: 3096, newX: 3093, y: SHOP_ROW_Y },
-  { name: "Lowe", id: 2883, oldX: 3097, newX: 3094, y: SHOP_ROW_Y },
-  { name: "Fishmonger", id: 775, oldX: 3098, newX: 3095, y: SHOP_ROW_Y },
-  { name: "Partyhat Merchant", id: 50004, oldX: 3100, newX: 3096, y: SHOP_ROW_Y },
-  { name: "Endgame Armour Merchant", id: 50005, oldX: 3101, newX: 3097, y: SHOP_ROW_Y },
-  { name: "Farmer Bea", id: 3218, oldX: 3099, newX: 3098, y: SHOP_ROW_Y },
-  { name: "Unique Grinder", id: 50006, oldX: 3102, newX: 3099, y: SHOP_ROW_Y },
+  { name: "Vannaka", id: 403, oldX: 3093, newX: PVM_ROW_X, y: 3496, face: "EAST", group: "pvm" },
+  { name: "Elven Crystal Merchant", id: 50003, oldX: 3094, newX: PVM_ROW_X, y: 3495, face: "EAST", group: "pvm" },
+  { name: "Wizard Akutha", id: 3247, oldX: 3095, newX: PVM_ROW_X, y: 3494, face: "EAST", group: "pvm" },
+  { name: "Lowe", id: 2883, oldX: 3097, newX: PVM_ROW_X, y: 3493, face: "EAST", group: "pvm" },
+  { name: "Partyhat Merchant", id: 50004, oldX: 3100, newX: PVM_ROW_X, y: 3492, face: "EAST", group: "pvm" },
+  { name: "Endgame Armour Merchant", id: 50005, oldX: 3101, newX: PVM_ROW_X, y: 3491, face: "EAST", group: "pvm" },
+  { name: "Unique Grinder", id: 50006, oldX: 3102, newX: PVM_ROW_X, y: 3490, face: "EAST", group: "pvm" },
+  { name: "Untradeables", id: 50002, oldX: 3096, newX: 3091, y: SKILL_ROW_Y, face: "SOUTH", group: "skill" },
+  { name: "Fishmonger", id: 775, oldX: 3098, newX: 3092, y: SKILL_ROW_Y, face: "SOUTH", group: "skill" },
+  { name: "Farmer Bea", id: 3218, oldX: 3099, newX: 3093, y: SKILL_ROW_Y, face: "SOUTH", group: "skill" },
 ].map((entry) => ({ ...entry, z: 0 }));
+// Previous layout positions (MAR-108/MAR-124 north row), removed if a reload left them live.
+const PREVIOUS_ROW = { 403: 3090, 50003: 3091, 3247: 3092, 50002: 3093, 2883: 3094, 775: 3095, 50004: 3096, 50005: 3097, 3218: 3098, 50006: 3099 };
+
+// MAR-166: plaza, well and south hall.
+const REGULAR_WELL = { id: 884, x: 3084, y: 3502, z: 0 };
+const LONE_TREE = { id: 1276, x: 3090, y: 3503, z: 0 };
+const SPIRIT_TREE = { id: 65000, x: 3086, y: 3500, z: 0 };
+const DEATHS_DOMAIN_ID = 39547;
+const DEATHS_DOMAIN_OLD = { x: 3096, y: 3476, z: 0 };
+const DEATHS_DOMAIN_NEW = { x: 3099, y: 3476, z: 0, type: 10, face: 0 };
+// South hall interior clutter (screenshot #3): 4 pillars, 3 coffins, 4 standing torches, NE stool, west stool.
+const HALL_REMOVALS = [
+  { id: 1859, x: 3090, y: 3482, what: "pillar" }, { id: 1859, x: 3092, y: 3482, what: "pillar" },
+  { id: 1859, x: 3095, y: 3482, what: "pillar" }, { id: 1859, x: 3097, y: 3482, what: "pillar" },
+  { id: 398, x: 3090, y: 3479, what: "coffin" }, { id: 398, x: 3096, y: 3479, what: "coffin" },
+  { id: 398, x: 3090, y: 3476, what: "coffin" },
+  { id: 724, x: 3092, y: 3480, what: "standing torch" }, { id: 724, x: 3095, y: 3480, what: "standing torch" },
+  { id: 724, x: 3092, y: 3477, what: "standing torch" }, { id: 724, x: 3095, y: 3477, what: "standing torch" },
+  { id: 1102, x: 3097, y: 3481, what: "NE stool" }, { id: 1102, x: 3091, y: 3478, what: "west stool" },
+].map((e) => ({ ...e, z: 0 }));
+// The six Edgeville thieving stalls. Old: column x=3099 east of the bank (duplicate gem stall spawned by
+// ValEdgevilleDuplicateGemStall). New: inside the cleared south hall, 3 along the west wall (x=3090) facing
+// East, 3 along the east wall facing West, the two gem stalls adjacent. face: standard stalls face East at 1,
+// West at 3; the Fruit stall (2x1) faces East at 3 (1x2 footprint) and West at 0 (2x1 footprint).
+const STALLS = [
+  { name: "Baker's stall", id: 11730, old: [3099, 3494], oldFace: 1, x: 3090, y: 3480, face: 1, side: "west" },
+  { name: "Fruit Stall", id: 28823, old: [3099, 3492], oldFace: 3, x: 3090, y: 3478, face: 3, side: "west" },
+  { name: "Fur stall", id: 11732, old: [3099, 3490], oldFace: 1, x: 3090, y: 3476, face: 1, side: "west" },
+  { name: "Silver stall", id: 11734, old: [3099, 3488], oldFace: 1, x: 3096, y: 3480, face: 3, side: "east" },
+  { name: "Gem stall", id: 11731, old: [3099, 3486], oldFace: 1, x: 3096, y: 3478, face: 3, side: "east" },
+  { name: "Gem stall (duplicate)", id: 11731, old: [3099, 3484], oldFace: 1, x: 3096, y: 3476, face: 3, side: "east", duplicate: true },
+].map((e) => ({ ...e, z: 0, type: 10 }));
+const STALL_IDS = new Set([11730, 28823, 11732, 11734, 11731]);
+const SAFE_DEATH_CHEST_TILE = { x: 3089, y: 3491, z: 0 };
 
 const EDGEVILLE_TELEPORT_SPAWNS = [
   { label: "world.spawn / ::home / respawn", x: 3089, y: 3502, z: 0 },
@@ -144,7 +185,8 @@ function applyLayout(core) {
     }
   }
 
-  // 4. MAR-108: move the 10 shop-row NPCs 3 tiles west, (3093..3102, 3506) -> (3090..3099, 3506)
+  // 4. MAR-108/MAR-166: move the 10 shop-row NPCs off the north row y=3506: PvM row x=3084 (facing East),
+  //    skilling row y=3487 (facing South).
   if (NPC && World) {
     const atNewSpot = new Set();
     const npcs = World.getNpcs?.();
@@ -160,6 +202,7 @@ function applyLayout(core) {
           atNewSpot.add(id);
         } else if ((pos.getY() === SHOP_ROW_Y && pos.getX() === entry.oldX)
           || (pos.getY() === SHOP_ROW_Y && pos.getX() === entry.oldX + SHOP_ROW_SHIFT_X)
+          || (pos.getY() === SHOP_ROW_Y && pos.getX() === PREVIOUS_ROW[entry.id])
           || (pos.getY() === SKILLING_ROW_Y && (entry.id === 3218 || entry.id === 50006))) {
           World.getNpcs().remove(npc);
         }
@@ -173,6 +216,91 @@ function applyLayout(core) {
       if (face) npc.setFace?.(face);
       World.getNpcs().add(npc);
     }
+  }
+
+  // 5. MAR-166: tree, hall, stalls, Death's Domain.
+  applyHubObjects(core);
+  return true;
+}
+
+function objectsAt(core, x, y, z) {
+  const { Location, MapObjects } = core;
+  if (!MapObjects || !Location) return [];
+  return [...(MapObjects.getObjectsAt(new Location(x, y, z), null) || [])];
+}
+
+function removeObjects(core, id, x, y, z) {
+  const { ObjectManager } = core;
+  let removed = 0;
+  for (const obj of objectsAt(core, x, y, z)) {
+    if (!obj || obj.getId() !== id) continue;
+    const loc = obj.getLocation();
+    if (loc.getX() !== x || loc.getY() !== y) continue; // multi-tile locs are listed on their origin only
+    ObjectManager.deregister(obj, true);
+    removed++;
+  }
+  return removed;
+}
+
+function hasObject(core, id, x, y, z) {
+  return objectsAt(core, x, y, z).some((o) => o && o.getId() === id && o.getLocation().getX() === x && o.getLocation().getY() === y);
+}
+
+function duplicateGemStallEnabled() {
+  const pm = pluginManager();
+  if (pm && typeof pm.getPluginConfig === "function") {
+    const configured = pm.getPluginConfig("Val:edgevilleDuplicateGemStall", undefined);
+    if (typeof configured === "boolean") return configured;
+  }
+  return process.env.NODE_TEST_CONTEXT === undefined;
+}
+
+// MAR-166: plaza objects, south hall clearing, stall move and Death's Domain move.
+function applyHubObjects(core) {
+  const { GameObject, Location, ObjectManager, RegionManager } = core;
+  if (!ObjectManager || !GameObject || !Location) return false;
+  for (const [x, y] of [[3084, 3502], [3090, 3503], [3093, 3479], [3099, 3484], [3099, 3476]]) {
+    RegionManager?.loadMapFiles?.(x, y);
+  }
+  // Lone tree north of the bank's NW corner.
+  removeObjects(core, LONE_TREE.id, LONE_TREE.x, LONE_TREE.y, LONE_TREE.z);
+  // South hall clutter.
+  for (const e of HALL_REMOVALS) removeObjects(core, e.id, e.x, e.y, e.z);
+  // Death's Domain (Edgeville Death's Office entrance, the open SE sarcophagus) moves just outside the east wall.
+  let domainMoved = false;
+  if (!hasObject(core, DEATHS_DOMAIN_ID, DEATHS_DOMAIN_NEW.x, DEATHS_DOMAIN_NEW.y, 0)) {
+    domainMoved = true;
+    const old = objectsAt(core, DEATHS_DOMAIN_OLD.x, DEATHS_DOMAIN_OLD.y, 0)
+      .find((o) => o && o.getId() === DEATHS_DOMAIN_ID && o.getLocation().getX() === DEATHS_DOMAIN_OLD.x && o.getLocation().getY() === DEATHS_DOMAIN_OLD.y);
+    const type = old ? old.getType() : DEATHS_DOMAIN_NEW.type;
+    const face = old ? old.getFace() : DEATHS_DOMAIN_NEW.face;
+    if (old) ObjectManager.deregister(old, true);
+    ObjectManager.register(new GameObject(DEATHS_DOMAIN_ID, new Location(DEATHS_DOMAIN_NEW.x, DEATHS_DOMAIN_NEW.y, 0), type, face, null), true);
+  }
+  // Stalls: clear the old east-bank column (and a duplicate left there), place them inside the hall.
+  const withDuplicate = duplicateGemStallEnabled();
+  for (let y = 3483; y <= 3496; y++) {
+    for (const x of [3099, 3100]) {
+      for (const obj of objectsAt(core, x, y, 0)) {
+        if (obj && STALL_IDS.has(obj.getId()) && obj.getLocation().getX() === x && obj.getLocation().getY() === y) {
+          ObjectManager.deregister(obj, true);
+        }
+      }
+    }
+  }
+  // Death's Domain used to stand on (3096, 3476), where the south gem stall now goes. If the duplicate gem
+  // stall plugin ran first and put its stall there before the Domain moved, the Domain's removal cleared the
+  // stall's clipping; re-registering the stall restores it.
+  const domainMovedNow = domainMoved;
+  for (const stall of STALLS) {
+    if (stall.duplicate && !withDuplicate) continue;
+    const existing = objectsAt(core, stall.x, stall.y, 0)
+      .find((o) => o && o.getId() === stall.id && o.getLocation().getX() === stall.x && o.getLocation().getY() === stall.y);
+    if (existing) {
+      if (!(domainMovedNow && stall.x === DEATHS_DOMAIN_OLD.x && stall.y === DEATHS_DOMAIN_OLD.y)) continue;
+      ObjectManager.deregister(existing, true);
+    }
+    ObjectManager.register(new GameObject(stall.id, new Location(stall.x, stall.y, 0), stall.type, stall.face, null), true);
   }
   return true;
 }
@@ -245,6 +373,19 @@ module.exports = {
     SHOP_ROW_SHIFT_X,
     SKILLING_ROW_Y,
     SHOP_ROW,
+    PREVIOUS_ROW,
+    PVM_ROW_X,
+    SKILL_ROW_Y,
+    REGULAR_WELL,
+    LONE_TREE,
+    SPIRIT_TREE,
+    DEATHS_DOMAIN_ID,
+    DEATHS_DOMAIN_OLD,
+    DEATHS_DOMAIN_NEW,
+    HALL_REMOVALS,
+    STALLS,
+    SAFE_DEATH_CHEST_TILE,
+    applyHubObjects,
     EDGEVILLE_TELEPORT_SPAWNS,
     isEnabled,
     applyLayout,
