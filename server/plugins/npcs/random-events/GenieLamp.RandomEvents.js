@@ -1,5 +1,6 @@
 "use strict";
 const FixedXp = require("../../modes/xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
+const LampBoost = require("../../world/ValBoostedLampAndTomeXp.plugin"); // Val: boosted lamp/tome XP (Val:boostedLampAndTomeXp)
 
 // Skill-level reward/slot consumption adapted from Void RandomEventGift.kt (BSD-3).
 // The skill is chosen on the xpreward interface (plugins/interface/XpReward.plugin.js).
@@ -43,7 +44,8 @@ function grant(api, player, request, skill, name = skill.getName()) {
   if (inventory.get(request.slot) !== request.item || request.item.getId() !== request.itemId) return null;
   const manager = player.getSkillManager();
   const before = manager.getExperience(skill);
-  const xp = manager.getMaxLevel(skill) * request.multiplier;
+  // Val: boosted lamp/tome XP when Val:boostedLampAndTomeXp is on; the message shows what is awarded.
+  const xp = LampBoost.boostedAmount(player, skill, manager.getMaxLevel(skill) * request.multiplier, manager);
   // Val's world: the lamp pays its stated amount, a fixed reward the XP rates do not multiply
   // (live's leagues multiply it; Val's rates apply only to XP from actions).
   // Keep the lamp when a world/account rule blocks XP (F2P member skill, XP lock).

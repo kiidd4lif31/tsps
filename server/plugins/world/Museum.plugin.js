@@ -42,6 +42,7 @@
  *     100 coins for a later copy.
  */
 const FixedXp = require("../modes/xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
+const LampBoost = require("./ValBoostedLampAndTomeXp.plugin"); // Val: boosted lamp/tome XP (Val:boostedLampAndTomeXp)
 "use strict";
 
 const runtime = require("../quests/QuestRuntime");
@@ -946,13 +947,14 @@ function grantLampExperience(player, request, skill, name = skill.getName()) {
   }
   const before = manager.getExperience(skill);
   // The world's and the account's rates apply, as they do to the genie lamp; the message keeps the base.
-  FixedXp.addFixedXp(manager, skill, request.lamp.xp);
+  const xp = LampBoost.boostedAmount(player, skill, request.lamp.xp, manager);
+  FixedXp.addLampXp(manager, skill, request.lamp.xp);
   if (manager.getExperience(skill) === before) {
     player.sendMessage("You cannot gain experience in that skill right now.");
     return null;
   }
   inventory.deleteAtSlot(request.slot, 1);
-  return `<col=0000ff>Your wish has been granted!</col><br>You have been awarded ${request.lamp.xp.toLocaleString("en-GB")} ${name} experience!`;
+  return `<col=0000ff>Your wish has been granted!</col><br>You have been awarded ${xp.toLocaleString("en-GB")} ${name} experience!`;
 }
 
 function answerGetKudos(request) {

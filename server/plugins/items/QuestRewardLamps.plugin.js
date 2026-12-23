@@ -11,6 +11,7 @@
  * Shield of Arrav's recorded one (revision 243 capture ShieldOfArrav-BlackArmGang tick 1474).
  */
 const FixedXp = require("../modes/xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
+const LampBoost = require("../world/ValBoostedLampAndTomeXp.plugin"); // Val: boosted lamp/tome XP (Val:boostedLampAndTomeXp)
 const LAMP_IDS = Object.freeze({
   BLACK_KNIGHTS_FORTRESS: 34748,
   DEMON_SLAYER: 34749,
@@ -64,14 +65,15 @@ function grant(player, request, skill, name = skill.getName()) {
   if (inventory.get(request.slot) !== request.item) return null;
   const manager = player.getSkillManager();
   const before = manager.getExperience(skill);
-  FixedXp.addFixedXp(manager, skill, request.lamp.xp);
+  const xp = LampBoost.boostedAmount(player, skill, request.lamp.xp, manager);
+  FixedXp.addLampXp(manager, skill, request.lamp.xp);
   if (manager.getExperience(skill) === before) {
     player.sendMessage("You cannot gain experience in that skill right now.");
     return null;
   }
   inventory.deleteAtSlot(request.slot, 1);
   pluginApi.emitCustomEvent("quest-lamps:used", { player, itemId: request.itemId });
-  return `<col=0000ff>Your wish has been granted!</col><br>You have been awarded ${request.lamp.xp.toLocaleString("en-GB")} ${name} experience!`;
+  return `<col=0000ff>Your wish has been granted!</col><br>You have been awarded ${xp.toLocaleString("en-GB")} ${name} experience!`;
 }
 
 /** "quest-lamps:give" { player, lamp (a LAMP_IDS key), count }: what fits goes in the pack, the rest to the floor. */

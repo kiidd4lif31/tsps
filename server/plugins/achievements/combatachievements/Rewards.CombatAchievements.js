@@ -19,6 +19,7 @@
  * been awarded 5,000 Runecraft experience!". Experience and level per tier from the Wiki.
  */
 const FixedXp = require("../../modes/xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
+const LampBoost = require("../../world/ValBoostedLampAndTomeXp.plugin"); // Val: boosted lamp/tome XP (Val:boostedLampAndTomeXp)
 const Data = require("./Data.CombatAchievements");
 const Progress = require("./Progress.CombatAchievements");
 
@@ -304,7 +305,8 @@ function grantLamp(player, request, skill, name = skill.getName()) {
   const manager = player.getSkillManager();
   if (manager.getMaxLevel(skill) < request.minLevel) return null;
   const before = manager.getExperience(skill);
-  FixedXp.addFixedXp(manager, skill, request.experience);
+  const xp = LampBoost.boostedAmount(player, skill, request.experience, manager);
+  FixedXp.addLampXp(manager, skill, request.experience);
   if (manager.getExperience(skill) === before) {
     player.sendMessage("You cannot gain experience in that skill right now.");
     return null;
@@ -314,7 +316,7 @@ function grantLamp(player, request, skill, name = skill.getName()) {
     player,
     reason: "combat-achievement-lamp",
   });
-  return `<col=0000ff>Your wish has been granted!</col><br>You have been awarded ${request.experience.toLocaleString("en-GB")} ${name} experience!`;
+  return `<col=0000ff>Your wish has been granted!</col><br>You have been awarded ${xp.toLocaleString("en-GB")} ${name} experience!`;
 }
 
 module.exports = function attachRewards(api) {

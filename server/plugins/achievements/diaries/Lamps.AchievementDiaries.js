@@ -4,6 +4,7 @@
  * offers only skills at the lamp's level - and gain the lamp's experience.
  */
 const FixedXp = require("../../modes/xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
+const LampBoost = require("../../world/ValBoostedLampAndTomeXp.plugin"); // Val: boosted lamp/tome XP (Val:boostedLampAndTomeXp)
 const { LAMPS } = require("./Data.AchievementDiaries");
 
 const pending = new WeakMap();
@@ -30,13 +31,14 @@ function grant(player, request, skill, name = skill.getName()) {
   const manager = player.getSkillManager();
   if (manager.getMaxLevel(skill) < request.lamp.minLevel) return null;
   const before = manager.getExperience(skill);
-  FixedXp.addFixedXp(manager, skill, request.lamp.xp);
+  const xp = LampBoost.boostedAmount(player, skill, request.lamp.xp, manager);
+  FixedXp.addLampXp(manager, skill, request.lamp.xp);
   if (manager.getExperience(skill) === before) {
     player.sendMessage("You cannot gain experience in that skill right now.");
     return null;
   }
   inventory.deleteAtSlot(request.slot, 1);
-  return `<col=0000ff>Your wish has been granted!</col><br>You have been awarded ${request.lamp.xp.toLocaleString("en-GB")} ${name} experience!`;
+  return `<col=0000ff>Your wish has been granted!</col><br>You have been awarded ${xp.toLocaleString("en-GB")} ${name} experience!`;
 }
 
 module.exports = function attachLamps(api) {

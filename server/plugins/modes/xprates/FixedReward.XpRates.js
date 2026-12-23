@@ -17,6 +17,22 @@ function addFixedXp(manager, skill, amount) {
     : manager.addExperience(skill, amount, true)));
 }
 
+/**
+ * Val: a lamp, the Book of Knowledge or an XP tome. Pays the stated amount, or the boosted amount when
+ * Val:boostedLampAndTomeXp is on (plugins/world/ValBoostedLampAndTomeXp.plugin.js), still as a fixed reward.
+ */
+function addLampXp(manager, skill, amount) {
+  if (!manager) return manager;
+  let boosted = amount;
+  try {
+    const player = manager.player ?? manager.getPlayer?.();
+    boosted = require("../../world/ValBoostedLampAndTomeXp.plugin").boostedAmount(player, skill, amount, manager);
+  } catch {
+    boosted = amount;
+  }
+  return addFixedXp(manager, skill, boosted);
+}
+
 /** Whether a fixed reward of `amount` XP in `skill` would land (canGainExperience for a fixed reward). */
 function canGainFixedXp(manager, skill, amount) {
   if (!manager || typeof manager.canGainExperience !== "function") return true;
@@ -28,4 +44,4 @@ function asFixedReward(fn) {
   return SkillManager.asFixedReward(fn);
 }
 
-module.exports = { addFixedXp, canGainFixedXp, asFixedReward };
+module.exports = { addFixedXp, addLampXp, canGainFixedXp, asFixedReward };

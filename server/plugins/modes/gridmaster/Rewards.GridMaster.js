@@ -6,6 +6,7 @@
  * share one item, so an unrubbed lamp is worth the largest claimed amount not yet taken.
  */
 const FixedXp = require("../xprates/FixedReward.XpRates"); // Val's world: fixed XP rewards are not multiplied by the rates
+const LampBoost = require("../../world/ValBoostedLampAndTomeXp.plugin"); // Val: boosted lamp/tome XP (Val:boostedLampAndTomeXp)
 const Common = require("./Common.GridMaster");
 const Grid = require("./Grid.GridMaster");
 
@@ -61,11 +62,12 @@ function grant(player, request, skill, name = skill.getName()) {
   if (inventory.get(request.slot) !== request.item) return null;
   const manager = player.getSkillManager();
   const before = manager.getExperience(skill);
-  FixedXp.addFixedXp(manager, skill, request.amount);
+  const xp = LampBoost.boostedAmount(player, skill, request.amount, manager);
+  FixedXp.addLampXp(manager, skill, request.amount);
   if (manager.getExperience(skill) === before) return null;
   inventory.deleteAtSlot(request.slot, 1);
   player.setAttribute(RUBBED_ATTRIBUTE, [...(player.getAttribute(RUBBED_ATTRIBUTE) ?? []), request.amount]);
-  return Common.message("lampGained", { amount: request.amount.toLocaleString("en-GB"), skill: name });
+  return Common.message("lampGained", { amount: xp.toLocaleString("en-GB"), skill: name });
 }
 
 module.exports = function attach(api) {
