@@ -284,6 +284,91 @@ function allowDropBuyback(request) {
 }
 
 /**
+ * Last "shop:can-sell" pass (runs after every other plugin's rule): Edgeville shop gear gets a buy back.
+ * - Untradeable Edgeville combat gear (EDGEVILLE_UNTRADEABLE_GEAR) becomes sellable.
+ * - Tradeable items stocked in Edgeville shops 40-48 that another plugin refused at this shop only because of
+ *   the old 85% buyback (Dragon hunter lance/crossbow/wand, Armadyl crossbow, Kodai wand, ancient sceptres,
+ *   leaf-bladed weapons, Sunfire fanatic, Burning claws, prim/pegasian/eternal boots at shop 45, ...) become
+ *   sellable: the ladder price is based on the lowest coin-shop price, so it is always below that price.
+ * Only shops that already buy items for coins are touched (shop 48 keeps its own rules).
+ */
+function allowEdgevilleGearBuyback(request) {
+  if (!request || !isEnabled()) return;
+  const shopId = Number(request.shopId);
+  if (!isBuybackShop(shopId)) return;
+  if (!buysForCoins(shopId)) return;
+  const id = unNote(Number(request.itemId));
+  if (RUNES.has(id)) return;
+  if (request.sellable === true) return;
+  if (EDGEVILLE_UNTRADEABLE_GEAR.has(id)) {
+    request.sellable = true;
+    return;
+  }
+  const d = itemDef(id);
+  if (!d || d.isPlayerTradeable?.() !== true) return;
+  if (stockedInEdgeville(id)) request.sellable = true;
+}
+
+function buysForCoins(shopId) {
+  const s = runtimeShop(shopId);
+  if (!s) return false;
+  if (String(s.definition?.getCurrency?.() ?? "").toUpperCase() !== "COINS") return false;
+  return s.definition?.getSalesPolicy?.()?.buysNothing !== true;
+}
+
+/**
+ * Untradeable combat gear sold for coins in Edgeville shops 40-48. Shops only buy tradeable items by default,
+ * so these could not be sold back anywhere. They are bought by the buyback shops (general stores and the
+ * Edgeville home shops) at the sell-back ladder price of the lowest coin-shop price, which is never above the
+ * Edgeville price, so no flip is possible. Noted forms are included through unNote().
+ * Left out on purpose: reward/quest/minigame untradeables that shop 45 also sells (Fire/Infernal cape,
+ * Dizana's quiver, imbued god capes, Void, Fighter torso, god books, RFD gloves, Ava's devices, quest items,
+ * tools such as the infernal pickaxe, bonecrusher, ash sanctifier, divine rune pouch, overloads).
+ */
+const EDGEVILLE_UNTRADEABLE_GEAR = new Set([
+  29589, // Emberlight (shop 40, 50m)
+  29591, // Scorching bow (shop 40, 50m)
+  29594, // Purging staff (shop 40, 50m)
+  12006, 12007, 12008, // Abyssal tentacle (shop 40, 5m)
+  20657, 20659, // Ring of suffering (ri) (shop 40, 16m)
+  25867, 25869, // Bow of Faerdhinen (c) (shop 46, 120m)
+  25865, // Bow of Faerdhinen
+  25884, 25886, 25888, 25890, 25892, 25894, 25896, // Recoloured Bow of Faerdhinen (c)
+  23987, // Crystal halberd (shop 46, 60m)
+  23971, 23973, // Crystal helm (shop 46, 10m)
+  23975, 23977, // Crystal body (shop 46, 40m)
+  23979, 23981, // Crystal legs (shop 46, 30m)
+  24551, 24553, // Blade of Saeldor (c) (shop 46, 100m)
+  31097, 31099, // Avernic treads (max) (shop 45, 250m)
+  24271, 24273, // Neitiznot faceguard (shop 45, 100m)
+  11865, // Slayer helmet (i) (shop 45, 35m)
+  28260, 28262, 28264, 28266, // Ancient sceptres (shop 41, 15m)
+  27251, 27253, // Elidinis' ward (f) (shop 41, 25m)
+  12954, // Dragon defender (shop 40, 150k)
+]);
+
+/** Edgeville coin shops whose stock "every item should have a buy back" covers. */
+const EDGEVILLE_COIN_SHOPS = [40, 41, 42, 43, 44, 45, 46, 48];
+
+let edgevilleStockCache = null;
+let edgevilleStockCheckedAt = 0;
+/** True when any Edgeville coin shop 40-48 stocks the item (cached briefly; stock is added at runtime). */
+function stockedInEdgeville(id) {
+  const now = Date.now();
+  if (!edgevilleStockCache || now - edgevilleStockCheckedAt > 5000) {
+    const set = new Set();
+    for (const shopId of EDGEVILLE_COIN_SHOPS) {
+      const s = runtimeShop(shopId);
+      if (!s?.originalAmounts) continue;
+      for (const stocked of s.originalAmounts.keys()) set.add(unNote(Number(stocked)));
+    }
+    edgevilleStockCache = set;
+    edgevilleStockCheckedAt = now;
+  }
+  return edgevilleStockCache.has(id);
+}
+
+/**
  * Per-shop no-buyback rules other plugins enforce (they set sellable = false on "shop:can-sell"). Asked by
  * re-running nothing: the rules are listed here by shop so an explicit refusal is not undone.
  */
@@ -362,6 +447,12 @@ function chargedFormPrice(request) {
   if (!isBuybackShop(shopId)) return;
   const id = unNote(Number(request.itemId));
   if (RUNES.has(id)) return;
+  if (EDGEVILLE_UNTRADEABLE_GEAR.has(id)) {
+    // Untradeable gear has no tradeable base: price it as itself (lowest coin-shop price, else cache value).
+    const gearPrice = ladderSellPrice(referencePrice(id));
+    if (gearPrice > 0) request.price = gearPrice;
+    return;
+  }
   const base = chargedBases.get(id) ?? id;
   const price = sellPriceOfBase(shopId, base, request.player);
   if (price > 0) request.price = price;
@@ -404,6 +495,7 @@ module.exports = {
     api.onServerStartup?.(() => apply());
     api.onCustomEvent("shop:opened", onShopOpened);
     api.onCustomEvent("shop:can-sell", allowDropBuyback);
+    api.onCustomEvent("shop:can-sell", allowEdgevilleGearBuyback);
     api.onCustomEvent("shop:sell-price", chargedFormPrice);
     api.onCustomEvent("shop:purchase", chargeVenatorBow);
   },
@@ -414,6 +506,7 @@ module.exports._test = {
   SKILLING_STOCK, SKILLING_SHOPS, HOME_SHOPS, ENDGAME_STOCK, UNTRADEABLES_STOCK, RUNES, chargedBases, venatorCharges,
   ENDGAME_SHOP, UNTRADEABLES_SHOP, VENATOR_BOW, VENATOR_BOW_UNCHARGED, VENATOR_CHARGE_KEY, VENATOR_MAX_CHARGES,
   NOXIOUS_HALBERD, DRAGON_WARHAMMER, ARANEA_BOOTS, BOOK_OF_THE_DEAD, isBuybackShop, buildChargedBases,
+  EDGEVILLE_UNTRADEABLE_GEAR, allowEdgevilleGearBuyback, stockedInEdgeville,
   get applied() { return applied; },
 };
 Object.assign(module.exports._test, { ladderSellPrice, lowestShopBuyPrice, referencePrice, sellPriceOfBase });
