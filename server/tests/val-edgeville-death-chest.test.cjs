@@ -1,5 +1,5 @@
 // Run after build: node --test tests/val-edgeville-death-chest.test.cjs
-// MAR-164: Edgeville Safe Death Retrieval Chest at (3089, 3491, 0).
+// MAR-164: Edgeville Safe Death Retrieval Chest at (3090, 3489, 0).
 const assert = require('node:assert/strict');
 const { test, before, after } = require('node:test');
 const path = require('node:path');
@@ -114,28 +114,32 @@ test('switch: unset is ON live (outside node --test) and OFF under node --test; 
     }
 });
 
-test('chest 65004 "Safe Death Retrieval Chest" (Claim / Check) stands at (3089, 3491, 0), alone, with walkable access beside the bank doors', () => {
-    const here = at(3089, 3491);
+test('chest 65004 "Safe Death Retrieval Chest" (Claim / Check) stands at (3090, 3489, 0), alone, against the bank west wall south of the bank doors', () => {
+    const here = at(3090, 3489);
     const chest = here.filter((o) => o.getId() === T.CHEST_ID);
     assert.equal(chest.length, 1, 'exactly one chest');
-    assert.equal(here.length, 1, 'nothing else on the tile');
+    assert.ok(here.every((o) => o.getId() === T.CHEST_ID || o.getType() < 9), 'nothing else on the tile except the wall lantern decoration');
     const def = CacheDefinitions.getObject(T.CHEST_ID);
     assert.equal(def.name, 'Safe Death Retrieval Chest');
     assert.deepEqual(def.actions.filter(Boolean), ['Claim', 'Check']);
     assert.equal(def.sizeX, 1);
     assert.equal(def.sizeY, 1);
-    assert.deepEqual([T.CHEST.x, T.CHEST.y, T.CHEST.z], [3089, 3491, 0]);
+    assert.deepEqual([T.CHEST.x, T.CHEST.y, T.CHEST.z], [3090, 3489, 0]);
+    assert.equal(T.CHEST.face, 3, 'front faces West toward the street');
+    assert.equal(chest[0].getFace(), 3, 'spawned chest faces West');
+    assert.equal(at(3089, 3491).some((o) => o.getId() === T.CHEST_ID), false, 'old tile (3089, 3491) no longer has the chest');
     const npcs = [...World.getNpcs()].filter(Boolean).filter((n) => {
         const p = n.getSpawnPosition?.() ?? n.getLocation();
-        return p.getX() === 3089 && p.getY() === 3491 && p.getZ() === 0;
+        return p.getX() === 3090 && p.getY() === 3489 && p.getZ() === 0;
     });
     assert.equal(npcs.length, 0, 'no NPC on the chest tile');
-    for (const [x, y] of [[3088, 3491], [3090, 3491], [3089, 3490], [3089, 3492]]) assert.equal(blocked(x, y), false, 'beside chest walkable ' + x + ',' + y);
+    for (const [x, y] of [[3089, 3489], [3090, 3490], [3089, 3490], [3090, 3488], [3089, 3488]]) assert.equal(blocked(x, y), false, 'beside chest walkable ' + x + ',' + y);
+    assert.equal(RegionManager.canMove(3090, 3489, 3091, 3489, 0, 1, 1, null), false, 'bank west wall directly east of the chest');
     // Reachable from both sides, and the bank doors (3091, 3490/3491) stay reachable.
-    assert.equal(RegionManager.canMove(3088, 3491, 3088, 3492, 0, 1, 1, null), true);
-    assert.equal(RegionManager.canMove(3090, 3491, 3090, 3492, 0, 1, 1, null), true);
-    assert.equal(RegionManager.canMove(3088, 3492, 3090, 3492, 0, 1, 1, null), true, 'path around the chest north side');
-    assert.equal(RegionManager.canMove(3088, 3490, 3090, 3490, 0, 1, 1, null), true, 'path around the chest south side');
+    assert.equal(RegionManager.canMove(3089, 3489, 3089, 3490, 0, 1, 1, null), true);
+    assert.equal(RegionManager.canMove(3089, 3488, 3089, 3489, 0, 1, 1, null), true);
+    assert.equal(RegionManager.canMove(3089, 3490, 3090, 3490, 0, 1, 1, null), true, 'path to the chest north side');
+    assert.equal(RegionManager.canMove(3089, 3488, 3090, 3488, 0, 1, 1, null), true, 'path to the chest south side');
     assert.ok(at(3091, 3491).some((o) => o.getId() === 1515), 'bank west door');
     assert.ok(at(3091, 3490).some((o) => o.getId() === 1514), 'bank west door');
     // MAR-166 rows untouched.

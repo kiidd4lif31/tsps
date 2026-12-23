@@ -98,7 +98,7 @@ const STALLS = [
   { name: "Gem stall (duplicate)", id: 11731, old: [3099, 3484], oldFace: 1, x: 3096, y: 3476, face: 3, side: "east", duplicate: true },
 ].map((e) => ({ ...e, z: 0, type: 10 }));
 const STALL_IDS = new Set([11730, 28823, 11732, 11734, 11731]);
-const SAFE_DEATH_CHEST_TILE = { x: 3089, y: 3491, z: 0 };
+const SAFE_DEATH_CHEST_TILE = { x: 3090, y: 3489, z: 0 };
 
 const EDGEVILLE_TELEPORT_SPAWNS = [
   { label: "world.spawn / ::home / respawn", x: 3089, y: 3502, z: 0 },

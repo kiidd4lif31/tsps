@@ -208,18 +208,19 @@ test('MAR-166 every moved hall stall is stealable and gives XP and loot', () => 
     }
 });
 
-test('MAR-166 recommended MAR-164 Safe Death Retrieval Chest tile beside the bank entrance holds only the MAR-164 chest', () => {
+test('MAR-166 recommended MAR-164 Safe Death Retrieval Chest tile against the bank west wall holds only the MAR-164 chest', () => {
     // MAR-164 placed its Safe Death Retrieval Chest (65004) on the tile MAR-166 reserved, so the tile is no
     // longer empty: it holds exactly that chest and nothing else, and the tiles around it stay walkable.
     const c = Layout._test.SAFE_DEATH_CHEST_TILE;
-    assert.deepEqual([c.x, c.y, c.z], [3089, 3491, 0]);
+    assert.deepEqual([c.x, c.y, c.z], [3090, 3489, 0]);
+    assert.equal(at(3089, 3491).some((o) => o.getId() === 65004), false, 'old chest tile (3089, 3491) is clear');
     assert.equal(npcsAt(c.x, c.y).length, 0, 'no NPC');
     const solid = at(c.x, c.y).filter((o) => o.getType() >= 9 && o.getType() <= 11);
     assert.deepEqual(solid.map((o) => o.getId()), [65004], 'only the Safe Death Retrieval Chest');
-    assert.equal(at(c.x, c.y).length, 1, 'no other object on the chest tile');
-    // Next to the bank's west doors (3091, 3490/3491).
-    assert.equal(blocked(3090, 3491), false, 'tile between chest spot and bank door walkable');
-    for (const [x, y] of [[3088, 3491], [3089, 3490], [3089, 3492], [3088, 3490], [3088, 3492]]) {
+    assert.ok(at(c.x, c.y).every((o) => o.getId() === 65004 || o.getType() < 9), 'only the chest plus the wall lantern decoration on the chest tile');
+    // Against the bank's west wall (x=3091), one tile south of the west doors (3091, 3490/3491).
+    assert.equal(blocked(3090, 3490), false, 'tile between chest spot and bank door walkable');
+    for (const [x, y] of [[3089, 3489], [3089, 3490], [3089, 3488], [3090, 3488]]) {
         assert.equal(blocked(x, y), false, 'tile beside the chest walkable ' + x + ',' + y);
     }
 });

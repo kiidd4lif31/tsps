@@ -216,7 +216,7 @@ function makeFakeAreaFactory(destroyedAreas) {
       isDestroyed: () => destroyed,
       playerSpawnTile: (idx = 0) => ({ getX: () => baseX + (idx === 1 ? 35 : 36), getY: () => baseY + 8, getZ: () => 0 }),
       bossSpawnTile: () => ({ getX: () => baseX + 36, getY: () => baseY + 20, getZ: () => 0 }),
-      ropeTile: () => ({ getX: () => baseX + 36, getY: () => baseY + 5, getZ: () => 0 }),
+      ropeTile: () => ({ getX: () => baseX + 37, getY: () => baseY + 9, getZ: () => 0 }),
       add: (e) => { if (e && !e.isPlayer?.()) npcs.add(e); },
       remove: (e) => { npcs.delete(e); },
       destroy: () => {
@@ -372,7 +372,7 @@ test("Hub teleport, Hub objects, banking ALLOWED in Hub / BLOCKED in arena, righ
   assert.deepEqual(p.playerOptions.at(-1), { slot: 4, opt: "null", prio: false }, "right-click option cleared leaving Hub");
 });
 
-test("Clickable Escape Rope prompts forfeit confirmation (50% pot) mid-wave and 100% cashout in intermission", () => {
+test("Clickable Escape Rope: left-click Cash-out pays 100% in intermission; right-click Leave prompts forfeit (50% pot) mid-wave", () => {
   PluginManager.getPluginConfig = (k) => (k === BossRush.SWITCH ? true : undefined);
   const p = makeFakePlayer("RopeVal", { loc: BossRush.HUB_SPAWN });
   const fakeApi = makeFakeApi([p]);
@@ -391,15 +391,11 @@ test("Clickable Escape Rope prompts forfeit confirmation (50% pot) mid-wave and 
   clock += 5_000;
   BossRush._test.onBossKilled(run, spawned[0]); // 250k gp in pot, intermission
 
-  // Click Escape Rope during intermission -> offers 100% cashout prompt
-  const promptCountBefore = fakeApi.prompts.length;
-  BossRush._test.handleObjectInteraction({ player: p, objectId: BossRush.ARENA_ESCAPE_ROPE_ID, option: 1 });
-  assert.equal(fakeApi.prompts.length, promptCountBefore + 1);
-  assert.match(fakeApi.prompts.at(-1).title, /Climb Escape Rope to Hub/);
+  // (intermission left-click Cash-out is covered by the Cash-out / Leave test below)
 
   // Advance to Wave 2 (fighting)
   BossRush.continueNextWave(p);
-  BossRush._test.handleObjectInteraction({ player: p, objectId: BossRush.ARENA_ESCAPE_ROPE_ID, option: 1 });
+  BossRush._test.handleObjectInteraction({ player: p, objectId: BossRush.ARENA_ESCAPE_ROPE_ID, clickType: 2, option: "leave" });
   const forfeitPrompt = fakeApi.prompts.at(-1);
   assert.match(forfeitPrompt.title, /Forfeit Boss Rush\? Keep 100% gear & 50% pot/);
 
@@ -609,6 +605,101 @@ test("::hiscores bossrush and ::hiscores br open /hiscores/#view=boss-rush", () 
   HiscoresCmd._test.hiscores({ player, parts: ["hiscores", "bossrush"] });
   HiscoresCmd._test.hiscores({ player, parts: ["hiscores", "br"] });
   assert.deepEqual(opened, ["/hiscores/#view=boss-rush", "/hiscores/#view=boss-rush"]);
+});
+
+test("Escape Rope 65009 stands inside the KBD lair beside spawn, has Cash-out (left) / Leave (right), and both options behave safely", async () => {
+  const { Server } = require("../dist/Server");
+  Server.installProductionPathResolver();
+  const { CachePipeline } = require("../dist/game/cache/CachePipeline");
+  const { RegionManager } = require("../dist/game/collision/RegionManager");
+  const { CacheDefinitions } = require("../dist/game/cache/CacheDefinitions");
+  const { Location } = require("../dist/game/model/Location");
+  await CachePipeline.initialize(path.resolve(__dirname, ".."));
+  RegionManager.init();
+
+  // --- placement on the real template (source region 280,584: x2240.., y4672..)
+  const T = BossRush.ARENA_TEMPLATE ?? BossRush._test.ARENA_TEMPLATE;
+  assert.ok(T, "arena template exported");
+  assert.deepEqual([T.ropeLocalX, T.ropeLocalY], [37, 9]);
+  const world = (lx, ly) => [T.sourceChunkX * 8 + lx, T.sourceChunkY * 8 + ly];
+  const open = (lx, ly) => { const [x, y] = world(lx, ly); return !RegionManager.blocked(new Location(x, y, 0), null); };
+  assert.equal(open(36, 5), false, "old rope tile local (36, 5) is outside the lair wall");
+  for (const [n, lx, ly] of [["rope", 37, 9], ["player", 36, 8], ["partner", 35, 8], ["boss", 36, 20]]) {
+    assert.equal(open(lx, ly), true, n + " tile open inside the lair");
+  }
+  assert.ok(!(T.ropeLocalX === T.playerLocalX && T.ropeLocalY === T.playerLocalY), "rope not on spawn");
+  assert.ok(Math.max(Math.abs(T.ropeLocalX - T.playerLocalX), Math.abs(T.ropeLocalY - T.playerLocalY)) <= 2, "rope beside spawn");
+  const [px, py] = world(36, 8);
+  const [rx, ry] = world(37, 9);
+  assert.equal(RegionManager.canMove(px, py, rx, ry, 0, 1, 1, null) || !RegionManager.blocked(new Location(rx, ry, 0), null), true);
+  const base = CacheDefinitions.getObject(3832);
+  assert.equal(base.clipType, 0, "3832 Rope never blocks its tile");
+  assert.equal(base.sizeX, 1);
+  assert.equal(base.sizeY, 1);
+
+  // --- behaviour
+  PluginManager.getPluginConfig = (k) => (k === BossRush.SWITCH ? true : undefined);
+  BossRush._test.attach({ core: PluginManager.getCoreApi() });
+  BossRush._test.registerDefinitions();
+  const def = CacheDefinitions.getObject(BossRush.ARENA_ESCAPE_ROPE_ID);
+  assert.deepEqual(def.actions.filter(Boolean), ["Cash-out", "Leave"]);
+
+  const setup = (name) => {
+    const p = makeFakePlayer(name, { loc: BossRush.HUB_SPAWN });
+    const fakeApi = makeFakeApi([p]);
+    BossRush._test.attach(fakeApi);
+    let clock = 10_000;
+    BossRush._test.setNow(() => clock);
+    const spawnedObjects = [];
+    const spawned = [];
+    BossRush._test.setHooks({ createArea: makeFakeAreaFactory([]), spawnNpc: makeFakeNpcSpawner(spawned), spawnObject: (o) => spawnedObjects.push(o) });
+    const { run } = BossRush.startRun(p);
+    const rope = spawnedObjects.find((o) => o.id === BossRush.ARENA_ESCAPE_ROPE_ID);
+    assert.ok(rope, "rope spawned");
+    const area = BossRush._test.activeRunOf?.(p)?.area ?? run.area;
+    return { p, fakeApi, run, spawned, rope, tick: () => { clock += 5_000; } };
+  };
+  const click = (p, ev) => BossRush._test.handleObjectInteraction({ player: p, objectId: BossRush.ARENA_ESCAPE_ROPE_ID, ...ev });
+
+  // Left-click Cash-out mid-wave: never forfeits
+  {
+    const { p, fakeApi } = setup("CashMid");
+    const before = fakeApi.prompts.length;
+    click(p, { clickType: 1, option: "cash-out" });
+    assert.equal(BossRush.isInBossRush(p), true, "still in run");
+    assert.equal(fakeApi.prompts.length, before, "no forfeit prompt");
+    assert.match(p.messages.at(-1), /only Cash-out for 100% between waves.*Leave/);
+    // Right-click Leave mid-wave: forfeit confirmation, 50% kept
+    click(p, { clickType: 2, option: "leave" });
+    const fp = fakeApi.prompts.at(-1);
+    assert.match(fp.title, /Forfeit Boss Rush\? Keep 100% gear & 50% pot/);
+    fp.rest[1]();
+    assert.equal(BossRush.isInBossRush(p), false);
+    assert.equal(p.getLocation().getX(), BossRush.HUB_SPAWN.x);
+  }
+
+  // Intermission: left-click Cash-out pays 100% to Hub
+  {
+    const { p, run, spawned, tick } = setup("CashInter");
+    tick();
+    BossRush._test.onBossKilled(run, spawned[0]);
+    assert.equal(run.phase, "intermission");
+    click(p, { clickType: 1, option: "cash-out" });
+    assert.equal(BossRush.isInBossRush(p), false);
+    assert.equal(p.getLocation().getX(), BossRush.HUB_SPAWN.x);
+    assert.equal(p.inv.getAmount(995), 250_000, "100% of wave 1 pot");
+  }
+
+  // Intermission: right-click Leave pays 100% to Hub
+  {
+    const { p, run, spawned, tick } = setup("LeaveInter");
+    tick();
+    BossRush._test.onBossKilled(run, spawned[0]);
+    click(p, { clickType: 2, option: "leave" });
+    assert.equal(BossRush.isInBossRush(p), false);
+    assert.equal(p.getLocation().getY(), BossRush.HUB_SPAWN.y);
+    assert.equal(p.inv.getAmount(995), 250_000, "100% of wave 1 pot");
+  }
 });
 
 test("Spiritual Fairy Tree / ::teleports lists Boss Rush Hub (Minigames) only while Val:bossRush is on, lands at (3327, 4755, 0), and updates the Hub right-click option", async () => {

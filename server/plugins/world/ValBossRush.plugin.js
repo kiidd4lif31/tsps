@@ -10,7 +10,9 @@
  *   plus command fallbacks (::bossrush invite/accept/decline/leaveparty).
  * - ::teleports / Spiritual Fairy Tree: "Boss Rush Hub" (Minigames tab) lands at (3327, 4755, 0) while Val:bossRush is on.
  * - Solo & Duo (max 2 players) escalating back-to-back bosses in a private 8x8 KBD/NMZ TemplatedInstanceArea.
- * - Clickable Escape Rope (65009, cloned from 3832) at arena local (36, 5, 0) with forfeit confirmation.
+ * - Clickable Escape Rope (65009, cloned from 3832) inside the KBD lair at arena local (37, 9, 0), one tile
+ *   north-east of the player spawn (36, 8). Left-click "Cash-out" (100% between waves only), right-click
+ *   "Leave" (100% cash-out between waves, forfeit confirmation for 50% mid-wave).
  * - Safe death: NEVER loses worn or inventory items, preserves Hardcore Ironman status (itemsLost = false),
  *   restores stats & returns to the Boss Rush Hub (3327, 4755, 0), keeping 50% of the player's pot.
  * - Solo & Duo leaderboards persisted in val:bossRush (in-game Journal 119 + web /api/hiscores/boss-rush).
@@ -118,7 +120,7 @@ const HUB_BANK_CHEST_ID = 4483; // Real cache Bank chest (1x1, Use/Collect)
 const HUB_ENTRY_PORTAL_ID = 65006; // Custom loc cloned from 4525 (2x2 Portal)
 const HUB_LEADERBOARD_ID = 65007; // Custom loc cloned from 31846 (1x1 Notice board)
 const HUB_EXIT_PORTAL_ID = 65008; // Custom loc cloned from 26738 (1x1 Exit portal)
-const ARENA_ESCAPE_ROPE_ID = 65009; // Custom loc cloned from 3832 (1x1 KQ hanging rope)
+const ARENA_ESCAPE_ROPE_ID = 65009; // Custom loc cloned from 3832 (1x1 Rope, clipType 0: never blocks its tile)
 
 const HUB_OBJECTS = Object.freeze([
   { id: HUB_ENTRY_PORTAL_ID, x: 3326, y: 4758, z: 0, type: 10, face: 0, label: "Boss Rush Portal" },
@@ -140,8 +142,8 @@ const ARENA_TEMPLATE = Object.freeze({
   partnerLocalY: 8,
   bossLocalX: 36,
   bossLocalY: 20,
-  ropeLocalX: 36,
-  ropeLocalY: 5,
+  ropeLocalX: 37,
+  ropeLocalY: 9,
 });
 
 /** Native Journal interface 119 for in-game leaderboard. */
@@ -769,7 +771,7 @@ function customDefinitionRows() {
       kind: "loc",
       id: ARENA_ESCAPE_ROPE_ID,
       baseId: 3832,
-      fields: { name: "Escape rope", actions: ["Climb-out", null, null, null, null] },
+      fields: { name: "Escape rope", actions: ["Cash-out", "Leave", null, null, null] },
     },
   ];
   return [...npcRows, ...locRows];
@@ -1540,7 +1542,7 @@ function startRun(player) {
       p,
       "<col=ff7000>[Boss Rush]</col> Welcome to " + (startedAsDuo ? "Duo " : "Solo ") + "Boss Rush! " +
       "No banking or teleports. Deaths are SAFE (keep 100% gear & " + Math.round(DEATH_KEEP_RATIO * 100) + "% pot). " +
-      "Click the Escape rope south of spawn to forfeit, or cash out between waves for 100%!"
+      "The Escape rope is just north-east of spawn: left-click Cash-out between waves for 100%, or right-click Leave to forfeit mid-wave!"
     );
   });
 
@@ -1853,7 +1855,7 @@ function cashoutRun(player) {
     return { ok: false, reason: "not-in-run" };
   }
   if (run.phase !== "intermission") {
-    tell(player, "<col=ff0000>[Boss Rush]</col> You can only cash out for 100% during intermission! Click the Escape rope or use ::bossrush leave to forfeit for " + Math.round(FORFEIT_KEEP_RATIO * 100) + "%.");
+    tell(player, "<col=ff0000>[Boss Rush]</col> You can only cash out for 100% during intermission! Right-click the Escape rope and choose Leave, or use ::bossrush leave, to forfeit for " + Math.round(FORFEIT_KEEP_RATIO * 100) + "%.");
     return { ok: false, reason: "not-intermission" };
   }
   return exitPlayerFromRun(player, "cashout");
@@ -1871,7 +1873,38 @@ function leaveRun(player) {
   return exitPlayerFromRun(player, "forfeit");
 }
 
-function handleEscapeRopeClick(player) {
+/** Which rope option was used: "leave" for right-click option 2, otherwise "cashout" (left-click option 1). */
+function ropeChoice(event) {
+  const action = typeof event?.option === "string" ? event.option.trim().toLowerCase() : "";
+  if (action === "leave") return "leave";
+  if (action === "cash-out") return "cashout";
+  const click = Number(event?.clickType ?? (typeof event?.option === "number" ? event.option : 1));
+  return click === 2 ? "leave" : "cashout";
+}
+
+function handleEscapeRopeClick(player, choice = "leave") {
+  const run = activeRunOf(player);
+  if (!run) return false;
+
+  if (choice === "cashout") {
+    // Left-click "Cash-out": 100% between waves; never forfeits mid-wave.
+    if (run.phase !== "intermission") {
+      tell(player, "<col=ff0000>[Boss Rush]</col> You can only Cash-out for 100% between waves! Right-click the Escape rope and choose Leave to forfeit for " + Math.round(FORFEIT_KEEP_RATIO * 100) + "%.");
+      return true;
+    }
+    exitPlayerFromRun(player, "cashout");
+    return true;
+  }
+
+  if (run.phase === "intermission") {
+    // Right-click "Leave" between waves: safe 100% cash-out to the Hub.
+    exitPlayerFromRun(player, "cashout");
+    return true;
+  }
+  return promptRopeForfeit(player);
+}
+
+function promptRopeForfeit(player) {
   const run = activeRunOf(player);
   if (!run) return false;
   const pot = potForPlayer(run, player);
@@ -2299,7 +2332,7 @@ function handleObjectInteraction(event) {
 
   if (id === ARENA_ESCAPE_ROPE_ID && isInBossRush(player)) {
     event.handled = true;
-    handleEscapeRopeClick(player);
+    handleEscapeRopeClick(player, ropeChoice(event));
     return;
   }
   if (id === HUB_ENTRY_PORTAL_ID && isInHub(player)) {
@@ -2464,6 +2497,7 @@ module.exports = {
     },
     spawnHubObjects,
     syncHubOption,
+    registerDefinitions,
     setHubInviteOption,
     onBossKilled,
     handleCommand,

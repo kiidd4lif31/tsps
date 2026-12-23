@@ -4,8 +4,9 @@
  * Val (MAR-164): Edgeville Safe Death Retrieval Chest.
  *
  * A "Safe Death Retrieval Chest" (custom loc 65004, the Tombs of Amascut lobby retrieval chest 46078 model,
- * Claim / Check) stands at (3089, 3491, 0), one tile west of the tile in front of Edgeville Bank's west
- * double doors (3091, 3490/3491).
+ * Claim / Check) stands at (3090, 3489, 0), flush against Edgeville Bank's west wall, one tile south of the
+ * west double doors (3091, 3490/3491) and under the southern wall lantern (moved from (3089, 3491, 0)).
+ * face 3 = front faces West, toward the street and the players walking up to it.
  *
  * While the switch is on, a PvM death's lost items (everything a death doesn't keep, untradeables, food and
  * potions included) go to the player's own chest storage instead of a timed gravestone or the floor:
@@ -48,7 +49,7 @@ const CHEST_ID = 65004;
 const CHEST_BASE_ID = 46078;
 const CHEST_NAME = "Safe Death Retrieval Chest";
 // Face 3: the chest front looks East, toward the bank doors.
-const CHEST = { x: 3089, y: 3491, z: 0, type: 10, face: 3 };
+const CHEST = { x: 3090, y: 3489, z: 0, type: 10, face: 3 };
 
 const STORAGE_ATTRIBUTE = "val:edgeville-death-chest";
 const GRAVE_ATTRIBUTE = "gravestones:grave";
@@ -596,13 +597,13 @@ function register(pluginApi) {
 
 module.exports = {
   name: "ValEdgevilleDeathChest",
-  description: "Edgeville Safe Death Retrieval Chest at (3089, 3491, 0): PvM death items are kept there for a small fee (25,000 per death, max 100,000) instead of a gravestone.",
+  description: "Edgeville Safe Death Retrieval Chest at (3090, 3489, 0): PvM death items are kept there for a small fee (25,000 per death, max 100,000) instead of a gravestone.",
   config: {
     [SWITCH]: {
       type: "boolean",
       label: "Val's Edgeville Safe Death Retrieval Chest",
       defaultText: "On for Val's live server when unset; off under the base unit tests",
-      help: "Spawns the Safe Death Retrieval Chest (65004) at (3089, 3491, 0) and sends PvM death items there instead of a gravestone.",
+      help: "Spawns the Safe Death Retrieval Chest (65004) at (3090, 3489, 0) and sends PvM death items there instead of a gravestone.",
     },
   },
   register,
