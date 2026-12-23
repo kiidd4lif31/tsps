@@ -1,18 +1,24 @@
 "use strict";
 
 /**
- * Val: the Lumbridge Home Teleport (standard spellbook) is instant and lands at Edgeville home.
+ * Val: the Home Teleport of all four spellbooks (Lumbridge, Edgeville/Ancient, Lunar, Arceuus) is instant
+ * and lands at Edgeville home.
  *
  * Switch "Val:instantEdgevilleHomeTeleport": unset in world.json; ON live outside node --test, OFF under node --test.
- * When enabled, clicking Lumbridge Home Teleport (option 1) is taken over before HomeTeleports' long cast:
+ * When enabled, clicking any of the four Home Teleports (option 1) is taken over before HomeTeleports' long cast:
  * no channeling animation, no 30-minute cooldown, and the player is teleported at once to the world spawn
  * (world.json spawn, 3089, 3502, 0: ::home / respawn). The usual teleport rules still apply (busy, combat,
- * Wilderness level, teleblock, blocked destinations). The animation picker (option 10) and the other
- * spellbooks' home teleports are untouched. When disabled, HomeTeleports behaves exactly as before.
+ * Wilderness level, teleblock, blocked destinations such as Tutorial Island before the Magic Instructor's
+ * Home Teleport step), through the same checks and confirmation HomeTeleports uses. A player still on
+ * Tutorial Island is left to HomeTeleports, so the tutorial's own leaving cast plays as before. The animation
+ * picker (option 10) is untouched. When disabled, HomeTeleports behaves exactly as before.
  */
 
 const SWITCH = "Val:instantEdgevilleHomeTeleport";
 const SPELL = "lumbridge home teleport";
+/** Every spellbook's free Home Teleport (HomeTeleports' HOMES keys). */
+const SPELLS = new Set([SPELL, "edgeville home teleport", "lunar home teleport", "arceuus home teleport"]);
+const TUTORIAL_PROGRESS_ATTRIBUTE = "tutorial-island:progress";
 const EDGEVILLE_HOME = { x: 3089, y: 3502, z: 0 };
 
 let api = null;
@@ -58,17 +64,35 @@ function homeTile() {
 
 function onInterfaceAction(event) {
   if (!event || event.handled || !isEnabled()) return;
-  if (spellName(event) !== SPELL) return;
+  if (!SPELLS.has(spellName(event))) return;
   const op = event.opId ?? event.action ?? 1;
   if (op !== 1) return;
-  event.handled = true;
   const { player } = event;
+  // On Tutorial Island the Home Teleport is the tutorial's own leaving step: HomeTeleports keeps it.
+  if (onTutorialIsland(player)) return;
+  event.handled = true;
+  const destination = homeTile();
+  // The same order as HomeTeleports: the teleport rules, combat, then content's confirmation (boat-at-sea warning).
+  if (!core.TeleportHandler.checkReqs(player, destination)) return;
   if (core.CombatFactory?.inCombat?.(player)) {
     player.sendMessage("You can't use this spell during combat.");
     return;
   }
-  const destination = homeTile();
-  if (!core.TeleportHandler.checkReqs(player, destination)) return;
+  core.TeleportHandler.confirm(player, destination, () => {
+    if (core.CombatFactory?.inCombat?.(player)) {
+      player.sendMessage("You can't use this spell during combat.");
+      return;
+    }
+    land(player, destination);
+  });
+}
+
+function onTutorialIsland(player) {
+  const progress = Number(player?.getAttribute?.(TUTORIAL_PROGRESS_ATTRIBUTE) ?? 0);
+  return progress > 0 && progress < 1000;
+}
+
+function land(player, destination) {
   // Instant: no cast animation and no teleport delay; the player is moved straight to Edgeville home.
   const from = player.getLocation()?.clone?.() ?? null;
   const fromInstance = player.getPrivateArea?.() != null;
@@ -96,13 +120,13 @@ function installFirst() {
 
 module.exports = {
   name: "ValInstantEdgevilleHomeTeleport",
-  description: "The Lumbridge Home Teleport is instant (no cast, no cooldown) and teleports to Edgeville home (3089, 3502).",
+  description: "The Home Teleport of every spellbook is instant (no cast, no cooldown) and teleports to Edgeville home (3089, 3502).",
   config: {
     [SWITCH]: {
       type: "boolean",
-      label: "Instant Edgeville Lumbridge Home Teleport",
+      label: "Instant Edgeville Home Teleports (all spellbooks)",
       defaultText: "On for Val's live server when unset; off under the base unit tests",
-      help: "Lumbridge Home Teleport teleports instantly to Edgeville home (3089, 3502) with no cast animation and no cooldown.",
+      help: "The Lumbridge, Edgeville (Ancient), Lunar and Arceuus Home Teleports teleport instantly to Edgeville home (3089, 3502) with no cast animation and no cooldown.",
     },
   },
   register(pluginApi) {
@@ -112,5 +136,5 @@ module.exports = {
     installFirst();
     api.onServerStartup?.(() => { core = api.core; installFirst(); });
   },
-  _test: { SWITCH, SPELL, EDGEVILLE_HOME, isEnabled, onInterfaceAction, installFirst, spellName, homeTile },
+  _test: { SWITCH, SPELL, SPELLS, EDGEVILLE_HOME, onTutorialIsland, isEnabled, onInterfaceAction, installFirst, spellName, homeTile },
 };
