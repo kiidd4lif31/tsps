@@ -41,7 +41,7 @@
   function readHash() {
     var params = new URLSearchParams(location.hash.replace(/^#/, ""));
     var v = params.get("view");
-    state.view = v === "bosses" ? "bosses" : v === "prestige" ? "prestige" : "skills";
+    state.view = v === "bosses" ? "bosses" : v === "prestige" ? "prestige" : v === "collection-log" ? "collection-log" : "skills";
     state.skill = params.get("skill") || "overall";
     state.boss = params.get("boss") || "";
     state.offset = Math.max(0, parseInt(params.get("offset") || "0", 10) || 0);
@@ -56,6 +56,8 @@
       if (state.boss) params.set("boss", state.boss);
     } else if (state.view === "prestige") {
       params.set("view", "prestige");
+    } else if (state.view === "collection-log") {
+      params.set("view", "collection-log");
     } else if (state.skill !== "overall") {
       params.set("skill", state.skill);
     }
@@ -73,8 +75,9 @@
   function renderList() {
     var bossView = state.view === "bosses";
     var prestigeView = state.view === "prestige";
-    var items = prestigeView ? [{ key: "prestige", name: "Prestige" }] : bossView ? bosses : skills;
-    var current = prestigeView ? "prestige" : bossView ? state.boss : state.skill;
+    var clogView = state.view === "collection-log";
+    var items = clogView ? [{ key: "collection-log", name: "Collection Log" }] : prestigeView ? [{ key: "prestige", name: "Prestige" }] : bossView ? bosses : skills;
+    var current = clogView ? "collection-log" : prestigeView ? "prestige" : bossView ? state.boss : state.skill;
     list.textContent = "";
     select.textContent = "";
     items.forEach(function (item) {
@@ -265,6 +268,43 @@
         tr.appendChild(nameCell(entry, data, function () { lookUp(entry.name); }));
         tr.appendChild(cell("td", "★" + fmt(entry.totalStars) + " (" + fmt(entry.fiveStarCount) + ")", "col-level"));
         tr.appendChild(cell("td", fmt(entry.lifetimeXp), "col-xp"));
+        rows.appendChild(tr);
+      });
+    }
+    renderPager(data);
+  }
+
+  function renderCollectionLog(data) {
+    common(data);
+    table.classList.remove("boss-table");
+    headCells[3].hidden = false;
+    headCells[0].textContent = "Rank";
+    headCells[1].textContent = "Name (Tier)";
+    levelHeading.textContent = "Uniques";
+    xpHeading.textContent = "Total";
+    renderList();
+    var modePrefix = data.mode && data.mode !== "all" ? data.modeName + " " : "";
+    title.textContent = modePrefix + "Collection Log Highscores" + (state.name ? " - \"" + state.name + "\"" : "");
+    document.title = "Hiscores - Collection Log";
+
+    if (!data.entries.length) {
+      message(state.name ? "No Collection Log player named \"" + state.name + "\"." : "No players have logged any Collection Log items yet.");
+    } else {
+      rows.textContent = "";
+      data.entries.forEach(function (entry) {
+        var tr = document.createElement("tr");
+        tr.appendChild(cell("td", fmt(entry.rank), "col-rank"));
+        var tdName = nameCell(entry, data, function () { lookUp(entry.name); });
+        if (entry.rankName) {
+          var badge = document.createElement("span");
+          badge.className = "mode-tag";
+          badge.textContent = entry.rankName;
+          tdName.appendChild(document.createTextNode(" "));
+          tdName.appendChild(badge);
+        }
+        tr.appendChild(tdName);
+        tr.appendChild(cell("td", fmt(entry.uniqueCount), "col-level"));
+        tr.appendChild(cell("td", fmt(entry.totalCount), "col-xp"));
         rows.appendChild(tr);
       });
     }
@@ -497,10 +537,11 @@
     }
     var bossView = state.view === "bosses";
     var prestigeView = state.view === "prestige";
+    var clogView = state.view === "collection-log";
     var params = new URLSearchParams();
     if (bossView) {
       if (state.boss) params.set("boss", state.boss);
-    } else if (!prestigeView) {
+    } else if (!prestigeView && !clogView) {
       params.set("skill", state.skill);
     }
     params.set("limit", String(PAGE_SIZE));
@@ -508,7 +549,7 @@
     if (state.name) params.set("name", state.name);
     else if (state.offset) params.set("offset", String(state.offset));
     var span = bossView ? 3 : 4;
-    var endpoint = prestigeView ? "/api/hiscores/prestige?" : bossView ? "/api/hiscores/bosses?" : "/api/hiscores?";
+    var endpoint = clogView ? "/api/hiscores/collection-log?" : prestigeView ? "/api/hiscores/prestige?" : bossView ? "/api/hiscores/bosses?" : "/api/hiscores?";
     fetch(endpoint + params.toString(), { headers: { Accept: "application/json" } })
       .then(function (response) {
         return response.json().then(function (body) { return { ok: response.ok, body: body }; });
@@ -520,7 +561,8 @@
           pager.hidden = true;
           return;
         }
-        if (prestigeView) renderPrestige(result.body);
+        if (clogView) renderCollectionLog(result.body);
+        else if (prestigeView) renderPrestige(result.body);
         else if (bossView) renderBosses(result.body);
         else render(result.body);
       })

@@ -476,6 +476,42 @@ function prestigeFromSave(save) {
     return { totalStars, fiveStarCount, totalLifetimeXp, lastPrestigeAt };
 }
 
+
+const CLOG_RANK_THRESHOLDS = [
+    [1000, "Dragon"],
+    [500, "Rune"],
+    [250, "Adamant"],
+    [100, "Mithril"],
+    [50, "Steel"],
+    [25, "Iron"],
+    [10, "Bronze"],
+];
+
+function clogRankNameForCount(uniqueCount) {
+    const n = Math.max(0, Math.floor(Number(uniqueCount) || 0));
+    for (const [threshold, name] of CLOG_RANK_THRESHOLDS) {
+        if (n >= threshold) return name;
+    }
+    return "Unranked";
+}
+
+function collectionLogFromSave(save) {
+    const raw = save?.attributes?.["clog.items"];
+    if (!raw || typeof raw !== "object") {
+        return { uniqueCount: 0, totalCount: 0, rankName: "Unranked" };
+    }
+    let uniqueCount = 0;
+    let totalCount = 0;
+    for (const v of Object.values(raw)) {
+        const n = Math.floor(Number(v) || 0);
+        if (n > 0) {
+            uniqueCount++;
+            totalCount += n;
+        }
+    }
+    return { uniqueCount, totalCount, rankName: clogRankNameForCount(uniqueCount) };
+}
+
 function entryFromSave(username, save) {
     if (typeof username !== "string" || !username || username.includes(":")) return null;
     if (!save || typeof save !== "object" || save.unmade === true) return null;
@@ -508,6 +544,7 @@ function entryFromSave(username, save) {
         totalXp: xp.reduce((a, b) => a + b, 0),
         bossKills: bossKillsFromSave(save),
         prestige: prestigeFromSave(save),
+        collectionLog: collectionLogFromSave(save),
     };
 }
 
@@ -846,7 +883,68 @@ function createHiscores({ dbPath, cacheMs = 30_000, now = () => Date.now() }) {
         };
     }
 
-    return { query, bossQuery, prestigeQuery, playerQuery, invalidate: () => (cache = null) };
+
+    /** Builds the JSON body for the Collection Log leaderboard (/api/hiscores/collection-log). */
+    function collectionLogQuery(params) {
+        const limit = clampInt(params.get("limit"), DEFAULT_LIMIT, 1, MAX_LIMIT);
+        const offset = clampInt(params.get("offset"), 0, 0, 1_000_000);
+        const search = normaliseSearch(params.get("name"));
+        const mode = findMode(params.get("mode"));
+        if (mode === undefined) {
+            return { status: 400, body: { error: "Unknown mode", modes: MODES.map((m) => m.key) } };
+        }
+        let data;
+        try {
+            data = load();
+        } catch (error) {
+            console.error("[hiscores] could not read player saves:", error?.message ?? error);
+            return { status: 503, body: { error: "Hiscores are unavailable right now" } };
+        }
+        const pool = mode === "all" ? data.entries : data.entries.filter((entry) => entry.modeKey === mode);
+        const ranked = pool
+            .filter((entry) => (entry.collectionLog?.uniqueCount ?? 0) > 0)
+            .sort((a, b) =>
+                (b.collectionLog.uniqueCount - a.collectionLog.uniqueCount) ||
+                (b.collectionLog.totalCount - a.collectionLog.totalCount) ||
+                (b.totalLevel - a.totalLevel) ||
+                byName(a, b)
+            );
+        const rows = ranked.map((entry, i) => ({
+            rank: i + 1,
+            name: entry.name,
+            mode: entry.mode,
+            modeKey: entry.modeKey,
+            uniqueCount: entry.collectionLog.uniqueCount,
+            totalCount: entry.collectionLog.totalCount,
+            rankName: entry.collectionLog.rankName,
+        }));
+        let selected = rows;
+        let found = undefined;
+        if (search) {
+            const hit = rows.find((row) => row.name.toLowerCase() === search);
+            found = hit ?? null;
+            selected = hit ? [hit] : [];
+        }
+        return {
+            status: 200,
+            body: {
+                view: "collection-log",
+                mode,
+                modeName: MODES.find((m) => m.key === mode).name,
+                modes: MODES,
+                total: rows.length,
+                offset: search ? 0 : offset,
+                limit,
+                entries: search ? selected : rows.slice(offset, offset + limit),
+                ...(search ? { search, found: found !== null } : {}),
+                staffHidden: false,
+                latestSave: data.latestSave,
+                generatedAt: new Date(cachedAt).toISOString(),
+            },
+        };
+    }
+
+    return { query, bossQuery, prestigeQuery, collectionLogQuery, playerQuery, invalidate: () => (cache = null) };
 }
 
 const PAGE_FILES = {
@@ -871,22 +969,25 @@ function createHiscoresHandler({ pageDir, dbPath, cacheMs }) {
             return false;
         }
         // The client build lives under /play (homepage), so accept that prefix too.
-        if (pathname.startsWith("/play/hiscores") || pathname === "/play/api/hiscores" || pathname === "/play/api/hiscores/bosses" || pathname === "/play/api/hiscores/prestige") pathname = pathname.slice("/play".length);
+        if (pathname.startsWith("/play/hiscores") || pathname === "/play/api/hiscores" || pathname === "/play/api/hiscores/bosses" || pathname === "/play/api/hiscores/prestige" || pathname === "/play/api/hiscores/collection-log") pathname = pathname.slice("/play".length);
 
-        if (pathname === "/api/hiscores" || pathname === "/api/hiscores/bosses" || pathname === "/api/hiscores/prestige") {
+        if (pathname === "/api/hiscores" || pathname === "/api/hiscores/bosses" || pathname === "/api/hiscores/prestige" || pathname === "/api/hiscores/collection-log") {
             const bossesApi = pathname === "/api/hiscores/bosses";
             const prestigeApi = pathname === "/api/hiscores/prestige";
+            const clogApi = pathname === "/api/hiscores/collection-log";
             if (req.method !== "GET" && req.method !== "HEAD") {
                 res.writeHead(405, { Allow: "GET, HEAD" });
                 res.end();
                 return true;
             }
-            const personal = !bossesApi && !prestigeApi && url.searchParams.has("player");
+            const personal = !bossesApi && !prestigeApi && !clogApi && url.searchParams.has("player");
             const { status, body } = personal
                 ? hiscores.playerQuery(url.searchParams)
-                : prestigeApi
-                    ? hiscores.prestigeQuery(url.searchParams)
-                    : bossesApi ? hiscores.bossQuery(url.searchParams) : hiscores.query(url.searchParams);
+                : clogApi
+                    ? hiscores.collectionLogQuery(url.searchParams)
+                    : prestigeApi
+                        ? hiscores.prestigeQuery(url.searchParams)
+                        : bossesApi ? hiscores.bossQuery(url.searchParams) : hiscores.query(url.searchParams);
             const json = JSON.stringify(body);
             res.writeHead(status, {
                 "Content-Type": "application/json; charset=utf-8",

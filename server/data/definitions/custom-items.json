@@ -1707,5 +1707,1066 @@
       "lowAlch": 0,
       "dropValue": 0
     }
+  },
+  {
+    "id": 50032,
+    "baseItemId": 9813,
+    "objType": {
+      "name": "Collector's steel cape",
+      "examine": "A purely cosmetic Steel-rank Collection Log cape. Grants no stats or bonuses.",
+      "inventoryActions": [
+        null,
+        "Wear",
+        null,
+        null,
+        "Drop"
+      ],
+      "note": -1,
+      "notedId": -1,
+      "unnotedId": -1,
+      "placeholder": -1,
+      "isTradable": false,
+      "isUntradable": true,
+      "recolorFrom": [
+        57280,
+        54183,
+        54503,
+        960,
+        22464,
+        43968
+      ],
+      "recolorTo": [
+        41,
+        61,
+        57,
+        61,
+        41,
+        33
+      ]
+    },
+    "itemDef": {
+      "equipmentType": "CAPE",
+      "bonuses": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "requirements": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "tradeable": false,
+      "sellable": false,
+      "value": 0,
+      "highAlch": 0,
+      "lowAlch": 0,
+      "dropValue": 0
+    }
+  },
+  {
+    "id": 50033,
+    "baseItemId": 10452,
+    "objType": {
+      "name": "Collector's mithril mitre",
+      "examine": "A purely cosmetic Mithril-rank Collection Log mitre. Grants no stats or bonuses.",
+      "inventoryActions": [
+        null,
+        "Wear",
+        null,
+        null,
+        "Drop"
+      ],
+      "note": -1,
+      "notedId": -1,
+      "unnotedId": -1,
+      "placeholder": -1,
+      "isTradable": false,
+      "isUntradable": true,
+      "recolorFrom": [
+        916,
+        908,
+        307
+      ],
+      "recolorTo": [
+        43297,
+        43165,
+        43429
+      ]
+    },
+    "itemDef": {
+      "equipmentType": "HAT",
+      "bonuses": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "requirements": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "tradeable": false,
+      "sellable": false,
+      "value": 0,
+      "highAlch": 0,
+      "lowAlch": 0,
+      "dropValue": 0
+    }
+  },
+  {
+    "id": 50034,
+    "baseItemId": 10458,
+    "objType": {
+      "name": "Collector's mithril robe top",
+      "examine": "A purely cosmetic Mithril-rank Collection Log robe top. Grants no stats or bonuses.",
+      "inventoryActions": [
+        null,
+        "Wear",
+        null,
+        null,
+        "Drop"
+      ],
+      "note": -1,
+      "notedId": -1,
+      "unnotedId": -1,
+      "placeholder": -1,
+      "isTradable": false,
+      "isUntradable": true,
+      "recolorFrom": [
+        916,
+        908,
+        307
+      ],
+      "recolorTo": [
+        43297,
+        43165,
+        43429
+      ]
+    },
+    "itemDef": {
+      "equipmentType": "BODY",
+      "bonuses": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "requirements": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "tradeable": false,
+      "sellable": false,
+      "value": 0,
+      "highAlch": 0,
+      "lowAlch": 0,
+      "dropValue": 0
+    }
+  },
+  {
+    "id": 50035,
+    "baseItemId": 10464,
+    "objType": {
+      "name": "Collector's mithril robe legs",
+      "examine": "A purely cosmetic Mithril-rank Collection Log robe legs. Grants no stats or bonuses.",
+      "inventoryActions": [
+        null,
+        "Wear",
+        null,
+        null,
+        "Drop"
+      ],
+      "note": -1,
+      "notedId": -1,
+      "unnotedId": -1,
+      "placeholder": -1,
+      "isTradable": false,
+      "isUntradable": true,
+      "recolorFrom": [
+        916,
+        908,
+        307
+      ],
+      "recolorTo": [
+        43297,
+        43165,
+        43429
+      ]
+    },
+    "itemDef": {
+      "equipmentType": "LEGS",
+      "bonuses": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "requirements": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "tradeable": false,
+      "sellable": false,
+      "value": 0,
+      "highAlch": 0,
+      "lowAlch": 0,
+      "dropValue": 0
+    }
+  },
+  {
+    "id": 50036,
+    "baseItemId": 4511,
+    "objType": {
+      "name": "Collector's adamant helm",
+      "examine": "A purely cosmetic Adamant-rank Collection Log helm. Grants no stats or bonuses.",
+      "inventoryActions": [
+        null,
+        "Wear",
+        null,
+        null,
+        "Drop"
+      ],
+      "note": -1,
+      "notedId": -1,
+      "unnotedId": -1,
+      "placeholder": -1,
+      "isTradable": false,
+      "isUntradable": true,
+      "recolorFrom": [
+        926,
+        61,
+        929
+      ],
+      "recolorTo": [
+        21662,
+        61,
+        21534
+      ]
+    },
+    "itemDef": {
+      "equipmentType": "FULL_HELMET",
+      "bonuses": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "requirements": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "tradeable": false,
+      "sellable": false,
+      "value": 0,
+      "highAlch": 0,
+      "lowAlch": 0,
+      "dropValue": 0
+    }
+  },
+  {
+    "id": 50037,
+    "baseItemId": 4509,
+    "objType": {
+      "name": "Collector's adamant platebody",
+      "examine": "A purely cosmetic Adamant-rank Collection Log platebody. Grants no stats or bonuses.",
+      "inventoryActions": [
+        null,
+        "Wear",
+        null,
+        null,
+        "Drop"
+      ],
+      "note": -1,
+      "notedId": -1,
+      "unnotedId": -1,
+      "placeholder": -1,
+      "isTradable": false,
+      "isUntradable": true,
+      "recolorFrom": [
+        61,
+        41
+      ],
+      "recolorTo": [
+        21662,
+        61
+      ]
+    },
+    "itemDef": {
+      "equipmentType": "PLATEBODY",
+      "bonuses": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "requirements": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "tradeable": false,
+      "sellable": false,
+      "value": 0,
+      "highAlch": 0,
+      "lowAlch": 0,
+      "dropValue": 0
+    }
+  },
+  {
+    "id": 50038,
+    "baseItemId": 4510,
+    "objType": {
+      "name": "Collector's adamant platelegs",
+      "examine": "A purely cosmetic Adamant-rank Collection Log platelegs. Grants no stats or bonuses.",
+      "inventoryActions": [
+        null,
+        "Wear",
+        null,
+        null,
+        "Drop"
+      ],
+      "note": -1,
+      "notedId": -1,
+      "unnotedId": -1,
+      "placeholder": -1,
+      "isTradable": false,
+      "isUntradable": true,
+      "recolorFrom": [
+        61,
+        41,
+        57
+      ],
+      "recolorTo": [
+        21662,
+        61,
+        21534
+      ]
+    },
+    "itemDef": {
+      "equipmentType": "LEGS",
+      "bonuses": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "requirements": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "tradeable": false,
+      "sellable": false,
+      "value": 0,
+      "highAlch": 0,
+      "lowAlch": 0,
+      "dropValue": 0
+    }
+  },
+  {
+    "id": 50039,
+    "baseItemId": 4512,
+    "objType": {
+      "name": "Collector's adamant kiteshield",
+      "examine": "A purely cosmetic Adamant-rank Collection Log kiteshield. Grants no stats or bonuses.",
+      "inventoryActions": [
+        null,
+        "Wield",
+        null,
+        null,
+        "Drop"
+      ],
+      "note": -1,
+      "notedId": -1,
+      "unnotedId": -1,
+      "placeholder": -1,
+      "isTradable": false,
+      "isUntradable": true,
+      "recolorFrom": [
+        61,
+        7054,
+        57
+      ],
+      "recolorTo": [
+        21662,
+        61,
+        21534
+      ]
+    },
+    "itemDef": {
+      "equipmentType": "SHIELD",
+      "bonuses": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "requirements": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "tradeable": false,
+      "sellable": false,
+      "value": 0,
+      "highAlch": 0,
+      "lowAlch": 0,
+      "dropValue": 0
+    }
+  },
+  {
+    "id": 50040,
+    "baseItemId": 3486,
+    "objType": {
+      "name": "Dragon collector's helm",
+      "examine": "A purely cosmetic Dragon-rank Collection Log helm. Grants no stats or bonuses.",
+      "inventoryActions": [
+        null,
+        "Wear",
+        null,
+        null,
+        "Drop"
+      ],
+      "note": -1,
+      "notedId": -1,
+      "unnotedId": -1,
+      "placeholder": -1,
+      "isTradable": false,
+      "isUntradable": true,
+      "recolorFrom": [
+        61,
+        926
+      ],
+      "recolorTo": [
+        937,
+        7114
+      ]
+    },
+    "itemDef": {
+      "equipmentType": "FULL_HELMET",
+      "bonuses": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "requirements": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "tradeable": false,
+      "sellable": false,
+      "value": 0,
+      "highAlch": 0,
+      "lowAlch": 0,
+      "dropValue": 0
+    }
+  },
+  {
+    "id": 50041,
+    "baseItemId": 3481,
+    "objType": {
+      "name": "Dragon collector's platebody",
+      "examine": "A purely cosmetic Dragon-rank Collection Log platebody. Grants no stats or bonuses.",
+      "inventoryActions": [
+        null,
+        "Wear",
+        null,
+        null,
+        "Drop"
+      ],
+      "note": -1,
+      "notedId": -1,
+      "unnotedId": -1,
+      "placeholder": -1,
+      "isTradable": false,
+      "isUntradable": true,
+      "recolorFrom": [
+        61,
+        41,
+        24
+      ],
+      "recolorTo": [
+        937,
+        926,
+        7114
+      ]
+    },
+    "itemDef": {
+      "equipmentType": "PLATEBODY",
+      "bonuses": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "requirements": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "tradeable": false,
+      "sellable": false,
+      "value": 0,
+      "highAlch": 0,
+      "lowAlch": 0,
+      "dropValue": 0
+    }
+  },
+  {
+    "id": 50042,
+    "baseItemId": 3483,
+    "objType": {
+      "name": "Dragon collector's platelegs",
+      "examine": "A purely cosmetic Dragon-rank Collection Log platelegs. Grants no stats or bonuses.",
+      "inventoryActions": [
+        null,
+        "Wear",
+        null,
+        null,
+        "Drop"
+      ],
+      "note": -1,
+      "notedId": -1,
+      "unnotedId": -1,
+      "placeholder": -1,
+      "isTradable": false,
+      "isUntradable": true,
+      "recolorFrom": [
+        61,
+        41,
+        57
+      ],
+      "recolorTo": [
+        937,
+        926,
+        7114
+      ]
+    },
+    "itemDef": {
+      "equipmentType": "LEGS",
+      "bonuses": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "requirements": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "tradeable": false,
+      "sellable": false,
+      "value": 0,
+      "highAlch": 0,
+      "lowAlch": 0,
+      "dropValue": 0
+    }
+  },
+  {
+    "id": 50043,
+    "baseItemId": 3488,
+    "objType": {
+      "name": "Dragon collector's kiteshield",
+      "examine": "A purely cosmetic Dragon-rank Collection Log kiteshield. Grants no stats or bonuses.",
+      "inventoryActions": [
+        null,
+        "Wield",
+        null,
+        null,
+        "Drop"
+      ],
+      "note": -1,
+      "notedId": -1,
+      "unnotedId": -1,
+      "placeholder": -1,
+      "isTradable": false,
+      "isUntradable": true,
+      "recolorFrom": [
+        61,
+        7054,
+        57
+      ],
+      "recolorTo": [
+        937,
+        7114,
+        7114
+      ]
+    },
+    "itemDef": {
+      "equipmentType": "SHIELD",
+      "bonuses": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "requirements": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "tradeable": false,
+      "sellable": false,
+      "value": 0,
+      "highAlch": 0,
+      "lowAlch": 0,
+      "dropValue": 0
+    }
+  },
+  {
+    "id": 50044,
+    "baseItemId": 9813,
+    "objType": {
+      "name": "Dragon collector's cape",
+      "examine": "A purely cosmetic Dragon-rank Collection Log cape. Grants no stats or bonuses.",
+      "inventoryActions": [
+        null,
+        "Wear",
+        null,
+        null,
+        "Drop"
+      ],
+      "note": -1,
+      "notedId": -1,
+      "unnotedId": -1,
+      "placeholder": -1,
+      "isTradable": false,
+      "isUntradable": true,
+      "recolorFrom": [
+        57280,
+        54183,
+        54503,
+        960,
+        22464,
+        43968
+      ],
+      "recolorTo": [
+        937,
+        7114,
+        926,
+        7114,
+        937,
+        912
+      ]
+    },
+    "itemDef": {
+      "equipmentType": "CAPE",
+      "bonuses": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "requirements": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "tradeable": false,
+      "sellable": false,
+      "value": 0,
+      "highAlch": 0,
+      "lowAlch": 0,
+      "dropValue": 0
+    }
   }
 ]
