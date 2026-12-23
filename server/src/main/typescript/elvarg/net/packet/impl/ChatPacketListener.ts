@@ -36,6 +36,21 @@ export class ChatPacketListener {
 
   /** `autoChat`: the client's autochat timer sent it (shown as type 90/91; the "Autochat" public filter shows only these). */
   /** [style] is the colour and effect the speaker typed, sent with each copy of the message. */
+  public static formatSpeakerName(player: any): string {
+    try {
+      let prestige: any = null;
+      try {
+        prestige = require("../../../../plugins/world/ValSkillPrestige.plugin");
+      } catch {
+        prestige = require("../../../../../../../plugins/world/ValSkillPrestige.plugin");
+      }
+      if (prestige?.isEnabled?.() && typeof prestige.formatChatDisplayName === "function") {
+        return prestige.formatChatDisplayName(player);
+      }
+    } catch { /* plugin not loaded */ }
+    return player.getDisplayName();
+  }
+
   public static handleText(player: any, value: string, autoChat = false, style?: ChatStyle): void {
     const raw = String(value ?? "");
     const command = raw.replace(/[<>]/g, "").trim().slice(0, 80);
@@ -81,9 +96,10 @@ export class ChatPacketListener {
         (recipient !== player && !recipient.getRelations?.().canReceivePublicChatFrom?.(player, autoChat))
       ) continue;
       sent.add(recipient.getIndex());
+      const speakerName = ChatPacketListener.formatSpeakerName(player);
       recipient.getPacketSender().sendPublicChat(
         text,
-        `${iconPrefix}${player.getDisplayName()}`,
+        `${iconPrefix}${speakerName}`,
         player.getIndex(),
         autoChat ? (iconPrefix ? ChatType.MODAUTOTYPER : ChatType.AUTOTYPER) : undefined,
         style

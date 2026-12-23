@@ -40,7 +40,8 @@
 
   function readHash() {
     var params = new URLSearchParams(location.hash.replace(/^#/, ""));
-    state.view = params.get("view") === "bosses" ? "bosses" : "skills";
+    var v = params.get("view");
+    state.view = v === "bosses" ? "bosses" : v === "prestige" ? "prestige" : "skills";
     state.skill = params.get("skill") || "overall";
     state.boss = params.get("boss") || "";
     state.offset = Math.max(0, parseInt(params.get("offset") || "0", 10) || 0);
@@ -53,6 +54,8 @@
     if (state.view === "bosses") {
       params.set("view", "bosses");
       if (state.boss) params.set("boss", state.boss);
+    } else if (state.view === "prestige") {
+      params.set("view", "prestige");
     } else if (state.skill !== "overall") {
       params.set("skill", state.skill);
     }
@@ -69,8 +72,9 @@
 
   function renderList() {
     var bossView = state.view === "bosses";
-    var items = bossView ? bosses : skills;
-    var current = bossView ? state.boss : state.skill;
+    var prestigeView = state.view === "prestige";
+    var items = prestigeView ? [{ key: "prestige", name: "Prestige" }] : bossView ? bosses : skills;
+    var current = prestigeView ? "prestige" : bossView ? state.boss : state.skill;
     list.textContent = "";
     select.textContent = "";
     items.forEach(function (item) {
@@ -232,6 +236,35 @@
         tr.appendChild(nameCell(entry, data, function () { lookUp(entry.name); }));
         tr.appendChild(cell("td", fmt(entry.level), "col-level"));
         tr.appendChild(cell("td", fmt(entry.xp), "col-xp"));
+        rows.appendChild(tr);
+      });
+    }
+    renderPager(data);
+  }
+
+  function renderPrestige(data) {
+    common(data);
+    table.classList.remove("boss-table");
+    headCells[3].hidden = false;
+    headCells[0].textContent = "Rank";
+    headCells[1].textContent = "Name";
+    levelHeading.textContent = "Stars (5★)";
+    xpHeading.textContent = "Lifetime XP";
+    renderList();
+    var modePrefix = data.mode && data.mode !== "all" ? data.modeName + " " : "";
+    title.textContent = modePrefix + "Prestige Leaderboard" + (state.name ? " - \"" + state.name + "\"" : "");
+    document.title = "Hiscores - Prestige";
+
+    if (!data.entries.length) {
+      message(state.name ? "No prestiged player named \"" + state.name + "\"." : "No players have prestiged a skill yet.");
+    } else {
+      rows.textContent = "";
+      data.entries.forEach(function (entry) {
+        var tr = document.createElement("tr");
+        tr.appendChild(cell("td", fmt(entry.rank), "col-rank"));
+        tr.appendChild(nameCell(entry, data, function () { lookUp(entry.name); }));
+        tr.appendChild(cell("td", "★" + fmt(entry.totalStars) + " (" + fmt(entry.fiveStarCount) + ")", "col-level"));
+        tr.appendChild(cell("td", fmt(entry.lifetimeXp), "col-xp"));
         rows.appendChild(tr);
       });
     }
@@ -463,10 +496,11 @@
       return;
     }
     var bossView = state.view === "bosses";
+    var prestigeView = state.view === "prestige";
     var params = new URLSearchParams();
     if (bossView) {
       if (state.boss) params.set("boss", state.boss);
-    } else {
+    } else if (!prestigeView) {
       params.set("skill", state.skill);
     }
     params.set("limit", String(PAGE_SIZE));
@@ -474,7 +508,8 @@
     if (state.name) params.set("name", state.name);
     else if (state.offset) params.set("offset", String(state.offset));
     var span = bossView ? 3 : 4;
-    fetch((bossView ? "/api/hiscores/bosses?" : "/api/hiscores?") + params.toString(), { headers: { Accept: "application/json" } })
+    var endpoint = prestigeView ? "/api/hiscores/prestige?" : bossView ? "/api/hiscores/bosses?" : "/api/hiscores?";
+    fetch(endpoint + params.toString(), { headers: { Accept: "application/json" } })
       .then(function (response) {
         return response.json().then(function (body) { return { ok: response.ok, body: body }; });
       })
@@ -485,7 +520,8 @@
           pager.hidden = true;
           return;
         }
-        if (bossView) renderBosses(result.body);
+        if (prestigeView) renderPrestige(result.body);
+        else if (bossView) renderBosses(result.body);
         else render(result.body);
       })
       .catch(function () {

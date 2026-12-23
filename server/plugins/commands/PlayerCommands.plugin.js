@@ -6,6 +6,7 @@ const { SkullType } = require("../../src/main/typescript/elvarg/game/model/Skull
 const { DonatorRights } = require("../../src/main/typescript/elvarg/game/model/rights/DonatorRights");
 const { PlayerRights } = require("../../src/main/typescript/elvarg/game/model/rights/PlayerRights");
 const ValYellUnlocked = require("../world/ValYellUnlocked.plugin");
+const ValSkillPrestige = require("../world/ValSkillPrestige.plugin");
 
 const INAPPROPRIATE_TITLES = ["nigger", "ass", "boobs"];
 const XP_LOCKED_ATTRIBUTE = "skills:xp-locked";
@@ -286,10 +287,26 @@ module.exports = {
 
     api.registerCommand("title", ({ player, parts }) => {
       if (parts.length < 2) {
-        player.sendMessage("Usage: ::title text");
+        if (ValSkillPrestige.isEnabled()) {
+          ValSkillPrestige.listTitles(player);
+        } else {
+          player.sendMessage("Usage: ::title text");
+        }
         return true;
       }
-      const nextTitle = parts.slice(1).join(" ");
+      const nextTitle = parts.slice(1).join(" ").trim();
+      if (ValSkillPrestige.isEnabled()) {
+        const lower = nextTitle.toLowerCase();
+        if (lower === "off" || lower === "clear" || lower === "none" || lower === "remove") {
+          ValSkillPrestige.equipTitle(player, nextTitle);
+          return true;
+        }
+        const unlocked = ValSkillPrestige.getUnlockedTitles(player);
+        if (unlocked.some((t) => t.plain.toLowerCase() === lower || t.key.toLowerCase() === lower)) {
+          ValSkillPrestige.equipTitle(player, nextTitle);
+          return true;
+        }
+      }
       if (INAPPROPRIATE_TITLES.some((bad) => nextTitle.toLowerCase().includes(bad))) {
         player.sendMessage("You're not allowed to have that in your title.");
         return true;
@@ -348,7 +365,8 @@ module.exports = {
         .map((icon) => `<img=${icon}>`)
         .join("");
       const prefix = yellPrefix(player);
-      const yell = `<col=7f0000>${prefix} ${sprite} ${player.getUsername()}: ${yellMessage}</col>`.trim();
+      const speakerName = ValSkillPrestige.isEnabled() ? ValSkillPrestige.formatChatDisplayName(player) : player.getUsername();
+      const yell = `<col=7f0000>${prefix} ${sprite} ${speakerName}: ${yellMessage}</col>`.trim();
       World.getPlayers().forEach((p) => p?.sendMessage(yell));
 
       const delaySeconds = yellDelaySeconds(player);
