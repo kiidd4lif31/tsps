@@ -109,11 +109,23 @@ function open(event) {
   return true;
 }
 
+function boxTrailForSession(player, session) {
+  if (!session) return null;
+  for (const trail of Runtime.trails(player)) {
+    const boxSlot = Runtime.puzzleSlot(player, trail);
+    if (boxSlot < 0) continue;
+    const item = player.getInventory().getItems()[boxSlot];
+    const candidate = { ...trail, item, slot: boxSlot, state: item.getMetaValue(Runtime.metaKey(trail.tier)) };
+    if (sameBox(session, candidate)) return candidate;
+  }
+  return null;
+}
+
 function click({ player, slot }) {
   if (!shown.has(player)) return;
-  const trail = boxTrail(player);
   const session = boards.get(player);
-  if (!trail || !sameBox(session, trail) || !Number.isInteger(slot)) return;
+  const trail = boxTrailForSession(player, session);
+  if (!trail || !Number.isInteger(slot)) return;
   if (!trail.state.solved && slide(session.board, slot) && isSolved(session.board)) {
     trail.item.setMetaValue(Runtime.metaKey(trail.tier), { ...trail.state, solved: true });
     player.getInventory().refreshItems();

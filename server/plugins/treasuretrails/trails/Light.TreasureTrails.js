@@ -17,6 +17,7 @@ const ALL = (1 << LIGHTS) - 1;
 const MASK_DENSITY = 0.35;
 let api;
 let core;
+let opened = new WeakMap();
 
 function randomMask(random) {
   let mask = 0;
@@ -68,6 +69,7 @@ function open(event) {
   if (!trail) return false;
   if (trail.state.solved) { Dialogue.mesbox(player, ALREADY_SOLVED); return true; }
   const state = lightsOf(trail);
+  opened.set(player, { token: state.token, completed: state.completed, row: state.row });
   const sender = player.getPacketSender();
   player.sendMessage("You open the light box's control panel.");
   sender.sendConfig(core.CacheDefinitions.getVarpId("trail_lights"), state.unlit);
@@ -76,8 +78,22 @@ function open(event) {
   return true;
 }
 
+function boxTrailForSession(player, session) {
+  if (!session) return boxTrail(player);
+  for (const trail of Runtime.trails(player)) {
+    const boxSlot = Runtime.lightSlot(player, trail);
+    if (boxSlot < 0) continue;
+    const item = player.getInventory().getItems()[boxSlot];
+    const state = item.getMetaValue(Runtime.metaKey(trail.tier));
+    if (state?.token === session.token && state?.completed === session.completed && state?.row === session.row) {
+      return { ...trail, item, slot: boxSlot, state };
+    }
+  }
+  return null;
+}
+
 function click({ player, buttonId }) {
-  const trail = boxTrail(player);
+  const trail = boxTrailForSession(player, opened.get(player));
   const index = buttonIds().indexOf(buttonId);
   if (!trail || index < 0 || !Array.isArray(trail.state.masks)) return;
   if (trail.state.solved) return;
@@ -88,11 +104,16 @@ function click({ player, buttonId }) {
   if (unlit === 0) Dialogue.mesbox(player, SOLVED);
 }
 
+function leave({ player }) { opened.delete(player); }
+
 module.exports = function attachLights(pluginApi) {
   api = pluginApi;
   core = api.core;
+  opened = new WeakMap();
   api.onItemAction("Light box", { Open: open });
   api.onInterfaceActionButton(buttonIds(), click);
+  api.onPlayerLogout?.(leave);
+  api.onPlayerDisconnect?.(leave);
 };
 
 Object.assign(module.exports, { LIGHTS, SWITCHES, ALL, newBox, press, open, click });

@@ -14,6 +14,7 @@ import { SpriteLoader } from "../../../rs/sprite/SpriteLoader";
 import { ClientImpl } from "../../../runelite/impl/ClientImpl";
 import { spriteToCanvas } from "../../../ui/item/ItemIcon";
 import type { MenuActionData } from "../../../ui/menu/menuEvents";
+import type { WidgetActionEvent } from "../../widgets/widgetActionPayload";
 import type { WidgetNode } from "../../../widgets/WidgetNode";
 import type { OsrsClient } from "../../OsrsClient";
 import type { ClientPlugin, WidgetOverlay } from "../ClientPluginManager";
@@ -104,14 +105,25 @@ export class PuzzleSolverPlugin extends Plugin implements ClientPlugin {
 
     // ------------------------------------------------------------------ events
 
-    onMenuOptionClicked(action: MenuActionData): boolean {
-        if (!this.isStarted()) return false;
-        const index = LIGHT_PUZZLE_BUTTONS.indexOf(action.param1 | 0);
-        if (index < 0) return false;
+    private recordLightboxButton(widgetUid: number): void {
+        const index = LIGHT_PUZZLE_BUTTONS.indexOf(widgetUid | 0);
+        if (index < 0) return;
         const combination = COMBINATIONS[index];
         // Two presses before the lights change can't be told apart: skip the next change.
         if (this.lastClick !== null) this.lastClickInvalid = true;
         else this.lastClick = combination;
+    }
+
+    onMenuOptionClicked(action: MenuActionData): boolean {
+        if (!this.isStarted()) return false;
+        this.recordLightboxButton(action.param1 | 0);
+        return false;
+    }
+
+    handleWidgetAction(event: WidgetActionEvent): boolean {
+        if (!this.isStarted() || event.source !== "primary") return false;
+        const uid = typeof event.widget?.uid === "number" ? event.widget.uid : -1;
+        if (uid >= 0) this.recordLightboxButton(uid);
         return false;
     }
 

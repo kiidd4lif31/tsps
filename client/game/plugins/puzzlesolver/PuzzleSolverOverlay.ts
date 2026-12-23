@@ -75,15 +75,17 @@ export class PuzzleSolverOverlay extends ClueScrollDynamicOverlay {
 
     /** The board the last signature pass saw (see signature()). */
     private boardKey = "";
+    /** Whether the wait duration has elapsed for an off-path board, so the live pass re-solves. */
+    private resolveReady = false;
 
     /**
      * RuneLite checks for a stale solution every frame; here the live pass (which starts a new
-     * solve) runs only when the signature changes. The board is part of the signature, so a slide
-     * while "Solving.." still reaches the live pass and its re-solve check.
+     * solve) runs only when the signature changes. The board and re-solve readiness are part of
+     * the signature, so a slide while "Solving.." or an expired wait still reaches the live pass.
      */
     signature(): string {
         const signature = super.signature();
-        return signature === "" ? "" : `${signature}|${this.boardKey}`;
+        return signature === "" ? "" : `${signature}|${this.boardKey}|${this.resolveReady ? 1 : 0}`;
     }
 
     /** Drops the solver; the next frame with a puzzle open solves again. */
@@ -163,7 +165,11 @@ export class PuzzleSolverOverlay extends ClueScrollDynamicOverlay {
             textComponent.render(graphics);
         }
 
-        if (!live) return;
+        if (!live) {
+            this.resolveReady = solver !== null && this.cachedItems !== null
+                && !shouldCache && solver.hasExceededWaitDuration() && !sameItems(this.cachedItems, itemIds);
+            return;
+        }
 
         // Solve the puzzle if we don't have an up to date solution
         if (solver === null || this.cachedItems === null

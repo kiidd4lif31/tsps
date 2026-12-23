@@ -30,6 +30,7 @@ import { WorldMapPointManager } from "@runelite/client/ui/overlay/worldmap/World
 import { Text } from "@runelite/client/util/Text";
 import { ClientImpl } from "../../../runelite/impl/ClientImpl";
 import type { MenuActionData } from "../../../ui/menu/menuEvents";
+import type { WidgetActionEvent } from "../../widgets/widgetActionPayload";
 import type { OsrsClient } from "../../OsrsClient";
 import { ClientState } from "../../ClientState";
 import type { WidgetOverlay } from "../ClientPluginManager";
@@ -359,21 +360,35 @@ export class ClueScrollPlugin extends Plugin {
         }
     }
 
+    private handleReadClueClick(option: string | undefined, itemId: number): void {
+        if (!option || !(itemId >= 0)) return;
+        const isXMarksTheSpotOrb = itemId === ItemID.CLUEQUEST_CLUE3;
+        if (isXMarksTheSpotOrb || option === "Read") {
+            const definition = this.client.getItemDefinition(itemId);
+            const name = definition?.getName() ?? "";
+            if (isXMarksTheSpotOrb || name.startsWith("Clue scroll") || name.startsWith("Challenge scroll") || name.startsWith("Treasure scroll")) {
+                this.clueItemId = definition?.getId() ?? itemId;
+                this.updateClue(findClueScrollForItem(this.clueItemId));
+            }
+        }
+    }
+
     /** The engine's menu click hook (RuneLite's MenuOptionClicked); never consumes the click. */
     onMenuOptionClicked(event: MenuActionData): boolean {
         if (!event.option) return false;
-        const isXMarksTheSpotOrb = event.itemId === ItemID.CLUEQUEST_CLUE3;
-        if (isXMarksTheSpotOrb || event.option === "Read") {
-            const definition = this.client.getItemDefinition(event.itemId);
-            const name = definition?.getName() ?? "";
-            if (isXMarksTheSpotOrb || name.startsWith("Clue scroll") || name.startsWith("Challenge scroll") || name.startsWith("Treasure scroll")) {
-                this.clueItemId = definition?.getId() ?? event.itemId;
-                this.updateClue(findClueScrollForItem(this.clueItemId));
-            }
-        } else if (event.option === "Search" && this.clue instanceof EmoteClue) {
+        this.handleReadClueClick(event.option, event.itemId);
+        if (event.option === "Search" && this.clue instanceof EmoteClue) {
             const stash = this.clue.getStashUnit();
             if (stash && stash.getObjectId() === event.identifier) this.clickedSTASHClue = this.clue;
         }
+        return false;
+    }
+
+    /** Left-clicking Read on an inventory clue bypasses MenuState; track clueItemId here too. */
+    handleWidgetAction(event: WidgetActionEvent): boolean {
+        if (!this.isStarted() || event.source !== "primary") return false;
+        const itemId = event.itemId ?? event.widget?.itemId ?? -1;
+        this.handleReadClueClick(event.option, itemId);
         return false;
     }
 
