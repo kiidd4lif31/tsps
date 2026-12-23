@@ -73,7 +73,9 @@ function reactivate(item) {
 }
 
 function isPermanent(id) {
-  return permanentIds !== null && permanentIds.has(Number(id));
+  if (permanentIds === null || !permanentIds.has(Number(id))) return false;
+  // Val: only while Val:neverDegradeGear is on (live default; off under node --test unless set).
+  return require("../world/ValNeverDegradeGear.plugin").isEnabled();
 }
 
 module.exports = { build, isPermanent, activeFormOf, reactivate, _ids: () => permanentIds };

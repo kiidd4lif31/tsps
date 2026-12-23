@@ -15,7 +15,9 @@ const ValueWarning = require("../interface/ValueWarning");
 
 const META_KEY = "barrows";
 /** Val's server: Barrows equipment never degrades or breaks, in combat, on death or when dropped. */
-const NO_DEGRADE = true;
+/** Val's server: Barrows equipment never degrades or breaks, in combat, on death or when dropped, while Val:neverDegradeGear is on. */
+const ValNeverDegradeGear = require("../world/ValNeverDegradeGear.plugin");
+const noDegrade = () => ValNeverDegradeGear.isEnabled();
 const MAX_DURABILITY = 1000;
 const TICKS_PER_DEGRADE = 90;
 const WORN_OPTION_PARAM = 451;
@@ -144,7 +146,7 @@ function degradeEquipment(player) {
   let weaponChanged = false;
   // Val's server: Barrows armour and weapons never lose durability in combat. Pieces a player already holds
   // degraded or broken stay as they are (they can still be repaired); only the amulet of the damned still wears.
-  for (const item of NO_DEGRADE ? [] : player.getEquipment().getItems()) {
+  for (const item of noDegrade() ? [] : player.getEquipment().getItems()) {
     if (!Barrows.isBarrowsItem(item?.getId?.())) continue;
     weaponChanged ||= BARROWS_WEAPONS.has(Barrows.baseItemId(item.getId()));
     const remaining = durability(item);
@@ -262,7 +264,7 @@ const DROP_WARNING_TEXT = "If you drop this item it will break. Are you sure you
 function dropWarning(request) {
   const { player, item } = request ?? {};
   const id = item?.getId?.();
-  if (NO_DEGRADE) return; // nothing breaks on the drop, so no "it will break" warning
+  if (noDegrade()) return; // nothing breaks on the drop, so no "it will break" warning
   if (!player || request.warned || request.answered?.includes(DROP_WARNING)) return;
   if (!Barrows.isBarrowsItem(id) || Barrows.isBroken(id)) return;
   request.warned = true;
@@ -283,7 +285,7 @@ function dropWarning(request) {
  * 2025 changelog fixes the same "break prematurely ... with the 'valuable item' warning active" on live).
  */
 function breakOnDrop({ item }) {
-  if (NO_DEGRADE) return;
+  if (noDegrade()) return;
   if (Barrows.isBarrowsItem(item?.getId?.())) setDurability(item, 0);
 }
 
@@ -563,7 +565,7 @@ module.exports = {
       // PKer as its broken version; a protected piece is kept as it is. A PvP death is the one Death.BrokenItems
       // breaks items on: a player killer, in the Wilderness or PvP-world ground (Wilderness.isIn).
       const pvp = event.killer?.isPlayer?.() === true && event.killer !== event.player && api.core.Wilderness.isIn(event.player);
-      if (!NO_DEGRADE && Barrows.isBarrowsItem(event.item?.getId?.()) && !event.kept && pvp) setDurability(event.item, 0);
+      if (!noDegrade() && Barrows.isBarrowsItem(event.item?.getId?.()) && !event.kept && pvp) setDurability(event.item, 0);
       if (event.item?.getId?.() === Barrows.AMULET_OF_THE_DAMNED) {
         event.item.setId(-1);
         event.handled = true;

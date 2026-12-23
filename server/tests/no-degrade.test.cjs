@@ -8,6 +8,17 @@ const { before, after, test } = require("node:test");
 require("../dist/Server").Server.installProductionPathResolver();
 const { CachePipeline } = require("../dist/game/cache/CachePipeline");
 const { PluginManager: PM } = require("../dist/plugins/PluginManager");
+// Val: this file asserts Val's never-degrade behaviour, which now sits behind the switch "Val:neverDegradeGear"
+// (off under node --test when unset), so the switch is set on here. The off state is covered by val-never-degrade-gear.
+{
+  const PMx = require("../dist/plugins/PluginManager").PluginManager;
+  const realGetPluginConfig = PMx.getPluginConfig;
+  PMx.getPluginConfig = function (key, fallback) {
+    if (key === "Val:neverDegradeGear") return true;
+    return realGetPluginConfig.call(this, key, fallback);
+  };
+}
+
 const { Player } = require("../dist/game/entity/impl/player/Player");
 const { PlayerSession } = require("../dist/net/PlayerSession");
 const { PlayerDeathTask } = require("../dist/game/task/impl/PlayerDeath");

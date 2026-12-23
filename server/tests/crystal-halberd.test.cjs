@@ -9,6 +9,17 @@ const { Equipment } = require("../dist/game/model/container/impl/Equipment");
 const { ItemIds } = require("../dist/util/IdEnums");
 
 const CrystalHalberd = require("../plugins/items/CrystalHalberd.plugin");
+// Val: this file asserts Val's never-degrade behaviour, which now sits behind the switch "Val:neverDegradeGear"
+// (off under node --test when unset), so the switch is set on here. The off state is covered by val-never-degrade-gear.
+{
+  const PMx = require("../dist/plugins/PluginManager").PluginManager;
+  const realGetPluginConfig = PMx.getPluginConfig;
+  PMx.getPluginConfig = function (key, fallback) {
+    if (key === "Val:neverDegradeGear") return true;
+    return realGetPluginConfig.call(this, key, fallback);
+  };
+}
+
 
 let cycle = 1;
 /** Replaces the charge event's answer for one test (a league relic or Regenerate). */

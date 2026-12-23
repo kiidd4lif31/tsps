@@ -14,6 +14,17 @@ const { ItemIdentifiers } = require("../dist/util/ItemIdentifiers");
 const { CacheDefinitions } = require("../dist/game/cache/CacheDefinitions");
 
 const CrystalArmour = require("../plugins/items/CrystalArmour.plugin");
+// Val: this file asserts Val's never-degrade behaviour, which now sits behind the switch "Val:neverDegradeGear"
+// (off under node --test when unset), so the switch is set on here. The off state is covered by val-never-degrade-gear.
+{
+  const PMx = require("../dist/plugins/PluginManager").PluginManager;
+  const realGetPluginConfig = PMx.getPluginConfig;
+  PMx.getPluginConfig = function (key, fallback) {
+    if (key === "Val:neverDegradeGear") return true;
+    return realGetPluginConfig.call(this, key, fallback);
+  };
+}
+
 const EquipmentEffects = require("../plugins/combat/EquipmentEffects.plugin");
 
 function makeApi(extra = {}) {
