@@ -515,7 +515,10 @@ function collectionLogFromSave(save) {
 function bossRushFromSave(save) {
     const raw = save?.attributes?.["val:bossRush"];
     if (!raw || typeof raw !== "object") {
-        return { bestWave: 0, bestWaveTimeMs: 0, totalRuns: 0, totalWavesCleared: 0, bestCashoutGp: 0, totalCashedOutGp: 0 };
+        return {
+            bestWave: 0, bestWaveTimeMs: 0, totalRuns: 0, totalWavesCleared: 0, bestCashoutGp: 0, totalCashedOutGp: 0,
+            duoBestWave: 0, duoBestWaveTimeMs: 0, duoBestPartner: "", duoTotalRuns: 0, duoWavesCleared: 0, duoBestCashoutGp: 0,
+        };
     }
     return {
         bestWave: Math.max(0, Math.floor(Number(raw.bestWave) || 0)),
@@ -524,6 +527,12 @@ function bossRushFromSave(save) {
         totalWavesCleared: Math.max(0, Math.floor(Number(raw.totalWavesCleared) || 0)),
         bestCashoutGp: Math.max(0, Math.floor(Number(raw.bestCashoutGp) || 0)),
         totalCashedOutGp: Math.max(0, Math.floor(Number(raw.totalCashedOutGp) || 0)),
+        duoBestWave: Math.max(0, Math.floor(Number(raw.duoBestWave) || 0)),
+        duoBestWaveTimeMs: Math.max(0, Math.floor(Number(raw.duoBestWaveTimeMs) || 0)),
+        duoBestPartner: typeof raw.duoBestPartner === "string" ? raw.duoBestPartner.slice(0, 32) : "",
+        duoTotalRuns: Math.max(0, Math.floor(Number(raw.duoTotalRuns) || 0)),
+        duoWavesCleared: Math.max(0, Math.floor(Number(raw.duoWavesCleared) || 0)),
+        duoBestCashoutGp: Math.max(0, Math.floor(Number(raw.duoBestCashoutGp) || 0)),
     };
 }
 
@@ -960,11 +969,16 @@ function createHiscores({ dbPath, cacheMs = 30_000, now = () => Date.now() }) {
         };
     }
 
-    /** Builds the JSON body for the Boss Rush leaderboard (/api/hiscores/boss-rush). */
+    /** Builds the JSON body for the Boss Rush leaderboard (/api/hiscores/boss-rush?type=solo|duo). */
     function bossRushQuery(params) {
         const limit = clampInt(params.get("limit"), DEFAULT_LIMIT, 1, MAX_LIMIT);
         const offset = clampInt(params.get("offset"), 0, 0, 1_000_000);
         const search = normaliseSearch(params.get("name"));
+        const rawType = String(params.get("type") ?? "solo").trim().toLowerCase();
+        if (rawType !== "solo" && rawType !== "duo") {
+            return { status: 400, body: { error: "Unknown Boss Rush type", types: ["solo", "duo"] } };
+        }
+        const isDuo = rawType === "duo";
         const mode = findMode(params.get("mode"));
         if (mode === undefined) {
             return { status: 400, body: { error: "Unknown mode", modes: MODES.map((m) => m.key) } };
@@ -978,14 +992,22 @@ function createHiscores({ dbPath, cacheMs = 30_000, now = () => Date.now() }) {
         }
         const pool = mode === "all" ? data.entries : data.entries.filter((entry) => entry.modeKey === mode);
         const ranked = pool
-            .filter((entry) => (entry.bossRush?.bestWave ?? 0) > 0)
+            .filter((entry) => (isDuo ? (entry.bossRush?.duoBestWave ?? 0) : (entry.bossRush?.bestWave ?? 0)) > 0)
             .sort((a, b) => {
-                if (b.bossRush.bestWave !== a.bossRush.bestWave) return b.bossRush.bestWave - a.bossRush.bestWave;
-                const ta = a.bossRush.bestWaveTimeMs > 0 ? a.bossRush.bestWaveTimeMs : Number.MAX_SAFE_INTEGER;
-                const tb = b.bossRush.bestWaveTimeMs > 0 ? b.bossRush.bestWaveTimeMs : Number.MAX_SAFE_INTEGER;
+                const wa = isDuo ? a.bossRush.duoBestWave : a.bossRush.bestWave;
+                const wb = isDuo ? b.bossRush.duoBestWave : b.bossRush.bestWave;
+                if (wb !== wa) return wb - wa;
+                const taRaw = isDuo ? a.bossRush.duoBestWaveTimeMs : a.bossRush.bestWaveTimeMs;
+                const tbRaw = isDuo ? b.bossRush.duoBestWaveTimeMs : b.bossRush.bestWaveTimeMs;
+                const ta = taRaw > 0 ? taRaw : Number.MAX_SAFE_INTEGER;
+                const tb = tbRaw > 0 ? tbRaw : Number.MAX_SAFE_INTEGER;
                 if (ta !== tb) return ta - tb;
-                if (b.bossRush.totalWavesCleared !== a.bossRush.totalWavesCleared) return b.bossRush.totalWavesCleared - a.bossRush.totalWavesCleared;
-                if (b.bossRush.bestCashoutGp !== a.bossRush.bestCashoutGp) return b.bossRush.bestCashoutGp - a.bossRush.bestCashoutGp;
+                const ca = isDuo ? a.bossRush.duoWavesCleared : a.bossRush.totalWavesCleared;
+                const cb = isDuo ? b.bossRush.duoWavesCleared : b.bossRush.totalWavesCleared;
+                if (cb !== ca) return cb - ca;
+                const ga = isDuo ? a.bossRush.duoBestCashoutGp : a.bossRush.bestCashoutGp;
+                const gb = isDuo ? b.bossRush.duoBestCashoutGp : b.bossRush.bestCashoutGp;
+                if (gb !== ga) return gb - ga;
                 return byName(a, b);
             });
         const rows = ranked.map((entry, i) => ({
@@ -993,11 +1015,12 @@ function createHiscores({ dbPath, cacheMs = 30_000, now = () => Date.now() }) {
             name: entry.name,
             mode: entry.mode,
             modeKey: entry.modeKey,
-            bestWave: entry.bossRush.bestWave,
-            bestWaveTimeMs: entry.bossRush.bestWaveTimeMs,
-            totalRuns: entry.bossRush.totalRuns,
-            totalWavesCleared: entry.bossRush.totalWavesCleared,
-            bestCashoutGp: entry.bossRush.bestCashoutGp,
+            bestWave: isDuo ? entry.bossRush.duoBestWave : entry.bossRush.bestWave,
+            bestWaveTimeMs: isDuo ? entry.bossRush.duoBestWaveTimeMs : entry.bossRush.bestWaveTimeMs,
+            ...(isDuo ? { partner: entry.bossRush.duoBestPartner } : {}),
+            totalRuns: isDuo ? entry.bossRush.duoTotalRuns : entry.bossRush.totalRuns,
+            totalWavesCleared: isDuo ? entry.bossRush.duoWavesCleared : entry.bossRush.totalWavesCleared,
+            bestCashoutGp: isDuo ? entry.bossRush.duoBestCashoutGp : entry.bossRush.bestCashoutGp,
             totalCashedOutGp: entry.bossRush.totalCashedOutGp,
         }));
         let selected = rows;
@@ -1011,6 +1034,7 @@ function createHiscores({ dbPath, cacheMs = 30_000, now = () => Date.now() }) {
             status: 200,
             body: {
                 view: "boss-rush",
+                type: rawType,
                 mode,
                 modeName: MODES.find((m) => m.key === mode).name,
                 modes: MODES,

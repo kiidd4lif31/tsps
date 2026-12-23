@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-// Boss Rush hiscores: /api/hiscores/boss-rush served by scripts/serve-build.mjs.
+// Boss Rush hiscores (Solo & Duo): /api/hiscores/boss-rush served by scripts/serve-build.mjs.
 
 const clientDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -16,12 +16,18 @@ function makeSave(opts: {
     name: string;
     mode?: string;
     bossRush?: {
-        bestWave: number;
-        bestWaveTimeMs: number;
+        bestWave?: number;
+        bestWaveTimeMs?: number;
         totalRuns?: number;
         totalWavesCleared?: number;
         bestCashoutGp?: number;
         totalCashedOutGp?: number;
+        duoBestWave?: number;
+        duoBestWaveTimeMs?: number;
+        duoBestPartner?: string;
+        duoTotalRuns?: number;
+        duoWavesCleared?: number;
+        duoBestCashoutGp?: number;
     };
 }) {
     const levels = Array(24).fill(50);
@@ -76,7 +82,7 @@ async function startServer(buildDir: string, dbPath: string) {
     throw new Error("serve-build.mjs did not start in time");
 }
 
-test("/api/hiscores/boss-rush handles 0 runs, ranks by bestWave DESC then bestWaveTimeMs ASC, filters mode, and serves Boss Rush tab", async () => {
+test("/api/hiscores/boss-rush supports Solo & Duo leaderboards, mode filter, name search, and /hiscores/ tab", async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "tsps-hiscores-boss-rush-"));
     const buildDir = path.join(tmpDir, "build");
     fs.mkdirSync(buildDir, { recursive: true });
@@ -97,49 +103,55 @@ test("/api/hiscores/boss-rush handles 0 runs, ranks by bestWave DESC then bestWa
         assert.equal(emptyRes.status, 200);
         const emptyBody = await emptyRes.json();
         assert.equal(emptyBody.view, "boss-rush");
+        assert.equal(emptyBody.type, "solo");
         assert.deepEqual(emptyBody.entries, []);
 
-        // Add players with Boss Rush records
+        // Invalid type -> 400
+        assert.equal((await fetch(run.base + "/api/hiscores/boss-rush?type=trio")).status, 400);
+
+        // Add players with Solo & Duo records
         const db2 = new DatabaseSync(dbPath);
         const ins2 = db2.prepare("INSERT INTO player_saves (username, save_json, updated_at) VALUES (?, ?, ?)");
         ins2.run("slow10", makeSave({
             name: "Slow10",
-            bossRush: { bestWave: 10, bestWaveTimeMs: 420_000, totalRuns: 2, totalWavesCleared: 18, bestCashoutGp: 11_500_000 },
+            bossRush: { bestWave: 10, bestWaveTimeMs: 420_000, duoBestWave: 8, duoBestWaveTimeMs: 310_000, duoBestPartner: "Buddy" },
         }), at);
         ins2.run("fast10", makeSave({
             name: "Fast10",
             mode: "ironman",
-            bossRush: { bestWave: 10, bestWaveTimeMs: 300_000, totalRuns: 4, totalWavesCleared: 32, bestCashoutGp: 11_500_000 },
+            bossRush: { bestWave: 10, bestWaveTimeMs: 300_000, duoBestWave: 14, duoBestWaveTimeMs: 500_000, duoBestPartner: "Ace" },
         }), at);
         ins2.run("champ15", makeSave({
             name: "Champ15",
-            bossRush: { bestWave: 15, bestWaveTimeMs: 700_000, totalRuns: 6, totalWavesCleared: 60, bestCashoutGp: 27_500_000 },
+            bossRush: { bestWave: 15, bestWaveTimeMs: 700_000, duoBestWave: 14, duoBestWaveTimeMs: 450_000, duoBestPartner: "Val" },
         }), at);
         db2.close();
 
         await new Promise((r) => setTimeout(r, 15));
-        const ranked = await (await fetch(run.base + "/api/hiscores/boss-rush")).json();
-        assert.deepEqual(ranked.entries.map((e: any) => e.name), ["Champ15", "Fast10", "Slow10"]);
-        assert.equal(ranked.entries[0].bestWave, 15);
-        assert.equal(ranked.entries[1].bestWaveTimeMs, 300_000);
-        assert.equal(ranked.entries[2].bestWaveTimeMs, 420_000);
+        const solo = await (await fetch(run.base + "/api/hiscores/boss-rush?type=solo")).json();
+        assert.deepEqual(solo.entries.map((e: any) => e.name), ["Champ15", "Fast10", "Slow10"]);
+
+        const duo = await (await fetch(run.base + "/api/hiscores/boss-rush?type=duo")).json();
+        assert.equal(duo.type, "duo");
+        assert.deepEqual(duo.entries.map((e: any) => e.name), ["Champ15", "Fast10", "Slow10"]);
+        assert.equal(duo.entries[0].partner, "Val");
+        assert.equal(duo.entries[1].partner, "Ace");
 
         // /play prefix & mode filter work
-        const playRes = await fetch(run.base + "/play/api/hiscores/boss-rush?mode=ironman");
-        assert.equal(playRes.status, 200);
-        const iron = await playRes.json();
-        assert.deepEqual(iron.entries.map((e: any) => e.name), ["Fast10"]);
+        const ironDuo = await (await fetch(run.base + "/play/api/hiscores/boss-rush?type=duo&mode=ironman")).json();
+        assert.deepEqual(ironDuo.entries.map((e: any) => e.name), ["Fast10"]);
 
         // Search by name works
-        const search = await (await fetch(run.base + "/api/hiscores/boss-rush?name=fast10")).json();
+        const search = await (await fetch(run.base + "/api/hiscores/boss-rush?type=duo&name=fast10")).json();
         assert.equal(search.found, true);
         assert.equal(search.entries[0].rank, 2);
 
-        // /hiscores/ source page includes the Boss Rush tab & API endpoint
+        // /hiscores/ source page includes Boss Rush tab + Solo/Duo selector
         const publicHtml = fs.readFileSync(path.join(clientDir, "public", "hiscores", "index.html"), "utf8");
         const publicJs = fs.readFileSync(path.join(clientDir, "public", "hiscores", "hiscores.js"), "utf8");
         assert.match(publicHtml, /data-view="boss-rush"/);
         assert.match(publicJs, /\/api\/hiscores\/boss-rush/);
+        assert.match(publicJs, /Duo Boss Rush/);
     } finally {
         run.stop();
         fs.rmSync(tmpDir, { recursive: true, force: true });

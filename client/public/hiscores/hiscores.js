@@ -3,7 +3,7 @@
   "use strict";
 
   var PAGE_SIZE = 50;
-  var state = { view: "skills", skill: "overall", boss: "", mode: "all", offset: 0, name: "" };
+  var state = { view: "skills", skill: "overall", boss: "", bossRushType: "solo", mode: "all", offset: 0, name: "" };
   var skills = [{ key: "overall", name: "Overall" }];
   var bosses = [];
   var modes = [{ key: "all", name: "All" }];
@@ -44,6 +44,7 @@
     state.view = v === "bosses" ? "bosses" : v === "prestige" ? "prestige" : v === "collection-log" ? "collection-log" : v === "boss-rush" ? "boss-rush" : "skills";
     state.skill = params.get("skill") || "overall";
     state.boss = params.get("boss") || "";
+    state.bossRushType = params.get("type") === "duo" ? "duo" : "solo";
     state.offset = Math.max(0, parseInt(params.get("offset") || "0", 10) || 0);
     state.name = params.get("name") || "";
     state.mode = params.get("mode") || "all";
@@ -60,6 +61,7 @@
       params.set("view", "collection-log");
     } else if (state.view === "boss-rush") {
       params.set("view", "boss-rush");
+      if (state.bossRushType === "duo") params.set("type", "duo");
     } else if (state.skill !== "overall") {
       params.set("skill", state.skill);
     }
@@ -79,8 +81,8 @@
     var prestigeView = state.view === "prestige";
     var clogView = state.view === "collection-log";
     var bossRushView = state.view === "boss-rush";
-    var items = bossRushView ? [{ key: "boss-rush", name: "Boss Rush" }] : clogView ? [{ key: "collection-log", name: "Collection Log" }] : prestigeView ? [{ key: "prestige", name: "Prestige" }] : bossView ? bosses : skills;
-    var current = bossRushView ? "boss-rush" : clogView ? "collection-log" : prestigeView ? "prestige" : bossView ? state.boss : state.skill;
+    var items = bossRushView ? [{ key: "solo", name: "Solo Boss Rush" }, { key: "duo", name: "Duo Boss Rush" }] : clogView ? [{ key: "collection-log", name: "Collection Log" }] : prestigeView ? [{ key: "prestige", name: "Prestige" }] : bossView ? bosses : skills;
+    var current = bossRushView ? state.bossRushType : clogView ? "collection-log" : prestigeView ? "prestige" : bossView ? state.boss : state.skill;
     list.textContent = "";
     select.textContent = "";
     items.forEach(function (item) {
@@ -150,6 +152,7 @@
 
   function choose(key) {
     if (state.view === "bosses") state.boss = key;
+    else if (state.view === "boss-rush") state.bossRushType = key === "duo" ? "duo" : "solo";
     else state.skill = key;
     clearSearch();
     load();
@@ -334,7 +337,8 @@
     xpHeading.textContent = "Best Time";
     renderList();
     var modePrefix = data.mode && data.mode !== "all" ? data.modeName + " " : "";
-    title.textContent = modePrefix + "Boss Rush Leaderboard" + (state.name ? " - \"" + state.name + "\"" : "");
+    var typeLabel = data.type === "duo" ? "Duo Boss Rush" : "Solo Boss Rush";
+    title.textContent = modePrefix + typeLabel + " Leaderboard" + (state.name ? " - \"" + state.name + "\"" : "");
     document.title = "Hiscores - Boss Rush";
 
     if (!data.entries.length) {
@@ -344,7 +348,15 @@
       data.entries.forEach(function (entry) {
         var tr = document.createElement("tr");
         tr.appendChild(cell("td", fmt(entry.rank), "col-rank"));
-        tr.appendChild(nameCell(entry, data, function () { lookUp(entry.name); }));
+        var tdName = nameCell(entry, data, function () { lookUp(entry.name); });
+        if (entry.partner) {
+          var partnerTag = document.createElement("span");
+          partnerTag.className = "mode-tag";
+          partnerTag.textContent = "w/ " + entry.partner;
+          tdName.appendChild(document.createTextNode(" "));
+          tdName.appendChild(partnerTag);
+        }
+        tr.appendChild(tdName);
         tr.appendChild(cell("td", "Wave " + fmt(entry.bestWave), "col-level"));
         tr.appendChild(cell("td", fmtTimeMs(entry.bestWaveTimeMs), "col-xp"));
         rows.appendChild(tr);
@@ -584,7 +596,9 @@
     var params = new URLSearchParams();
     if (bossView) {
       if (state.boss) params.set("boss", state.boss);
-    } else if (!prestigeView && !clogView && !bossRushView) {
+    } else if (bossRushView) {
+      params.set("type", state.bossRushType || "solo");
+    } else if (!prestigeView && !clogView) {
       params.set("skill", state.skill);
     }
     params.set("limit", String(PAGE_SIZE));

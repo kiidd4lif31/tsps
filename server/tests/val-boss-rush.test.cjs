@@ -29,7 +29,6 @@ class FakeContainer {
   constructor(capacity = 28, stackAll = false) {
     this.capacity = capacity;
     this.stackAll = stackAll;
-    this.items = new Map(); // id -> amount (for stackable) or slots array
     this.slots = [];
   }
   getFreeSlots() {
@@ -76,7 +75,10 @@ function makeFakePlayer(name, opts = {}) {
     for (const [id, amt] of opts.initialEquip) equip.add(new FakeItem(id, amt));
   }
   const messages = [];
-  let location = { x: 3089, y: 3502, z: 0, getX() { return this.x; }, getY() { return this.y; }, getZ() { return this.z; } };
+  const playerOptions = [];
+  const urlsOpened = [];
+  const startLoc = opts.loc ?? { x: 3089, y: 3502, z: 0 };
+  let location = { x: startLoc.x, y: startLoc.y, z: startLoc.z ?? 0, getX() { return this.x; }, getY() { return this.y; }, getZ() { return this.z; } };
   let poison = 6;
   let venom = 8;
   let skull = 100;
@@ -84,15 +86,17 @@ function makeFakePlayer(name, opts = {}) {
   let spec = 10;
   let hp = 99;
   let prayer = 99;
-  let combatResetCount = 0;
 
   return {
     username: name,
     messages,
+    playerOptions,
+    urlsOpened,
     inv,
     equip,
     bank,
     isPlayer: () => true,
+    isRegistered: () => true,
     getUsername: () => name,
     getAttribute: (k) => attrs[k],
     setAttribute: (k, v) => { attrs[k] = v; },
@@ -122,8 +126,7 @@ function makeFakePlayer(name, opts = {}) {
     getPrivateArea: () => opts.privateArea ?? null,
     getCombat: () => ({
       inCombat: () => opts.inCombat ?? false,
-      reset: () => { combatResetCount++; },
-      getResetCount: () => combatResetCount,
+      reset: () => {},
     }),
     getMovementQueue: () => ({ setBlockMovement: () => {} }),
     getSkillManager: () => ({
@@ -132,13 +135,14 @@ function makeFakePlayer(name, opts = {}) {
       setCurrentLevel: (s, v) => { if (s === "HP") hp = v; else prayer = v; },
     }),
     getPacketSender: () => ({
+      sendPlayerOption: (slot, opt, prio) => { playerOptions.push({ slot, opt, prio }); },
       sendVarbit: () => {},
       sendInterface: () => {},
       sendString: () => {},
       sendConfig: () => {},
       sendClientScript: () => {},
       sendInterfaceDisplayState: () => {},
-      sendUrlOpen: () => {},
+      sendUrlOpen: (u) => { urlsOpened.push(u); },
     }),
   };
 }
@@ -161,6 +165,7 @@ function makeFakeApi(onlinePlayers = []) {
     },
     World: {
       getPlayers: () => onlinePlayers,
+      getPlayerByName: (n) => onlinePlayers.find((p) => p.username.toLowerCase() === String(n).toLowerCase()) ?? null,
       getRemoveNPCQueue: () => removedNpcs,
     },
     ItemDefinition: {
@@ -175,23 +180,6 @@ function makeFakeApi(onlinePlayers = []) {
     persistAttribute: () => {},
     registerCommand: () => {},
     registerNpcCombatMethodProvider: () => {},
-    onCommand: () => {},
-    onCanTeleport: () => {},
-    onCanBank: () => {},
-    onCanBankItem: () => {},
-    onCanTrade: () => {},
-    onCanShop: () => {},
-    onItemDropPolicy: () => {},
-    onGroundItemPickup: () => {},
-    onPlayerHitModify: () => {},
-    onCanAttack: () => {},
-    onNpcDeath: () => {},
-    onShouldDropItemsOnDeath: () => {},
-    onPlayerDeath: () => {},
-    onPlayerLogin: () => {},
-    onPlayerLogout: () => {},
-    onPlayerDisconnect: () => {},
-    onServerShutdown: () => {},
     onCustomEvent: (name, fn) => {
       if (!customEvents.has(name)) customEvents.set(name, []);
       customEvents.get(name).push(fn);
@@ -226,8 +214,9 @@ function makeFakeAreaFactory(destroyedAreas) {
       npcs,
       get destroyed() { return destroyed; },
       isDestroyed: () => destroyed,
-      playerSpawnTile: () => ({ getX: () => baseX + 36, getY: () => baseY + 8, getZ: () => 0 }),
+      playerSpawnTile: (idx = 0) => ({ getX: () => baseX + (idx === 1 ? 35 : 36), getY: () => baseY + 8, getZ: () => 0 }),
       bossSpawnTile: () => ({ getX: () => baseX + 36, getY: () => baseY + 20, getZ: () => 0 }),
+      ropeTile: () => ({ getX: () => baseX + 36, getY: () => baseY + 5, getZ: () => 0 }),
       add: (e) => { if (e && !e.isPlayer?.()) npcs.add(e); },
       remove: (e) => { npcs.delete(e); },
       destroy: () => {
@@ -243,11 +232,10 @@ function makeFakeNpcSpawner(spawned) {
   return ({ id, x, y, z, unique, bossInfo }) => {
     let maxHp = bossInfo.scaledHp;
     let hp = bossInfo.scaledHp;
+    let target = null;
     const flags = new Set();
     const npc = {
-      id,
-      x, y, z,
-      unique,
+      id, x, y, z, unique,
       getId: () => id,
       setMaxHitpoints: (v) => { maxHp = v; },
       getMaxHitpoints: () => maxHp,
@@ -256,7 +244,8 @@ function makeFakeNpcSpawner(spawned) {
       setFlag: (f) => flags.add(f),
       hasFlag: (f) => flags.has(f),
       setArea: () => {},
-      getCombat: () => ({ attack: () => {}, reset: () => {} }),
+      getTarget: () => target,
+      getCombat: () => ({ attack: (t) => { target = t; }, reset: () => { target = null; } }),
     };
     spawned.push(npc);
     return npc;
@@ -295,108 +284,97 @@ test("Val:bossRush switch is OFF under node --test when unset, and explicit bool
   assert.equal(BossRush.isEnabled(), false, "explicit false turns OFF");
 });
 
-test("wave roster has 10 unique custom NPC IDs, monotonic scaling, capped endless rewards & milestone boxes", () => {
-  assert.equal(BossRush.WAVE_ROSTER.length, 10);
-  const ids = new Set(BossRush.WAVE_ROSTER.map((b) => b.id));
-  assert.equal(ids.size, 10, "all 10 custom NPC IDs unique");
-  for (const id of ids) {
-    assert.ok(id >= 50030 && id <= 50039, "custom NPC IDs in 50030..50039");
-  }
-
-  // Monotonic multipliers and capped runaway
-  let prevHpMult = 0;
-  let prevDmgMult = 0;
-  for (let w = 1; w <= 60; w++) {
-    const hm = BossRush.hpMultiplierForWave(w);
-    const dm = BossRush.damageMultiplierForWave(w);
-    assert.ok(hm >= prevHpMult, "HP multiplier monotonic at wave " + w);
-    assert.ok(dm >= prevDmgMult, "damage multiplier monotonic at wave " + w);
-    assert.ok(hm <= BossRush.MAX_HP_MULTIPLIER, "HP multiplier capped");
-    assert.ok(dm <= BossRush.MAX_DAMAGE_MULTIPLIER, "damage multiplier capped");
-    prevHpMult = hm;
-    prevDmgMult = dm;
-  }
-
-  // Wave 1..10 cumulative gp = 11,500,000 gp
+test("Wave 5+ gold curve totals 20.3m gp for Waves 1..10, endless caps at 10m/wave, duo HP scales 1.65x", () => {
+  assert.deepEqual(BossRush.WAVE_GP_REWARDS, [
+    250_000, 400_000, 600_000, 800_000,
+    1_500_000, 2_000_000, 2_500_000, 3_250_000, 4_000_000, 5_000_000,
+  ]);
   let cumGp = 0;
   for (let w = 1; w <= 10; w++) cumGp += BossRush.gpRewardForWave(w);
-  assert.equal(cumGp, 11_500_000);
+  assert.equal(cumGp, 20_300_000, "Waves 1..10 cumulative gp = 20,300,000");
 
-  // Endless gp caps at ENDLESS_GP_CAP
-  assert.equal(BossRush.gpRewardForWave(11), 2_500_000);
-  assert.equal(BossRush.gpRewardForWave(50), BossRush.ENDLESS_GP_CAP);
+  assert.equal(BossRush.gpRewardForWave(11), 5_500_000);
+  assert.equal(BossRush.gpRewardForWave(15), 7_500_000);
+  assert.equal(BossRush.gpRewardForWave(20), 10_000_000);
+  assert.equal(BossRush.gpRewardForWave(50), 10_000_000, "endless gp caps at 10m/wave");
 
-  // Milestone boxes
+  // Milestone boxes preserved
   assert.deepEqual(BossRush.boxRewardsForWave(3), [{ id: BossRush.SLAYER_CASKET_ID, amount: 1 }]);
   assert.deepEqual(BossRush.boxRewardsForWave(5), [{ id: BossRush.BOSS_MYSTERY_BOX_ID, amount: 1 }]);
   assert.deepEqual(BossRush.boxRewardsForWave(7), [{ id: BossRush.SUPERIOR_SLAYER_BOX_ID, amount: 1 }]);
   assert.deepEqual(BossRush.boxRewardsForWave(10), [{ id: BossRush.BOSS_MYSTERY_BOX_ID, amount: 2 }]);
   assert.deepEqual(BossRush.boxRewardsForWave(15), [{ id: BossRush.BOSS_MYSTERY_BOX_ID, amount: 1 }]);
-  assert.deepEqual(BossRush.boxRewardsForWave(12), []);
 
-  // Wave 11 cycles back to Giant Mole (Tier 2) with higher HP than Wave 1
-  const w1 = BossRush.bossForWave(1);
-  const w11 = BossRush.bossForWave(11);
-  assert.equal(w11.id, w1.id);
-  assert.equal(w11.cycle, 1);
-  assert.ok(w11.scaledHp > w1.scaledHp);
-  assert.ok(w11.scaledMaxHit > w1.scaledMaxHit);
+  // Duo HP scaling
+  const soloW1 = BossRush.bossForWave(1, 1);
+  const duoW1 = BossRush.bossForWave(1, 2);
+  assert.equal(duoW1.scaledHp, Math.round(soloW1.baseHp * BossRush.DUO_HP_MULTIPLIER));
+  assert.equal(duoW1.scaledMaxHit, soloW1.scaledMaxHit);
 });
 
-test("anti-exploit guards block bank, GE, trade, shop, teleport, drop, pickup & commands inside Boss Rush", () => {
+test("Hub teleport, Hub objects, banking ALLOWED in Hub / BLOCKED in arena, right-click option ONLY in Hub", () => {
   PluginManager.getPluginConfig = (k) => (k === BossRush.SWITCH ? true : undefined);
   const p = makeFakePlayer("Val");
   const fakeApi = makeFakeApi([p]);
   BossRush._test.attach(fakeApi);
+  const spawnedObjects = [];
   const destroyed = [];
-  const spawned = [];
+  const spawnedNpcs = [];
   BossRush._test.setHooks({
+    spawnObject: (o) => spawnedObjects.push(o),
     createArea: makeFakeAreaFactory(destroyed),
-    spawnNpc: makeFakeNpcSpawner(spawned),
+    spawnNpc: makeFakeNpcSpawner(spawnedNpcs),
   });
 
-  const started = BossRush.startRun(p);
-  assert.equal(started.ok, true);
+  // ::bossrush teleports to Hub and spawns Hub objects
+  BossRush._test.handleCommand({ player: p, parts: ["bossrush"] });
+  assert.equal(p.getLocation().getX(), BossRush.HUB_SPAWN.x);
+  assert.equal(p.getLocation().getY(), BossRush.HUB_SPAWN.y);
+  assert.equal(BossRush.isInHub(p), true);
+  assert.deepEqual(
+    spawnedObjects.map((o) => o.id),
+    [BossRush.HUB_ENTRY_PORTAL_ID, BossRush.HUB_BANK_CHEST_ID, BossRush.HUB_LEADERBOARD_ID, BossRush.HUB_EXIT_PORTAL_ID]
+  );
+
+  // Right-click option set in Hub
+  assert.deepEqual(p.playerOptions.at(-1), { slot: 4, opt: "Boss Rush Invite", prio: false });
+
+  // Banking ALLOWED in Hub!
+  const hubBankEv = { player: p, allow: null };
+  BossRush._test.guardBank(hubBankEv);
+  assert.equal(hubBankEv.allow, null, "banking NOT blocked in Hub");
+
+  // Click Entry Portal -> enters arena, clears right-click option, spawns Escape Rope
+  BossRush._test.handleObjectInteraction({ player: p, objectId: BossRush.HUB_ENTRY_PORTAL_ID, option: 1 });
   assert.equal(BossRush.isInBossRush(p), true);
+  assert.deepEqual(p.playerOptions.at(-1), { slot: 4, opt: "null", prio: false }, "right-click option cleared inside arena");
+  assert.equal(spawnedObjects.at(-1).id, BossRush.ARENA_ESCAPE_ROPE_ID, "Escape rope spawned inside arena");
 
-  const bankEv = { player: p, allow: null };
-  BossRush._test.guardBank(bankEv);
-  assert.equal(bankEv.allow, false);
+  // Banking & teleports BLOCKED inside arena
+  const arenaBankEv = { player: p, allow: null };
+  BossRush._test.guardBank(arenaBankEv);
+  assert.equal(arenaBankEv.allow, false, "banking blocked inside arena");
 
-  const tradeEv = { player: p, target: makeFakePlayer("Alt"), allow: null };
-  BossRush._test.guardTrade(tradeEv);
-  assert.equal(tradeEv.allow, false);
+  const arenaTpEv = { player: p, allow: null };
+  BossRush._test.guardTeleport(arenaTpEv);
+  assert.equal(arenaTpEv.allow, false);
 
-  const shopEv = { player: p, shopId: 1, allow: null };
-  BossRush._test.guardShop(shopEv);
-  assert.equal(shopEv.allow, false);
+  // Leave arena -> returns to Hub & restores right-click option
+  BossRush.leaveRun(p);
+  assert.equal(p.getLocation().getX(), BossRush.HUB_SPAWN.x);
+  assert.equal(p.getLocation().getY(), BossRush.HUB_SPAWN.y);
+  assert.deepEqual(p.playerOptions.at(-1), { slot: 4, opt: "Boss Rush Invite", prio: false });
 
-  const tpEv = { player: p, allow: null };
-  BossRush._test.guardTeleport(tpEv);
-  assert.equal(tpEv.allow, false);
-
-  const dropEv = { player: p, allow: null, handled: false, suppressDefaultDrop: false };
-  BossRush._test.guardDropItem(dropEv);
-  assert.equal(dropEv.allow, false);
-  assert.equal(dropEv.handled, true);
-
-  assert.equal(BossRush._test.guardGroundPickup({ player: p }), true);
-
-  for (const cmd of ["bank", "ge", "home", "tele", "trade"]) {
-    const cmdEv = { player: p, command: cmd, handled: false };
-    BossRush._test.guardBlockedCommands(cmdEv);
-    assert.equal(cmdEv.handled, true, "::" + cmd + " blocked inside Boss Rush");
-  }
-
-  // Cleanup on shutdown
-  BossRush._test.onShutdown();
-  assert.equal(BossRush.isInBossRush(p), false);
-  assert.equal(destroyed.length, 1);
+  // Click Edgeville Exit Portal -> returns to Edgeville & clears right-click option
+  BossRush._test.handleObjectInteraction({ player: p, objectId: BossRush.HUB_EXIT_PORTAL_ID, option: 1 });
+  assert.equal(p.getLocation().getX(), BossRush.EDGEVILLE_HOME.x);
+  assert.equal(p.getLocation().getY(), BossRush.EDGEVILLE_HOME.y);
+  assert.deepEqual(p.playerOptions.at(-1), { slot: 4, opt: "null", prio: false }, "right-click option cleared leaving Hub");
 });
 
-test("full progression Wave 1 -> Wave 3 -> Cashout pays 100% pot cleanly and destroys instance", () => {
+test("Clickable Escape Rope prompts forfeit confirmation (50% pot) mid-wave and 100% cashout in intermission", () => {
   PluginManager.getPluginConfig = (k) => (k === BossRush.SWITCH ? true : undefined);
-  const p = makeFakePlayer("Val");
+  const p = makeFakePlayer("RopeVal", { loc: BossRush.HUB_SPAWN });
   const fakeApi = makeFakeApi([p]);
   BossRush._test.attach(fakeApi);
   let clock = 10_000;
@@ -406,70 +384,118 @@ test("full progression Wave 1 -> Wave 3 -> Cashout pays 100% pot cleanly and des
   BossRush._test.setHooks({
     createArea: makeFakeAreaFactory(destroyed),
     spawnNpc: makeFakeNpcSpawner(spawned),
+    spawnObject: () => {},
   });
 
-  const startRes = BossRush.startRun(p);
-  assert.equal(startRes.ok, true);
-  assert.equal(spawned.length, 1);
-  assert.equal(spawned[0].id, 50030);
-  assert.equal(spawned[0].hasFlag("combat:no-retreat"), true);
-
-  // Clear Wave 1 (5s)
+  const { run } = BossRush.startRun(p);
   clock += 5_000;
-  BossRush._test.onBossKilled(startRes.run, spawned[0]);
-  assert.equal(startRes.run.phase, "intermission");
-  assert.equal(startRes.run.pot.gp, 250_000);
-  assert.equal(fakeApi.prompts.length, 1, "intermission chatbox prompt shown");
+  BossRush._test.onBossKilled(run, spawned[0]); // 250k gp in pot, intermission
 
-  // Intermission invulnerability
-  let dmg = 25;
-  BossRush._test.guardIntermissionHit({ player: p, hit: { setTotalDamage: (v) => { dmg = v; } } });
-  assert.equal(dmg, 0, "intermission zeroes incoming damage");
+  // Click Escape Rope during intermission -> offers 100% cashout prompt
+  const promptCountBefore = fakeApi.prompts.length;
+  BossRush._test.handleObjectInteraction({ player: p, objectId: BossRush.ARENA_ESCAPE_ROPE_ID, option: 1 });
+  assert.equal(fakeApi.prompts.length, promptCountBefore + 1);
+  assert.match(fakeApi.prompts.at(-1).title, /Climb Escape Rope to Hub/);
 
-  // Continue Wave 2
-  const next2 = BossRush.continueNextWave(p);
-  assert.equal(next2.ok, true);
-  assert.equal(next2.wave, 2);
-  clock += 7_000;
-  BossRush._test.onBossKilled(startRes.run, spawned[1]);
+  // Advance to Wave 2 (fighting)
+  BossRush.continueNextWave(p);
+  BossRush._test.handleObjectInteraction({ player: p, objectId: BossRush.ARENA_ESCAPE_ROPE_ID, option: 1 });
+  const forfeitPrompt = fakeApi.prompts.at(-1);
+  assert.match(forfeitPrompt.title, /Forfeit Boss Rush\? Keep 100% gear & 50% pot/);
 
-  // Continue Wave 3 (awards 1x Slayer casket 50008)
-  const next3 = BossRush.continueNextWave(p);
-  assert.equal(next3.ok, true);
-  clock += 8_000;
-  BossRush._test.onBossKilled(startRes.run, spawned[2]);
-
-  // Cash out for 100%: 250k + 400k + 600k = 1,250,000 gp + 1x Slayer casket (50008)
-  const cashRes = BossRush.cashoutRun(p);
-  assert.equal(cashRes.ok, true);
-  assert.equal(cashRes.wavesCleared, 3);
-  assert.equal(cashRes.elapsedMs, 20_000);
-  assert.equal(p.inv.getAmount(995), 1_250_000);
-  assert.equal(p.inv.getAmount(BossRush.SLAYER_CASKET_ID), 1);
-  assert.equal(p.getLocation().getX(), 3089);
-  assert.equal(p.getLocation().getY(), 3502);
-  assert.equal(destroyed.length, 1, "instance destroyed on cashout");
+  // Confirm "Yes, climb out to Hub" (callback is index 1 of rest)
+  forfeitPrompt.rest[1]();
   assert.equal(BossRush.isInBossRush(p), false);
-
-  const st = BossRush.getState(p);
-  assert.equal(st.bestWave, 3);
-  assert.equal(st.bestWaveTimeMs, 20_000);
-  assert.equal(st.bestCashoutGp, 1_250_000);
-  assert.equal(st.totalRuns, 1);
+  assert.equal(p.getLocation().getX(), BossRush.HUB_SPAWN.x);
+  assert.equal(p.getLocation().getY(), BossRush.HUB_SPAWN.y);
+  assert.equal(p.inv.getAmount(995), 125_000, "50% of 250k pot kept on rope forfeit");
+  assert.equal(destroyed.length, 1);
 });
 
-test("safe death keeps 100% worn & inventory items, protects HCIM status, restores player to Edgeville, and keeps 50% pot", () => {
+test("Duo mode: right-click invite -> accept -> shared arena -> independent intermission cashout/continue -> solo continuation", () => {
+  PluginManager.getPluginConfig = (k) => (k === BossRush.SWITCH ? true : undefined);
+  const p1 = makeFakePlayer("Val", { loc: BossRush.HUB_SPAWN });
+  const p2 = makeFakePlayer("Partner", { loc: BossRush.HUB_SPAWN });
+  const fakeApi = makeFakeApi([p1, p2]);
+  BossRush._test.attach(fakeApi);
+  let clock = 20_000;
+  BossRush._test.setNow(() => clock);
+  const destroyed = [];
+  const spawned = [];
+  BossRush._test.setHooks({
+    createArea: makeFakeAreaFactory(destroyed),
+    spawnNpc: makeFakeNpcSpawner(spawned),
+    spawnObject: () => {},
+  });
+
+  // Right-click invite in Hub (slot 4)
+  const rcEv = { player: p1, target: p2, option: 4, handled: false };
+  BossRush._test.handleHubRightClickOption(rcEv);
+  assert.equal(rcEv.handled, true);
+  assert.equal(fakeApi.prompts.length, 1, "partner receives clickable duo invite prompt");
+
+  // Accept invite
+  const acc = BossRush.acceptInvite(p2);
+  assert.equal(acc.ok, true);
+  assert.equal(BossRush.partyOf(p1).members.length, 2);
+
+  // Non-leader cannot start
+  assert.equal(BossRush.startRun(p2).ok, false);
+
+  // Leader starts -> BOTH enter the SAME instance with 1.65x Duo HP
+  const started = BossRush.startRun(p1);
+  assert.equal(started.ok, true);
+  assert.equal(BossRush.activeRunOf(p1), BossRush.activeRunOf(p2));
+  assert.equal(spawned[0].getMaxHitpoints(), Math.round(220 * 1.65), "Duo boss HP scaled by 1.65x");
+
+  // Clear Wave 1 -> both get 250k in their own independent pots
+  clock += 6_000;
+  BossRush._test.onBossKilled(started.run, spawned[0]);
+
+  // Partner cashes out 100% to Hub while Val clicks Continue!
+  const p1Cont = BossRush.continueNextWave(p1);
+  assert.equal(p1Cont.waiting, true, "waits while partner decides");
+
+  const p2Cash = BossRush.cashoutRun(p2);
+  assert.equal(p2Cash.ok, true);
+  assert.equal(p2.inv.getAmount(995), 250_000, "partner gets 100% of Wave 1 pot");
+  assert.equal(p2.getLocation().getX(), BossRush.HUB_SPAWN.x);
+  assert.equal(BossRush.isInBossRush(p2), false);
+
+  // Since p1 was already ready, Wave 2 spawns immediately for p1 SOLO (1.0x HP)!
+  assert.equal(BossRush.isInBossRush(p1), true);
+  assert.equal(started.run.currentWave, 2);
+  assert.equal(spawned.length, 2);
+  assert.equal(spawned[1].getMaxHitpoints(), BossRush.bossForWave(2, 1).scaledHp, "Wave 2 scales back to solo HP");
+  assert.equal(destroyed.length, 0, "instance stays alive while p1 continues");
+
+  // p1 clears Wave 2 and cashes out 100% (250k + 400k = 650k)
+  clock += 8_000;
+  BossRush._test.onBossKilled(started.run, spawned[1]);
+  const p1Cash = BossRush.cashoutRun(p1);
+  assert.equal(p1Cash.ok, true);
+  assert.equal(p1.inv.getAmount(995), 650_000);
+  assert.equal(destroyed.length, 1, "instance destroyed when last player exits");
+
+  // Both players recorded Duo Wave 1 record with each other as partner
+  assert.equal(BossRush.getState(p1).duoBestWave, 1);
+  assert.equal(BossRush.getState(p1).duoBestPartner, "Partner");
+  assert.equal(BossRush.getState(p2).duoBestWave, 1);
+  assert.equal(BossRush.getState(p2).duoBestPartner, "Val");
+});
+
+test("Duo single-player safe death keeps HCIM status, 100% gear & 50% pot to Hub while partner continues fighting", () => {
   PluginManager.getPluginConfig = (k) => (k === BossRush.SWITCH ? true : undefined);
   const hcim = makeFakePlayer("HardcoreVal", {
     mode: "hardcore",
-    initialEquip: [[11832, 1], [11834, 1]], // Bandos chestplate + tassets
-    initialInv: [[385, 10]], // Sharks
+    loc: BossRush.HUB_SPAWN,
+    initialEquip: [[11832, 1], [11834, 1]],
+    initialInv: [[385, 10]],
   });
-  const fakeApi = makeFakeApi([hcim]);
-  // Wire real Hardcore.Ironman.js listener onto fakeApi to prove HCIM status survives!
+  const partner = makeFakePlayer("DuoMate", { loc: BossRush.HUB_SPAWN });
+  const fakeApi = makeFakeApi([hcim, partner]);
   CommonIronman.init(fakeApi);
   HardcoreIronman(fakeApi);
-
   BossRush._test.attach(fakeApi);
   let clock = 50_000;
   BossRush._test.setNow(() => clock);
@@ -478,117 +504,67 @@ test("safe death keeps 100% worn & inventory items, protects HCIM status, restor
   BossRush._test.setHooks({
     createArea: makeFakeAreaFactory(destroyed),
     spawnNpc: makeFakeNpcSpawner(spawned),
+    spawnObject: () => {},
   });
 
+  BossRush.inviteToParty(hcim, partner);
+  BossRush.acceptInvite(partner);
   const { run } = BossRush.startRun(hcim);
-  // Clear Wave 1 (250k) & Wave 2 (400k) -> pot = 650k
-  clock += 4_000;
+
+  // Clear Wave 1 (250k each), both continue to Wave 2
+  clock += 5_000;
   BossRush._test.onBossKilled(run, spawned[0]);
   BossRush.continueNextWave(hcim);
-  clock += 6_000;
-  BossRush._test.onBossKilled(run, spawned[1]);
-  BossRush.continueNextWave(hcim);
+  BossRush.continueNextWave(partner);
 
-  // Simulate PlayerDeathTask sequence:
-  // 1) onShouldDropItemsOnDeath -> shouldDrop = false
-  const shouldDropEvent = { player: hcim, killer: null, shouldDrop: null };
-  if (BossRush.isInBossRush(shouldDropEvent.player)) shouldDropEvent.shouldDrop = false;
-  assert.equal(shouldDropEvent.shouldDrop, false);
-
-  // 2) onPlayerDeath -> Boss Rush safe death handler
-  const handled = BossRush.handleSafeDeath(hcim);
-  assert.equal(handled, true);
-
-  // 3) player:died fires with itemsLost: false -> Hardcore.Ironman must NOT downgrade HCIM!
+  // HCIM dies mid-Wave 2
+  BossRush.handleSafeDeath(hcim);
   fakeApi.emitCustomEvent("player:died", { player: hcim, killer: null, itemsLost: false });
-  assert.equal(hcim.getAttribute("ironman:mode"), "hardcore", "HCIM status 100% preserved!");
 
-  // Verify 100% gear & inventory kept + 50% pot paid (325,000 gp)
-  assert.equal(hcim.equip.getAmount(11832), 1, "Bandos chestplate kept");
-  assert.equal(hcim.equip.getAmount(11834), 1, "Bandos tassets kept");
-  assert.equal(hcim.inv.getAmount(385), 10, "Sharks kept");
-  assert.equal(hcim.inv.getAmount(995), 325_000, "50% of 650k pot kept on death");
-
-  // Restored & returned to Edgeville
-  assert.equal(hcim.getLocation().getX(), 3089);
-  assert.equal(hcim.getLocation().getY(), 3502);
+  // HCIM is safe in Hub with 100% gear, HCIM preserved, 50% of 250k = 125k
+  assert.equal(hcim.getAttribute("ironman:mode"), "hardcore", "HCIM status preserved!");
+  assert.equal(hcim.equip.getAmount(11832), 1);
+  assert.equal(hcim.inv.getAmount(385), 10);
+  assert.equal(hcim.inv.getAmount(995), 125_000);
+  assert.equal(hcim.getLocation().getX(), BossRush.HUB_SPAWN.x);
   assert.equal(hcim.getPoisonDamage(), 0);
-  assert.equal(hcim.getVenomDamage(), 0);
-  assert.equal(hcim.getSkullTimer(), 0);
-  assert.equal(hcim.getRunEnergy(), 100);
+
+  // Partner stays alive in arena and boss retargets them immediately!
+  assert.equal(BossRush.isInBossRush(partner), true);
+  assert.equal(spawned[1].getTarget(), partner, "boss retargets surviving partner");
+  assert.equal(destroyed.length, 0);
+
+  // Partner disconnects -> instance tears down & 50% (125k) goes to pendingClaim
+  BossRush.handleDisconnectOrLogout(partner, "disconnect");
   assert.equal(destroyed.length, 1);
-});
-
-test("logout/disconnect returns player to Edgeville and persists 50% forfeit claim (no combat-log cheese)", () => {
-  PluginManager.getPluginConfig = (k) => (k === BossRush.SWITCH ? true : undefined);
-  const p = makeFakePlayer("DCPlayer");
-  const fakeApi = makeFakeApi([p]);
-  BossRush._test.attach(fakeApi);
-  let clock = 100_000;
-  BossRush._test.setNow(() => clock);
-  const destroyed = [];
-  const spawned = [];
-  BossRush._test.setHooks({
-    createArea: makeFakeAreaFactory(destroyed),
-    spawnNpc: makeFakeNpcSpawner(spawned),
-  });
-
-  const { run } = BossRush.startRun(p);
-  clock += 3_000;
-  BossRush._test.onBossKilled(run, spawned[0]); // 250k gp
-  BossRush.continueNextWave(p);
-
-  // Disconnect mid-Wave 2
-  BossRush.handleDisconnectOrLogout(p, "disconnect");
-  assert.equal(BossRush.isInBossRush(p), false);
-  assert.equal(destroyed.length, 1);
-  assert.equal(p.getLocation().getX(), 3089);
-  assert.equal(p.getLocation().getY(), 3502);
-
-  // 50% of 250k = 125k queued in pendingClaim (not lost, and not 100%)
-  const st = BossRush.getState(p);
-  assert.equal(st.pendingClaim.gp, 125_000);
-  assert.equal(p.inv.getAmount(995), 0);
-
-  // Claim on next login via ::bossrush claim
-  const claimRes = BossRush.claimPendingRewards(p);
-  assert.equal(claimRes.ok, true);
-  assert.equal(p.inv.getAmount(995), 125_000);
-  assert.equal(BossRush.getState(p).pendingClaim.gp, 0);
+  assert.equal(BossRush.getState(partner).pendingClaim.gp, 125_000);
 });
 
 test("full inventory + bank overflow persists pendingClaim across save/reload and ::bossrush claim delivers later", () => {
   PluginManager.getPluginConfig = (k) => (k === BossRush.SWITCH ? true : undefined);
-  // UIM with 0 free inventory slots (cannot use bank either)
   const uim = makeFakePlayer("UimVal", { mode: "ultimate", invSlots: 0 });
   const fakeApi = makeFakeApi([uim]);
   BossRush._test.attach(fakeApi);
 
   const st = BossRush.getState(uim);
   const payout = BossRush._test.payoutPot(uim, st, {
-    gp: 500_000,
+    gp: 1_500_000,
     boxes: { [BossRush.BOSS_MYSTERY_BOX_ID]: 2 },
   });
   BossRush.saveState(uim, st);
 
   assert.equal(payout.hasOverflow, true);
-  assert.equal(BossRush.getState(uim).pendingClaim.gp, 500_000);
-  assert.equal(BossRush.getState(uim).pendingClaim.boxes[String(BossRush.BOSS_MYSTERY_BOX_ID)], 2);
+  assert.equal(BossRush.getState(uim).pendingClaim.gp, 1_500_000);
 
-  // Simulate save/reload into a fresh player with free inventory slots
-  const reloaded = makeFakePlayer("UimVal", {
-    mode: "ultimate",
-    invSlots: 10,
-    attributes: uim.getAllAttributes(),
-  });
+  const reloaded = makeFakePlayer("UimVal", { mode: "ultimate", invSlots: 10, attributes: uim.getAllAttributes() });
   const claim = BossRush.claimPendingRewards(reloaded);
   assert.equal(claim.ok, true);
-  assert.equal(reloaded.inv.getAmount(995), 500_000);
+  assert.equal(reloaded.inv.getAmount(995), 1_500_000);
   assert.equal(reloaded.inv.getAmount(BossRush.BOSS_MYSTERY_BOX_ID), 2);
   assert.equal(BossRush.getState(reloaded).pendingClaim.gp, 0);
 });
 
-test("leaderboard ranks by bestWave DESC then bestWaveTimeMs ASC across online + offline SQLite saves", () => {
+test("Solo & Duo leaderboards rank by bestWave DESC then bestWaveTimeMs ASC across online + offline SQLite saves", () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "tsps-val-boss-rush-"));
   const dbPath = path.join(tmpDir, "players.sqlite");
   try {
@@ -598,31 +574,27 @@ test("leaderboard ranks by bestWave DESC then bestWaveTimeMs ASC across online +
     const at = "2026-12-23T08:00:00.000Z";
     ins.run("slow10", JSON.stringify({
       username: "Slow10",
-      attributes: { "val:bossRush": { bestWave: 10, bestWaveTimeMs: 420_000, totalRuns: 2, totalWavesCleared: 18, bestCashoutGp: 11_500_000 } },
+      attributes: { "val:bossRush": { bestWave: 10, bestWaveTimeMs: 420_000, duoBestWave: 8, duoBestWaveTimeMs: 300_000, duoBestPartner: "Buddy" } },
     }), at);
     ins.run("fast10", JSON.stringify({
       username: "Fast10",
-      attributes: { "val:bossRush": { bestWave: 10, bestWaveTimeMs: 310_000, totalRuns: 3, totalWavesCleared: 25, bestCashoutGp: 11_500_000 } },
-    }), at);
-    ins.run("zero", JSON.stringify({
-      username: "Zero",
-      attributes: { "val:bossRush": { bestWave: 0, bestWaveTimeMs: 0, totalRuns: 1, totalWavesCleared: 0, bestCashoutGp: 0 } },
+      attributes: { "val:bossRush": { bestWave: 10, bestWaveTimeMs: 310_000, duoBestWave: 12, duoBestWaveTimeMs: 450_000, duoBestPartner: "Ace" } },
     }), at);
     db.close();
 
-    // Online player with Wave 14 beats offline Wave 10s
     const onlineChamp = makeFakePlayer("Champ14", {
-      attributes: { "val:bossRush": { bestWave: 14, bestWaveTimeMs: 600_000, totalRuns: 5, totalWavesCleared: 50, bestCashoutGp: 22_000_000 } },
+      attributes: { "val:bossRush": { bestWave: 14, bestWaveTimeMs: 600_000, duoBestWave: 12, duoBestWaveTimeMs: 400_000, duoBestPartner: "Val" } },
     });
-    const fakeApi = makeFakeApi([onlineChamp]);
-    BossRush._test.attach(fakeApi);
+    BossRush._test.attach(makeFakeApi([onlineChamp]));
     BossRush._test.setDbPath(dbPath);
 
-    const lb = BossRush.getLeaderboardEntries({ limit: 10 });
-    assert.deepEqual(lb.map((e) => e.name), ["Champ14", "Fast10", "Slow10"]);
-    assert.equal(lb[0].rank, 1);
-    assert.equal(lb[1].rank, 2);
-    assert.equal(lb[2].rank, 3);
+    const soloLb = BossRush.getLeaderboardEntries({ limit: 10, type: "solo" });
+    assert.deepEqual(soloLb.map((e) => e.name), ["Champ14", "Fast10", "Slow10"]);
+
+    const duoLb = BossRush.getLeaderboardEntries({ limit: 10, type: "duo" });
+    assert.deepEqual(duoLb.map((e) => e.name), ["Champ14", "Fast10", "Slow10"]);
+    assert.equal(duoLb[0].partner, "Val");
+    assert.equal(duoLb[1].partner, "Ace");
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

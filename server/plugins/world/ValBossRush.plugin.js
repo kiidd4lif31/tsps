@@ -1,24 +1,21 @@
 "use strict";
 
 /**
- * Val (MAR-175): Solo Boss Rush Mode (extensible for duo later).
+ * Val (MAR-175): Boss Rush Mode (Solo & Duo) with Dedicated Hub, Right-Click Invite & Escape Rope.
  *
- * One gear setup, no banking, back-to-back escalating bosses in a private instanced arena.
- * After each boss, choose Continue or Cash out during a safe intermission.
- * Safe death: NEVER loses worn or inventory items, preserves Hardcore Ironman status,
- * restores stats & teleports to Edgeville (3089, 3502, 0), and keeps 50% of the accumulated pot.
+ * - Dedicated Boss Rush Hub at (3327, 4755, 0) with Bank chest (4483), Boss Rush Portal (65006),
+ *   Leaderboard noticeboard (65007), and Edgeville Exit Portal (65008). Banking is allowed in the Hub
+ *   and strictly blocked inside the Boss Rush arena.
+ * - Right-click player option (slot 4: "Boss Rush Invite") active ONLY inside the Hub and cleared on exit,
+ *   plus command fallbacks (::bossrush invite/accept/decline/leaveparty).
+ * - Solo & Duo (max 2 players) escalating back-to-back bosses in a private 8x8 KBD/NMZ TemplatedInstanceArea.
+ * - Clickable Escape Rope (65009, cloned from 3832) at arena local (36, 5, 0) with forfeit confirmation.
+ * - Safe death: NEVER loses worn or inventory items, preserves Hardcore Ironman status (itemsLost = false),
+ *   restores stats & returns to the Boss Rush Hub (3327, 4755, 0), keeping 50% of the player's pot.
+ * - Solo & Duo leaderboards persisted in val:bossRush (in-game Journal 119 + web /api/hiscores/boss-rush).
  *
  * Switch "Val:bossRush": unset in world.json; ON live outside node --test, OFF under node --test;
  * an explicit boolean in world.json / world.local.json wins.
- *
- * Commands:
- *   ::bossrush             - Overview, personal records, active run status & help
- *   ::bossrush start       - Enter Boss Rush with your current gear & inventory
- *   ::bossrush next        - Continue to the next wave during intermission (alias: continue)
- *   ::bossrush cashout     - Cash out 100% of your unclaimed pot during intermission
- *   ::bossrush leave       - Leave Boss Rush (100% during intermission if >=1 wave; 50% mid-fight)
- *   ::bossrush claim       - Claim any pending overflow or disconnect rewards
- *   ::bossrush top         - In-game Boss Rush leaderboard (Journal 119; aliases: lb, hiscores)
  */
 
 const fs = require("node:fs");
@@ -44,25 +41,25 @@ const ITEM_NAMES = Object.freeze({
   [SUPERIOR_SLAYER_BOX_ID]: "Superior slayer box",
 });
 
-/** Per-wave GP added to the unclaimed pot for Waves 1..10 (cumulative 11,500,000 gp). */
+/** Per-wave GP added to each participant's unclaimed pot for Waves 1..10 (cumulative 20,300,000 gp). */
 const WAVE_GP_REWARDS = Object.freeze([
   250_000,   // Wave 1:  Giant Mole
   400_000,   // Wave 2:  King Black Dragon
   600_000,   // Wave 3:  Sarachnis (+1 Slayer casket)
   800_000,   // Wave 4:  Chaos Elemental
-  1_000_000, // Wave 5:  Dagannoth Rex (+1 Boss mystery box)
-  1_200_000, // Wave 6:  Kalphite Queen
-  1_400_000, // Wave 7:  Commander Zilyana (+1 Superior slayer box)
-  1_650_000, // Wave 8:  K'ril Tsutsaroth
-  1_950_000, // Wave 9:  General Graardor
-  2_250_000, // Wave 10: Corporeal Beast (+2 Boss mystery boxes)
+  1_500_000, // Wave 5:  Dagannoth Rex (+1 Boss mystery box)
+  2_000_000, // Wave 6:  Kalphite Queen
+  2_500_000, // Wave 7:  Commander Zilyana (+1 Superior slayer box)
+  3_250_000, // Wave 8:  K'ril Tsutsaroth
+  4_000_000, // Wave 9:  General Graardor
+  5_000_000, // Wave 10: Corporeal Beast (+2 Boss mystery boxes)
 ]);
 
-/** Endless (Wave 11+) per-wave GP ramp and hard cap to prevent economy runaway. */
-const ENDLESS_GP_STEP = 250_000;
-const ENDLESS_GP_CAP = 5_000_000;
+/** Endless (Wave 11+) per-wave GP ramp and hard cap. */
+const ENDLESS_GP_STEP = 500_000;
+const ENDLESS_GP_CAP = 10_000_000;
 
-/** Guaranteed milestone box rewards added to the pot on clearing these waves. */
+/** Guaranteed milestone box rewards added to each participant's pot on clearing these waves. */
 const MILESTONE_BOXES = Object.freeze({
   3: [{ id: SLAYER_CASKET_ID, amount: 1 }],
   5: [{ id: BOSS_MYSTERY_BOX_ID, amount: 1 }],
@@ -73,10 +70,15 @@ const MILESTONE_BOXES = Object.freeze({
 /** Every N waves past Wave 10 (15, 20, 25, ...), add +1 Boss mystery box. */
 const ENDLESS_BOX_INTERVAL = 5;
 
-/** Share of accumulated pot kept on death (0.5 = 50% kept, 50% lost). Cashout keeps 100%. */
-const DEATH_KEEP_RATIO = 0.5;
+/** Duo scaling & reward constants (tunable). */
+const MAX_PARTY_SIZE = 2;
+const DUO_HP_MULTIPLIER = 1.65;
+const DUO_DAMAGE_MULTIPLIER = 1.0;
+const DUO_REWARD_MULTIPLIER = 1.0;
+const INVITE_TTL_MS = 60_000;
 
-/** Share of accumulated pot kept on mid-fight forfeit / combat-log / disconnect (0.5 = 50%). */
+/** Share of accumulated pot kept on death / mid-fight forfeit / disconnect (0.5 = 50%). Cashout = 100%. */
+const DEATH_KEEP_RATIO = 0.5;
 const FORFEIT_KEEP_RATIO = 0.5;
 
 /** Optional intermission HP/Prayer restore fraction (0 = pure endurance, no free refill). */
@@ -94,11 +96,35 @@ const MAX_DAMAGE_MULTIPLIER = 3.0;
 /** Broadcast wave milestones every N waves (5, 10, 15, ...). */
 const BROADCAST_WAVE_INTERVAL = 5;
 
-/** Generous intermission timeout (3 minutes): auto-cashes out safely if player AFKs. */
+/** Generous intermission timeout (3 minutes): auto-cashes out undecided players safely to Hub. */
 const INTERMISSION_TIMEOUT_MS = 180_000;
 
-/** Edgeville home return tile. */
+// ---- Locations, Hub & Custom Loc IDs -------------------------------------------------------------
+
+/** Edgeville home tile (reached via Hub Exit Portal or ::home). */
 const EDGEVILLE_HOME = Object.freeze({ x: 3089, y: 3502, z: 0 });
+
+/** Dedicated Boss Rush Hub (Clan Wars Classic open courtyard, 121/121 open tiles verified). */
+const HUB_BOUNDS = Object.freeze({ minX: 3318, maxX: 3336, minY: 4748, maxY: 4764, z: 0 });
+const HUB_SPAWN = Object.freeze({ x: 3327, y: 4755, z: 0 });
+
+/** Right-click player option slot 4 (slots 1=Attack, 2=Trade, 3=Follow; slot 4 is free). */
+const INVITE_OPTION_SLOT = 4;
+const INVITE_OPTION_LABEL = "Boss Rush Invite";
+
+/** Custom loc IDs (65000..65005 used by Edgeville/Skilling plugins; 65006..65009 are Boss Rush). */
+const HUB_BANK_CHEST_ID = 4483; // Real cache Bank chest (1x1, Use/Collect)
+const HUB_ENTRY_PORTAL_ID = 65006; // Custom loc cloned from 4525 (2x2 Portal)
+const HUB_LEADERBOARD_ID = 65007; // Custom loc cloned from 31846 (1x1 Notice board)
+const HUB_EXIT_PORTAL_ID = 65008; // Custom loc cloned from 26738 (1x1 Exit portal)
+const ARENA_ESCAPE_ROPE_ID = 65009; // Custom loc cloned from 3832 (1x1 KQ hanging rope)
+
+const HUB_OBJECTS = Object.freeze([
+  { id: HUB_ENTRY_PORTAL_ID, x: 3326, y: 4758, z: 0, type: 10, face: 0, label: "Boss Rush Portal" },
+  { id: HUB_BANK_CHEST_ID, x: 3323, y: 4755, z: 0, type: 10, face: 1, label: "Bank chest" },
+  { id: HUB_LEADERBOARD_ID, x: 3331, y: 4755, z: 0, type: 10, face: 3, label: "Boss Rush Leaderboard" },
+  { id: HUB_EXIT_PORTAL_ID, x: 3327, y: 4751, z: 0, type: 10, face: 2, label: "Edgeville Portal" },
+]);
 
 /** Flat 8x8 open arena template (KBD / Nightmare Zone arena: x2240..2303, y4672..4735, plane 0). */
 const ARENA_TEMPLATE = Object.freeze({
@@ -109,11 +135,15 @@ const ARENA_TEMPLATE = Object.freeze({
   plane: 0,
   playerLocalX: 36,
   playerLocalY: 8,
+  partnerLocalX: 35,
+  partnerLocalY: 8,
   bossLocalX: 36,
   bossLocalY: 20,
+  ropeLocalX: 36,
+  ropeLocalY: 5,
 });
 
-/** Native Journal interface 119 for in-game leaderboard (shared with ::prestige top / ::logranks top). */
+/** Native Journal interface 119 for in-game leaderboard. */
 const JOURNAL_GROUP = 119;
 const JOURNAL_TITLE = (JOURNAL_GROUP << 16) | 5;
 const JOURNAL_CLOSE = (JOURNAL_GROUP << 16) | 8;
@@ -126,7 +156,7 @@ const JOURNAL_RESET_SCRIPT = 5240;
 const JOURNAL_SCROLL_SCRIPT = 2523;
 const FLOATER_OVERLAY = (161 << 16) | 18;
 
-/** Commands blocked while inside Boss Rush so players cannot bank/GE/teleport out. */
+/** Commands blocked while inside the Boss Rush arena (allowed in Hub!). */
 const BLOCKED_COMMANDS = new Set([
   "bank", "ge", "gecollect", "grandexchange",
   "home", "edge", "edgeville", "tele", "teleport", "teleports", "tp",
@@ -134,19 +164,13 @@ const BLOCKED_COMMANDS = new Set([
 ]);
 
 /**
- * Wave 1..10 iconic arena-safe boss roster.
- * Custom NPC IDs 50030..50039 clone the real boss definitions while guaranteeing:
- * - Zero normal world drops, zero boss KC / pet / collection log double-firing
- * - Zero native-coordinate script crashes (burrowing, room teleports, disarms)
- * - Authentic animations, styles, projectiles, and scaled HP/damage.
+ * Wave 1..10 iconic arena-safe boss roster (Custom NPC IDs 50030..50039).
  */
 const WAVE_ROSTER = Object.freeze([
   {
     wave: 1, id: 50030, baseId: 5779, name: "Boss Rush: Giant Mole", short: "Giant Mole",
     baseHp: 220, baseMaxHit: 21, attackSpeed: 4, reach: 1,
-    attacks: [
-      { style: "MELEE", anim: 3312, weight: 10 },
-    ],
+    attacks: [{ style: "MELEE", anim: 3312, weight: 10 }],
   },
   {
     wave: 2, id: 50031, baseId: 239, name: "Boss Rush: King Black Dragon", short: "King Black Dragon",
@@ -175,9 +199,7 @@ const WAVE_ROSTER = Object.freeze([
   {
     wave: 5, id: 50034, baseId: 2267, name: "Boss Rush: Dagannoth Rex", short: "Dagannoth Rex",
     baseHp: 440, baseMaxHit: 31, attackSpeed: 4, reach: 1,
-    attacks: [
-      { style: "MELEE", anim: 2853, weight: 10 },
-    ],
+    attacks: [{ style: "MELEE", anim: 2853, weight: 10 }],
   },
   {
     wave: 6, id: 50035, baseId: 963, name: "Boss Rush: Kalphite Queen", short: "Kalphite Queen",
@@ -230,17 +252,27 @@ let api = null;
 let core = null;
 let runSerial = 0;
 let BossRushAreaClass = null;
+let hubArea = null;
+let hubObjectsSpawned = false;
 let dbPathOverride = null;
 let nowFn = () => Date.now();
 let rngFn = () => Math.random();
 
-/** Active runs keyed by lowercase username (also mapped by Player reference for fast lookups). */
+/** Active runs keyed by lowercase username (also WeakMap by Player reference). */
 const activeRunsByUser = new Map();
 const activeRunsByPlayer = new WeakMap();
-/** Optional test/runtime hooks for area creation and NPC spawning in unit tests. */
+
+/** Active Hub duo parties: Map<lowerUsername, { leaderKey, members: Player[] }> */
+const partiesByUser = new Map();
+/** Pending invites: Map<targetLowerUsername, { fromPlayer, fromKey, fromName, expiresAt }> */
+const pendingInvitesByTarget = new Map();
+/** Tracks which players currently have the Hub right-click option active. */
+const hubOptionActive = new WeakSet();
+
 const hooks = {
   createArea: null,
   spawnNpc: null,
+  spawnObject: null,
   deliverCoins: null,
   deliverItem: null,
 };
@@ -287,10 +319,24 @@ function userKeyOf(player) {
   return usernameOf(player).toLowerCase();
 }
 
-function tell(player, message) {
+function onlinePlayerByName(name) {
+  const target = String(name ?? "").trim().toLowerCase();
+  if (!target) return null;
+  const World = getCore()?.World;
   try {
-    player?.sendMessage?.(message);
+    const direct = World?.getPlayerByName?.(name);
+    if (direct && direct.isRegistered?.() !== false) return direct;
   } catch { /* mock */ }
+  try {
+    for (const p of World?.getPlayers?.() ?? []) {
+      if (p && userKeyOf(p) === target && p.isRegistered?.() !== false) return p;
+    }
+  } catch { /* mock */ }
+  return null;
+}
+
+function tell(player, message) {
+  try { player?.sendMessage?.(message); } catch { /* mock */ }
 }
 
 function broadcast(message) {
@@ -299,7 +345,7 @@ function broadcast(message) {
   } catch { /* no world */ }
 }
 
-function locationOf(x, y, z) {
+function locationOf(x, y, z = 0) {
   const Location = getCore()?.Location;
   return Location ? new Location(x, y, z) : { x, y, z, getX: () => x, getY: () => y, getZ: () => z, clone: () => locationOf(x, y, z) };
 }
@@ -340,6 +386,36 @@ function isUltimateIronman(player) {
   return player?.getAttribute?.("ironman:mode") === "ultimate";
 }
 
+function inHubCoords(loc) {
+  if (!loc) return false;
+  const x = typeof loc.getX === "function" ? loc.getX() : loc.x;
+  const y = typeof loc.getY === "function" ? loc.getY() : loc.y;
+  const z = typeof loc.getZ === "function" ? loc.getZ() : loc.z ?? 0;
+  return z === HUB_BOUNDS.z && x >= HUB_BOUNDS.minX && x <= HUB_BOUNDS.maxX && y >= HUB_BOUNDS.minY && y <= HUB_BOUNDS.maxY;
+}
+
+function isInHub(player) {
+  if (!isPlayer(player) || isInBossRush(player)) return false;
+  return inHubCoords(player.getLocation?.());
+}
+
+function setHubInviteOption(player, enabled) {
+  if (!isPlayer(player)) return;
+  const currentlySet = hubOptionActive.has(player);
+  if (enabled && !currentlySet) {
+    hubOptionActive.add(player);
+    try { player.getPacketSender?.()?.sendPlayerOption?.(INVITE_OPTION_SLOT, INVITE_OPTION_LABEL, false); } catch { /* mock */ }
+  } else if (!enabled && currentlySet) {
+    hubOptionActive.delete(player);
+    try { player.getPacketSender?.()?.sendPlayerOption?.(INVITE_OPTION_SLOT, "null", false); } catch { /* mock */ }
+  }
+}
+
+function syncHubOption(player) {
+  if (!isPlayer(player)) return;
+  setHubInviteOption(player, isEnabled() && isInHub(player));
+}
+
 // ---- Scaling & Reward Formulas -------------------------------------------------------------------
 
 function hpMultiplierForWave(wave) {
@@ -362,32 +438,42 @@ function damageMultiplierForWave(wave) {
   return Number(Math.min(MAX_DAMAGE_MULTIPLIER, raw).toFixed(4));
 }
 
-function bossForWave(wave) {
+function bossForWave(wave, partySize = 1) {
   const w = Math.max(1, Math.floor(Number(wave) || 1));
+  const isDuo = Number(partySize) >= 2;
   const index = (w - 1) % WAVE_ROSTER.length;
   const cycle = Math.floor((w - 1) / WAVE_ROSTER.length);
   const template = WAVE_ROSTER[index];
   const hpMult = hpMultiplierForWave(w);
   const dmgMult = damageMultiplierForWave(w);
-  const scaledHp = Math.max(1, Math.round(template.baseHp * hpMult));
-  const scaledMaxHit = Math.max(1, Math.round(template.baseMaxHit * dmgMult));
+  const duoHpMult = isDuo ? DUO_HP_MULTIPLIER : 1.0;
+  const duoDmgMult = isDuo ? DUO_DAMAGE_MULTIPLIER : 1.0;
+  const scaledHp = Math.max(1, Math.round(template.baseHp * hpMult * duoHpMult));
+  const scaledMaxHit = Math.max(1, Math.round(template.baseMaxHit * dmgMult * duoDmgMult));
   return {
     ...template,
     wave: w,
     cycle,
+    isDuo,
     hpMultiplier: hpMult,
     damageMultiplier: dmgMult,
+    duoHpMultiplier: duoHpMult,
     scaledHp,
     scaledMaxHit,
     displayName: cycle > 0 ? template.short + " (Tier " + (cycle + 1) + ")" : template.short,
   };
 }
 
-function gpRewardForWave(wave) {
+function gpRewardForWave(wave, isDuo = false) {
   const w = Math.max(1, Math.floor(Number(wave) || 1));
-  if (w <= WAVE_GP_REWARDS.length) return WAVE_GP_REWARDS[w - 1];
-  const base10 = WAVE_GP_REWARDS[WAVE_GP_REWARDS.length - 1];
-  return Math.min(ENDLESS_GP_CAP, base10 + (w - WAVE_GP_REWARDS.length) * ENDLESS_GP_STEP);
+  let base;
+  if (w <= WAVE_GP_REWARDS.length) {
+    base = WAVE_GP_REWARDS[w - 1];
+  } else {
+    const base10 = WAVE_GP_REWARDS[WAVE_GP_REWARDS.length - 1];
+    base = Math.min(ENDLESS_GP_CAP, base10 + (w - WAVE_GP_REWARDS.length) * ENDLESS_GP_STEP);
+  }
+  return Math.floor(base * (isDuo ? DUO_REWARD_MULTIPLIER : 1.0));
 }
 
 function boxRewardsForWave(wave) {
@@ -401,10 +487,10 @@ function boxRewardsForWave(wave) {
   return [];
 }
 
-function rewardForWave(wave) {
+function rewardForWave(wave, isDuo = false) {
   return {
     wave: Math.max(1, Math.floor(Number(wave) || 1)),
-    gp: gpRewardForWave(wave),
+    gp: gpRewardForWave(wave, isDuo),
     boxes: boxRewardsForWave(wave),
   };
 }
@@ -440,7 +526,7 @@ function potIsEmpty(pot) {
   return true;
 }
 
-// ---- Persistence (Player Attribute) --------------------------------------------------------------
+// ---- Persistence (Player Attribute: Solo + Duo) --------------------------------------------------
 
 function defaultState() {
   return {
@@ -450,6 +536,12 @@ function defaultState() {
     totalWavesCleared: 0,
     bestCashoutGp: 0,
     totalCashedOutGp: 0,
+    duoBestWave: 0,
+    duoBestWaveTimeMs: 0,
+    duoBestPartner: "",
+    duoTotalRuns: 0,
+    duoWavesCleared: 0,
+    duoBestCashoutGp: 0,
     lastRunAt: 0,
     pendingClaim: { gp: 0, boxes: {} },
   };
@@ -464,6 +556,12 @@ function normalizeState(raw) {
   base.totalWavesCleared = Math.max(0, Math.floor(Number(raw.totalWavesCleared) || 0));
   base.bestCashoutGp = Math.max(0, Math.floor(Number(raw.bestCashoutGp) || 0));
   base.totalCashedOutGp = Math.max(0, Math.floor(Number(raw.totalCashedOutGp) || 0));
+  base.duoBestWave = Math.max(0, Math.floor(Number(raw.duoBestWave) || 0));
+  base.duoBestWaveTimeMs = Math.max(0, Math.floor(Number(raw.duoBestWaveTimeMs) || 0));
+  base.duoBestPartner = typeof raw.duoBestPartner === "string" ? raw.duoBestPartner.slice(0, 32) : "";
+  base.duoTotalRuns = Math.max(0, Math.floor(Number(raw.duoTotalRuns) || 0));
+  base.duoWavesCleared = Math.max(0, Math.floor(Number(raw.duoWavesCleared) || 0));
+  base.duoBestCashoutGp = Math.max(0, Math.floor(Number(raw.duoBestCashoutGp) || 0));
   base.lastRunAt = Math.max(0, Math.floor(Number(raw.lastRunAt) || 0));
   if (raw.pendingClaim && typeof raw.pendingClaim === "object") {
     base.pendingClaim.gp = Math.max(0, Math.floor(Number(raw.pendingClaim.gp) || 0));
@@ -554,18 +652,15 @@ function deliverCoins(player, gp) {
   const uim = isUltimateIronman(player);
   const bank = uim ? null : player?.getBank?.(0);
 
-  // 1. Coins to inventory
   const invCoins = addStackableToContainer(inv, COINS_ID, remaining);
   if (invCoins > 0) { remaining -= invCoins; via.push("inventory"); }
 
-  // 2. Platinum tokens to inventory if still remaining >= 1000
   if (remaining >= 1000) {
     const tokensWanted = Math.floor(remaining / 1000);
     const invTokens = addStackableToContainer(inv, PLATINUM_TOKEN_ID, tokensWanted);
     if (invTokens > 0) { remaining -= invTokens * 1000; via.push("platinum tokens (inventory)"); }
   }
 
-  // 3. Bank fallback (skip for UIM)
   if (remaining > 0 && bank) {
     const bankCoins = addStackableToContainer(bank, COINS_ID, remaining);
     if (bankCoins > 0) { remaining -= bankCoins; via.push("bank"); }
@@ -597,7 +692,6 @@ function deliverItem(player, id, amount) {
   if (invAdded > 0) { remaining -= invAdded; via.push("inventory"); }
 
   if (remaining > 0 && bank) {
-    // Bank items always stack in bank slots
     const bankAdded = addStackableToContainer(bank, id, remaining);
     if (bankAdded > 0) { remaining -= bankAdded; via.push("bank"); }
   }
@@ -605,7 +699,6 @@ function deliverItem(player, id, amount) {
   return { delivered: total - remaining, remaining, via };
 }
 
-/** Delivers a pot { gp, boxes } to player, queueing any overflow into state.pendingClaim. */
 function payoutPot(player, state, pot, options = {}) {
   const queueOnly = options.queueOnly === true;
   const overflowBoxes = {};
@@ -643,31 +736,64 @@ function payoutPot(player, state, pot, options = {}) {
   };
 }
 
-// ---- Custom NPC Definitions & Arena-Safe Combat Methods ------------------------------------------
+// ---- Custom Definitions (NPCs 50030..50039 + Locs 65006..65009) ----------------------------------
 
-function customNpcRows() {
-  return WAVE_ROSTER.map((boss) => ({
+function customDefinitionRows() {
+  const npcRows = WAVE_ROSTER.map((boss) => ({
     kind: "npc",
     id: boss.id,
     baseId: boss.baseId,
     fields: { name: boss.name },
   }));
+  const locRows = [
+    {
+      kind: "loc",
+      id: HUB_ENTRY_PORTAL_ID,
+      baseId: 4525,
+      fields: { name: "Boss Rush Portal", actions: ["Enter", "Duo Info", null, null, null] },
+    },
+    {
+      kind: "loc",
+      id: HUB_LEADERBOARD_ID,
+      baseId: 31846,
+      fields: { name: "Boss Rush Leaderboard", actions: ["View", "Web Hiscores", null, null, null] },
+    },
+    {
+      kind: "loc",
+      id: HUB_EXIT_PORTAL_ID,
+      baseId: 26738,
+      fields: { name: "Edgeville Portal", actions: ["Exit", null, null, null, null] },
+    },
+    {
+      kind: "loc",
+      id: ARENA_ESCAPE_ROPE_ID,
+      baseId: 3832,
+      fields: { name: "Escape rope", actions: ["Climb-out", null, null, null, null] },
+    },
+  ];
+  return [...npcRows, ...locRows];
 }
 
 function registerDefinitions() {
   const CD = getCore()?.CacheDefinitions;
   if (!CD?.registerCustomDefinitions) return false;
   try {
-    const missing = customNpcRows().filter((row) => CD.getCustomDefinitionOwner?.("npc", row.id) !== DEFINITION_SOURCE);
+    const rows = customDefinitionRows();
+    const missing = rows.filter((row) => CD.getCustomDefinitionOwner?.(row.kind, row.id) !== DEFINITION_SOURCE);
     if (missing.length === 0) return true;
-    CD.registerCustomDefinitions(customNpcRows(), DEFINITION_SOURCE);
+    CD.registerCustomDefinitions(rows, DEFINITION_SOURCE);
     for (const boss of WAVE_ROSTER) getCore()?.NpcDefinition?.invalidateCache?.(boss.id);
+    for (const id of [HUB_ENTRY_PORTAL_ID, HUB_LEADERBOARD_ID, HUB_EXIT_PORTAL_ID, ARENA_ESCAPE_ROPE_ID]) {
+      getCore()?.ObjectDefinition?.invalidateCache?.(id);
+    }
     return true;
   } catch (error) {
-    console.error("[ValBossRush] could not register custom boss definitions:", error?.message ?? error);
+    console.error("[ValBossRush] could not register custom definitions:", error?.message ?? error);
     return false;
   }
 }
+
+// ---- Arena-Safe Combat Methods -------------------------------------------------------------------
 
 function pickAttack(attacks) {
   let total = 0;
@@ -749,6 +875,241 @@ function registerCombatMethods(pluginApi) {
   }
 }
 
+// ---- Hub Area & Objects --------------------------------------------------------------------------
+
+function spawnHubObjects() {
+  if (hubObjectsSpawned || !isEnabled()) return false;
+  registerDefinitions();
+  const c = getCore();
+  const GameObject = c?.GameObject;
+  const ObjectManager = c?.ObjectManager;
+  if (!hooks.spawnObject && (!GameObject || !ObjectManager)) return false;
+
+  for (const spec of HUB_OBJECTS) {
+    const loc = locationOf(spec.x, spec.y, spec.z);
+    try {
+      if (hooks.spawnObject) {
+        hooks.spawnObject({ id: spec.id, location: loc, type: spec.type, face: spec.face, area: null });
+      } else {
+        ObjectManager.register(new GameObject(spec.id, loc, spec.type, spec.face, null), true);
+      }
+    } catch (error) {
+      console.error("[ValBossRush] failed to spawn Hub object " + spec.id + ":", error?.message ?? error);
+    }
+  }
+  hubObjectsSpawned = true;
+  return true;
+}
+
+function createHubArea() {
+  const c = getCore();
+  if (!c?.Area || !c?.Boundary) return null;
+  const { Area, Boundary } = c;
+  class BossRushHubArea extends Area {
+    constructor() {
+      super([new Boundary(HUB_BOUNDS.minX, HUB_BOUNDS.maxX, HUB_BOUNDS.minY, HUB_BOUNDS.maxY, HUB_BOUNDS.z)]);
+    }
+
+    getName() {
+      return "Boss Rush Hub";
+    }
+
+    postEnter(mobile) {
+      super.postEnter(mobile);
+      if (!mobile?.isPlayer?.()) return;
+      const p = mobile.getAsPlayer?.() ?? mobile;
+      setHubInviteOption(p, isEnabled());
+    }
+
+    postLeave(mobile, logout) {
+      super.postLeave(mobile, logout);
+      if (!mobile?.isPlayer?.()) return;
+      const p = mobile.getAsPlayer?.() ?? mobile;
+      setHubInviteOption(p, false);
+      if (logout) {
+        leaveParty(p, { silent: true });
+      }
+    }
+  }
+  return new BossRushHubArea();
+}
+
+function teleportToHub(player) {
+  if (!isEnabled()) {
+    tell(player, "Boss Rush is currently disabled on this world.");
+    return { ok: false, reason: "disabled" };
+  }
+  if (isInBossRush(player)) {
+    tell(player, "<col=ff0000>[Boss Rush]</col> You are inside an active run! Use the Escape rope or ::bossrush leave / ::bossrush cashout.");
+    return { ok: false, reason: "in-run" };
+  }
+  if (player.getCombat?.()?.inCombat?.()) {
+    tell(player, "<col=ff0000>[Boss Rush]</col> Finish your current combat before entering the Boss Rush Hub.");
+    return { ok: false, reason: "in-combat" };
+  }
+  if ((player.getWildernessLevel?.() ?? 0) > 0) {
+    tell(player, "<col=ff0000>[Boss Rush]</col> You cannot teleport to the Boss Rush Hub from the Wilderness.");
+    return { ok: false, reason: "wilderness" };
+  }
+  if (player.getPrivateArea?.()) {
+    tell(player, "<col=ff0000>[Boss Rush]</col> Leave your current instance before entering the Boss Rush Hub.");
+    return { ok: false, reason: "private-area" };
+  }
+
+  spawnHubObjects();
+  const dest = locationOf(HUB_SPAWN.x, HUB_SPAWN.y, HUB_SPAWN.z);
+  movePlayerSafely(player, dest, null);
+  setHubInviteOption(player, true);
+  tell(
+    player,
+    "<col=ff7000>[Boss Rush Hub]</col> Welcome! Bank west, view records east, exit south, or enter the north portal to start. " +
+    "Right-click another player here (or use ::bossrush invite <name>) to form a Duo!"
+  );
+  return { ok: true };
+}
+
+function exitHubToEdgeville(player) {
+  leaveParty(player, { silent: false });
+  setHubInviteOption(player, false);
+  movePlayerSafely(player, locationOf(EDGEVILLE_HOME.x, EDGEVILLE_HOME.y, EDGEVILLE_HOME.z), null);
+  tell(player, "<col=ff7000>[Boss Rush]</col> Returned to Edgeville.");
+  return { ok: true };
+}
+
+// ---- Duo Party Management (Max 2 Players, Hub-Only) ----------------------------------------------
+
+function partyOf(player) {
+  const key = userKeyOf(player);
+  return key ? (partiesByUser.get(key) ?? null) : null;
+}
+
+function leaveParty(player, { silent = false } = {}) {
+  const key = userKeyOf(player);
+  if (!key) return false;
+  pendingInvitesByTarget.delete(key);
+  const party = partiesByUser.get(key);
+  if (!party) return false;
+
+  for (const m of party.members) {
+    const mk = userKeyOf(m);
+    if (mk) partiesByUser.delete(mk);
+    if (!silent && m !== player) {
+      tell(m, "<col=ff7000>[Boss Rush Duo]</col> " + usernameOf(player) + " left your Boss Rush party. Party disbanded.");
+    }
+  }
+  if (!silent) tell(player, "<col=ff7000>[Boss Rush Duo]</col> You left your Boss Rush party.");
+  return true;
+}
+
+function inviteToParty(inviter, target) {
+  if (!isEnabled()) return { ok: false, reason: "disabled" };
+  if (!isPlayer(inviter) || !isPlayer(target)) return { ok: false, reason: "invalid-player" };
+  if (inviter === target || userKeyOf(inviter) === userKeyOf(target)) {
+    tell(inviter, "<col=ff0000>[Boss Rush Duo]</col> You cannot invite yourself.");
+    return { ok: false, reason: "self" };
+  }
+  if (!isInHub(inviter)) {
+    tell(inviter, "<col=ff0000>[Boss Rush Duo]</col> You must be in the Boss Rush Hub (::bossrush) to invite a partner.");
+    return { ok: false, reason: "inviter-not-in-hub" };
+  }
+  if (!isInHub(target)) {
+    tell(inviter, "<col=ff0000>[Boss Rush Duo]</col> " + usernameOf(target) + " must be in the Boss Rush Hub to join a duo.");
+    return { ok: false, reason: "target-not-in-hub" };
+  }
+  if (isInBossRush(inviter) || isInBossRush(target)) {
+    tell(inviter, "<col=ff0000>[Boss Rush Duo]</col> Both players must be out of an active run to form a duo.");
+    return { ok: false, reason: "in-run" };
+  }
+
+  const existingInviterParty = partyOf(inviter);
+  if (existingInviterParty && existingInviterParty.members.length >= MAX_PARTY_SIZE) {
+    tell(inviter, "<col=ff0000>[Boss Rush Duo]</col> Your duo party is already full! Use ::bossrush leaveparty first.");
+    return { ok: false, reason: "party-full" };
+  }
+  const existingTargetParty = partyOf(target);
+  if (existingTargetParty) {
+    tell(inviter, "<col=ff0000>[Boss Rush Duo]</col> " + usernameOf(target) + " is already in a Boss Rush party.");
+    return { ok: false, reason: "target-in-party" };
+  }
+
+  const targetKey = userKeyOf(target);
+  const inviterKey = userKeyOf(inviter);
+  const inviterName = usernameOf(inviter);
+  pendingInvitesByTarget.set(targetKey, {
+    fromPlayer: inviter,
+    fromKey: inviterKey,
+    fromName: inviterName,
+    expiresAt: nowFn() + INVITE_TTL_MS,
+  });
+
+  tell(inviter, "<col=006600>[Boss Rush Duo]</col> Sent a Boss Rush Duo invite to " + usernameOf(target) + ".");
+  tell(
+    target,
+    "<col=ff7000>[Boss Rush Duo]</col> <col=ffff00>" + inviterName + "</col> invited you to a Boss Rush Duo! " +
+    "Type ::bossrush accept or ::bossrush decline."
+  );
+
+  if (typeof api?.sendMultiChatboxPrompt === "function") {
+    try {
+      api.sendMultiChatboxPrompt(
+        target,
+        "Boss Rush Duo Invite from " + inviterName,
+        "Accept Duo Invite",
+        () => acceptInvite(target),
+        "Decline",
+        () => declineInvite(target)
+      );
+    } catch { /* mock */ }
+  }
+  return { ok: true };
+}
+
+function acceptInvite(target) {
+  const targetKey = userKeyOf(target);
+  const inv = pendingInvitesByTarget.get(targetKey);
+  if (!inv) {
+    tell(target, "<col=ff0000>[Boss Rush Duo]</col> You have no pending Boss Rush invite.");
+    return { ok: false, reason: "no-invite" };
+  }
+  pendingInvitesByTarget.delete(targetKey);
+  if (nowFn() > inv.expiresAt) {
+    tell(target, "<col=ff0000>[Boss Rush Duo]</col> That Boss Rush invite expired.");
+    return { ok: false, reason: "expired" };
+  }
+  const leader = inv.fromPlayer;
+  if (!leader || !isInHub(leader) || !isInHub(target) || isInBossRush(leader) || isInBossRush(target)) {
+    tell(target, "<col=ff0000>[Boss Rush Duo]</col> Both players must be in the Boss Rush Hub to form a duo.");
+    return { ok: false, reason: "not-in-hub" };
+  }
+  if (partyOf(leader) || partyOf(target)) {
+    tell(target, "<col=ff0000>[Boss Rush Duo]</col> One of you is already in a Boss Rush party.");
+    return { ok: false, reason: "already-in-party" };
+  }
+
+  const party = { leaderKey: inv.fromKey, members: [leader, target] };
+  partiesByUser.set(inv.fromKey, party);
+  partiesByUser.set(targetKey, party);
+
+  tell(leader, "<col=006600>[Boss Rush Duo]</col> " + usernameOf(target) + " joined your Duo! Click the Boss Rush Portal (or ::bossrush start) to begin.");
+  tell(target, "<col=006600>[Boss Rush Duo]</col> Joined " + inv.fromName + "'s Boss Rush Duo! Waiting for the leader to enter the portal.");
+  return { ok: true, party };
+}
+
+function declineInvite(target) {
+  const targetKey = userKeyOf(target);
+  const inv = pendingInvitesByTarget.get(targetKey);
+  if (!inv) {
+    tell(target, "<col=ff0000>[Boss Rush Duo]</col> You have no pending Boss Rush invite.");
+    return { ok: false, reason: "no-invite" };
+  }
+  pendingInvitesByTarget.delete(targetKey);
+  tell(target, "<col=ff7000>[Boss Rush Duo]</col> Declined " + inv.fromName + "'s Boss Rush invite.");
+  if (inv.fromPlayer) {
+    tell(inv.fromPlayer, "<col=ff7000>[Boss Rush Duo]</col> " + usernameOf(target) + " declined your Boss Rush invite.");
+  }
+  return { ok: true };
+}
+
 // ---- Instanced Arena Area ------------------------------------------------------------------------
 
 function getAreaClass() {
@@ -790,12 +1151,18 @@ function getAreaClass() {
       return this.run?.allowInternalMove === true ? true : false;
     }
 
-    playerSpawnTile() {
-      return this.tile(ARENA_TEMPLATE.playerLocalX, ARENA_TEMPLATE.playerLocalY, ARENA_TEMPLATE.plane);
+    playerSpawnTile(index = 0) {
+      const lx = index === 1 ? ARENA_TEMPLATE.partnerLocalX : ARENA_TEMPLATE.playerLocalX;
+      const ly = index === 1 ? ARENA_TEMPLATE.partnerLocalY : ARENA_TEMPLATE.playerLocalY;
+      return this.tile(lx, ly, ARENA_TEMPLATE.plane);
     }
 
     bossSpawnTile() {
       return this.tile(ARENA_TEMPLATE.bossLocalX, ARENA_TEMPLATE.bossLocalY, ARENA_TEMPLATE.plane);
+    }
+
+    ropeTile() {
+      return this.tile(ARENA_TEMPLATE.ropeLocalX, ARENA_TEMPLATE.ropeLocalY, ARENA_TEMPLATE.plane);
     }
 
     postLeave(mobile, logout) {
@@ -832,6 +1199,12 @@ function isInBossRush(player) {
   return activeRunOf(player) !== null;
 }
 
+function potForPlayer(run, player) {
+  const key = userKeyOf(player);
+  if (!run.potsByUser.has(key)) run.potsByUser.set(key, { gp: 0, boxes: {} });
+  return run.potsByUser.get(key);
+}
+
 function clearIntermissionTimer(run) {
   if (run?.intermissionTimer) {
     clearTimeout(run.intermissionTimer);
@@ -864,13 +1237,22 @@ function destroyRunInstance(run) {
   }
 }
 
-function unregisterRun(run) {
-  if (!run) return;
-  run.ended = true;
-  for (const p of run.players) {
-    activeRunsByPlayer.delete(p);
-    const k = userKeyOf(p);
-    if (k && activeRunsByUser.get(k) === run) activeRunsByUser.delete(k);
+function unregisterPlayerFromRun(run, player) {
+  if (!run || !player) return;
+  const key = userKeyOf(player);
+  activeRunsByPlayer.delete(player);
+  if (key && activeRunsByUser.get(key) === run) activeRunsByUser.delete(key);
+  run.players = run.players.filter((p) => p !== player && userKeyOf(p) !== key);
+  run.readyUsers.delete(key);
+  if (run.leader === player) {
+    run.leader = run.players[0] ?? null;
+  }
+  if (run.players.length === 0) {
+    run.ended = true;
+    destroyRunInstance(run);
+  } else if (run.bossNpc && run.phase === "fighting") {
+    // Retarget surviving partner immediately so duo -> solo transition never stalls!
+    try { run.bossNpc.getCombat?.()?.attack?.(run.players[0]); } catch { /* mock */ }
   }
 }
 
@@ -922,29 +1304,48 @@ function applyOptionalIntermissionRestore(player) {
   } catch { /* mock */ }
 }
 
-// ---- Starting & Running Waves --------------------------------------------------------------------
+// ---- Starting & Running Waves (Solo & Duo) -------------------------------------------------------
 
-function canStartBossRush(player) {
+function canPlayerEnterArena(player) {
   if (!isEnabled()) return { ok: false, reason: "Boss Rush is currently disabled." };
   if (!isPlayer(player)) return { ok: false, reason: "Only players can enter Boss Rush." };
-  if (activeRunOf(player)) return { ok: false, reason: "You are already in a Boss Rush run! Use ::bossrush status." };
+  if (activeRunOf(player)) return { ok: false, reason: usernameOf(player) + " is already in a Boss Rush run!" };
   if (player.isDying?.() || (player.getHitpoints?.() ?? 1) <= 0) {
-    return { ok: false, reason: "You cannot enter Boss Rush while dying." };
+    return { ok: false, reason: usernameOf(player) + " cannot enter Boss Rush while dying." };
   }
   if (player.getCombat?.()?.inCombat?.()) {
-    return { ok: false, reason: "Finish your current combat before entering Boss Rush." };
+    return { ok: false, reason: usernameOf(player) + " must finish combat before entering Boss Rush." };
   }
   if ((player.getWildernessLevel?.() ?? 0) > 0) {
-    return { ok: false, reason: "You cannot enter Boss Rush from the Wilderness." };
+    return { ok: false, reason: usernameOf(player) + " cannot enter Boss Rush from the Wilderness." };
   }
   if (player.getPrivateArea?.()) {
-    return { ok: false, reason: "Leave your current instance before starting Boss Rush." };
+    return { ok: false, reason: usernameOf(player) + " must leave their current instance first." };
   }
   return { ok: true };
 }
 
+function spawnArenaRope(run) {
+  const ropeTile = run.area?.ropeTile?.() ?? locationOf(ARENA_TEMPLATE.ropeLocalX, ARENA_TEMPLATE.ropeLocalY, 0);
+  try {
+    if (hooks.spawnObject) {
+      hooks.spawnObject({ id: ARENA_ESCAPE_ROPE_ID, location: ropeTile, type: 10, face: 0, area: run.area });
+      return true;
+    }
+    const c = getCore();
+    if (c?.GameObject && c?.ObjectManager) {
+      c.ObjectManager.register(new c.GameObject(ARENA_ESCAPE_ROPE_ID, ropeTile, 10, 0, run.area), true);
+      return true;
+    }
+  } catch (error) {
+    console.error("[ValBossRush] failed to spawn arena escape rope:", error?.message ?? error);
+  }
+  return false;
+}
+
 function spawnWaveBoss(run, wave) {
-  const bossInfo = bossForWave(wave);
+  const partySize = run.players.length;
+  const bossInfo = bossForWave(wave, partySize);
   registerDefinitions();
   const spawnTile = run.area?.bossSpawnTile?.() ?? locationOf(ARENA_TEMPLATE.bossLocalX, ARENA_TEMPLATE.bossLocalY, 0);
   const uniqueKey = "val-boss-rush:" + run.id + ":wave:" + wave;
@@ -963,6 +1364,7 @@ function spawnWaveBoss(run, wave) {
     runId: run.id,
     wave,
     bossId: bossInfo.id,
+    isDuo: partySize >= 2,
     scaledHp: bossInfo.scaledHp,
     scaledMaxHit: bossInfo.scaledMaxHit,
     hpMultiplier: bossInfo.hpMultiplier,
@@ -973,46 +1375,89 @@ function spawnWaveBoss(run, wave) {
   try { npc.setHitpoints?.(bossInfo.scaledHp); } catch { /* mock */ }
   try { npc.setFlag?.(NO_RETREAT_FLAG); } catch { /* mock */ }
   try { run.area?.add?.(npc); } catch { /* mock */ }
-  try { npc.getCombat?.()?.attack?.(run.leader); } catch { /* mock */ }
+  if (run.players[0]) {
+    try { npc.getCombat?.()?.attack?.(run.players[0]); } catch { /* mock */ }
+  }
 
   run.phase = "fighting";
   run.currentWave = wave;
   run.currentBoss = bossInfo;
   run.bossNpc = npc;
+  run.readyUsers.clear();
   run.waveStartedAt = nowFn();
 
-  tell(
-    run.leader,
-    "<col=ff7000>[Boss Rush]</col> Wave " + wave + ": <col=ff0000>" + bossInfo.displayName + "</col> " +
-    "(HP: " + formatNumber(bossInfo.scaledHp) + " [" + bossInfo.hpMultiplier.toFixed(2) + "x], Max Hit: " + bossInfo.scaledMaxHit + "). Fight!"
-  );
+  const modeTag = partySize >= 2 ? " [DUO " + DUO_HP_MULTIPLIER + "x HP]" : "";
+  for (const p of run.players) {
+    tell(
+      p,
+      "<col=ff7000>[Boss Rush" + modeTag + "]</col> Wave " + wave + ": <col=ff0000>" + bossInfo.displayName + "</col> " +
+      "(HP: " + formatNumber(bossInfo.scaledHp) + " [" + bossInfo.hpMultiplier.toFixed(2) + "x], Max Hit: " + bossInfo.scaledMaxHit + "). Fight!"
+    );
+  }
   return npc;
 }
 
 function startRun(player) {
-  const check = canStartBossRush(player);
-  if (!check.ok) {
-    tell(player, "<col=ff0000>[Boss Rush]</col> " + check.reason);
-    return { ok: false, reason: check.reason };
+  const party = partyOf(player);
+  let participants = [player];
+
+  if (party && party.members.length > 1) {
+    if (party.leaderKey !== userKeyOf(player)) {
+      tell(player, "<col=ff0000>[Boss Rush Duo]</col> Only the party leader can start the Duo run! (Or use ::bossrush leaveparty to go solo.)");
+      return { ok: false, reason: "not-party-leader" };
+    }
+    for (const m of party.members) {
+      if (!isInHub(m)) {
+        tell(player, "<col=ff0000>[Boss Rush Duo]</col> Both players must be in the Boss Rush Hub to start a Duo!");
+        return { ok: false, reason: "partner-not-in-hub" };
+      }
+    }
+    participants = [...party.members];
+  }
+
+  for (const p of participants) {
+    const check = canPlayerEnterArena(p);
+    if (!check.ok) {
+      tell(player, "<col=ff0000>[Boss Rush]</col> " + check.reason);
+      return { ok: false, reason: check.reason };
+    }
+  }
+
+  const startedAsDuo = participants.length >= 2;
+  const partnerNamesByUser = new Map();
+  if (startedAsDuo) {
+    partnerNamesByUser.set(userKeyOf(participants[0]), usernameOf(participants[1]));
+    partnerNamesByUser.set(userKeyOf(participants[1]), usernameOf(participants[0]));
+    // Disband lobby party now that they're entering the arena together
+    for (const m of participants) partiesByUser.delete(userKeyOf(m));
   }
 
   const run = {
     id: ++runSerial,
-    leader: player,
-    players: [player], // Solo now; array kept clean for future duo support
+    leader: participants[0],
+    players: [...participants],
+    startedAsDuo,
+    partnerNamesByUser,
     area: null,
-    phase: "starting", // "starting" | "fighting" | "intermission" | "ended"
+    phase: "starting",
     currentWave: 0,
     wavesCleared: 0,
+    duoWavesCleared: 0,
+    duoElapsedMs: 0,
     currentBoss: null,
     bossNpc: null,
-    pot: { gp: 0, boxes: {} },
+    potsByUser: new Map(),
+    readyUsers: new Set(),
     elapsedCombatMs: 0,
     waveStartedAt: 0,
     intermissionTimer: null,
     allowInternalMove: false,
     ended: false,
   };
+
+  for (const p of participants) {
+    run.potsByUser.set(userKeyOf(p), { gp: 0, boxes: {} });
+  }
 
   try {
     if (hooks.createArea) {
@@ -1031,76 +1476,117 @@ function startRun(player) {
     return { ok: false, reason: "area-alloc-failed" };
   }
 
-  activeRunsByPlayer.set(player, run);
-  activeRunsByUser.set(userKeyOf(player), run);
+  registerDefinitions();
+  spawnArenaRope(run);
 
-  const playerSpawn = run.area?.playerSpawnTile?.() ?? locationOf(ARENA_TEMPLATE.playerLocalX, ARENA_TEMPLATE.playerLocalY, 0);
-  try { run.area?.add?.(player); } catch { /* mock */ }
-  movePlayerSafely(player, playerSpawn, run);
-
-  tell(
-    player,
-    "<col=ff7000>[Boss Rush]</col> Welcome to Boss Rush! No banking, no teleports. " +
-    "Deaths are SAFE (never lose gear; keep " + Math.round(DEATH_KEEP_RATIO * 100) + "% of your pot). Cash out between waves for 100%!"
-  );
+  participants.forEach((p, idx) => {
+    activeRunsByPlayer.set(p, run);
+    activeRunsByUser.set(userKeyOf(p), run);
+    setHubInviteOption(p, false);
+    const spawnTile = run.area?.playerSpawnTile?.(idx) ?? locationOf(idx === 1 ? ARENA_TEMPLATE.partnerLocalX : ARENA_TEMPLATE.playerLocalX, ARENA_TEMPLATE.playerLocalY, 0);
+    try { run.area?.add?.(p); } catch { /* mock */ }
+    movePlayerSafely(p, spawnTile, run);
+    tell(
+      p,
+      "<col=ff7000>[Boss Rush]</col> Welcome to " + (startedAsDuo ? "Duo " : "Solo ") + "Boss Rush! " +
+      "No banking or teleports. Deaths are SAFE (keep 100% gear & " + Math.round(DEATH_KEEP_RATIO * 100) + "% pot). " +
+      "Click the Escape rope south of spawn to forfeit, or cash out between waves for 100%!"
+    );
+  });
 
   const npc = spawnWaveBoss(run, 1);
   if (!npc) {
     destroyRunInstance(run);
-    unregisterRun(run);
-    movePlayerSafely(player, locationOf(EDGEVILLE_HOME.x, EDGEVILLE_HOME.y, EDGEVILLE_HOME.z), null);
-    tell(player, "<col=ff0000>[Boss Rush]</col> Failed to spawn Wave 1 boss. Returned to Edgeville.");
+    for (const p of [...participants]) {
+      unregisterPlayerFromRun(run, p);
+      movePlayerSafely(p, locationOf(HUB_SPAWN.x, HUB_SPAWN.y, HUB_SPAWN.z), null);
+      setHubInviteOption(p, true);
+      tell(p, "<col=ff0000>[Boss Rush]</col> Failed to spawn Wave 1 boss. Returned to the Boss Rush Hub.");
+    }
     return { ok: false, reason: "spawn-failed" };
   }
 
   return { ok: true, run };
 }
 
-function recordProgressAndCheckRecord(player, state, wavesCleared, elapsedMs, cashoutGp) {
-  const prevTop = getLeaderboardEntries({ limit: 1 })[0] ?? null;
-  let newPersonalBest = false;
-  if (
-    wavesCleared > state.bestWave ||
-    (wavesCleared > 0 && wavesCleared === state.bestWave && (state.bestWaveTimeMs === 0 || elapsedMs < state.bestWaveTimeMs))
-  ) {
-    state.bestWave = wavesCleared;
-    state.bestWaveTimeMs = Math.max(1, Math.floor(elapsedMs));
-    newPersonalBest = true;
-  }
-  state.totalRuns += 1;
-  state.totalWavesCleared += wavesCleared;
-  if (cashoutGp > state.bestCashoutGp) state.bestCashoutGp = cashoutGp;
-  state.totalCashedOutGp += cashoutGp;
-  state.lastRunAt = nowFn();
+function recordProgressAndCheckRecord(player, state, run, keptGp) {
+  const wavesCleared = run.wavesCleared;
+  const elapsedMs = run.elapsedCombatMs;
+  const isDuoRun = run.startedAsDuo;
+  const partnerName = run.partnerNamesByUser.get(userKeyOf(player)) ?? "";
 
-  const isNewServerRecord = wavesCleared > 0 && (
-    !prevTop ||
-    wavesCleared > prevTop.bestWave ||
-    (wavesCleared === prevTop.bestWave && elapsedMs < prevTop.bestWaveTimeMs && prevTop.name.toLowerCase() !== userKeyOf(player))
-  );
+  let newPersonalBest = false;
+  let isNewServerRecord = false;
+
+  if (isDuoRun) {
+    const duoWaves = run.duoWavesCleared > 0 ? run.duoWavesCleared : wavesCleared;
+    const duoTime = run.duoElapsedMs > 0 ? run.duoElapsedMs : elapsedMs;
+    const prevTop = getLeaderboardEntries({ limit: 1, type: "duo" })[0] ?? null;
+    if (
+      duoWaves > state.duoBestWave ||
+      (duoWaves > 0 && duoWaves === state.duoBestWave && (state.duoBestWaveTimeMs === 0 || duoTime < state.duoBestWaveTimeMs))
+    ) {
+      state.duoBestWave = duoWaves;
+      state.duoBestWaveTimeMs = Math.max(1, Math.floor(duoTime));
+      state.duoBestPartner = partnerName;
+      newPersonalBest = true;
+    }
+    state.duoTotalRuns += 1;
+    state.duoWavesCleared += duoWaves;
+    if (keptGp > state.duoBestCashoutGp) state.duoBestCashoutGp = keptGp;
+    state.totalCashedOutGp += keptGp;
+    state.lastRunAt = nowFn();
+
+    isNewServerRecord = duoWaves > 0 && (
+      !prevTop ||
+      duoWaves > prevTop.bestWave ||
+      (duoWaves === prevTop.bestWave && duoTime < prevTop.bestWaveTimeMs && prevTop.name.toLowerCase() !== userKeyOf(player))
+    );
+  } else {
+    const prevTop = getLeaderboardEntries({ limit: 1, type: "solo" })[0] ?? null;
+    if (
+      wavesCleared > state.bestWave ||
+      (wavesCleared > 0 && wavesCleared === state.bestWave && (state.bestWaveTimeMs === 0 || elapsedMs < state.bestWaveTimeMs))
+    ) {
+      state.bestWave = wavesCleared;
+      state.bestWaveTimeMs = Math.max(1, Math.floor(elapsedMs));
+      newPersonalBest = true;
+    }
+    state.totalRuns += 1;
+    state.totalWavesCleared += wavesCleared;
+    if (keptGp > state.bestCashoutGp) state.bestCashoutGp = keptGp;
+    state.totalCashedOutGp += keptGp;
+    state.lastRunAt = nowFn();
+
+    isNewServerRecord = wavesCleared > 0 && (
+      !prevTop ||
+      wavesCleared > prevTop.bestWave ||
+      (wavesCleared === prevTop.bestWave && elapsedMs < prevTop.bestWaveTimeMs && prevTop.name.toLowerCase() !== userKeyOf(player))
+    );
+  }
 
   return { newPersonalBest, isNewServerRecord };
 }
 
-function openIntermissionPrompt(run) {
-  const player = run.leader;
+function openIntermissionPromptForPlayer(run, player) {
   const nextWave = run.wavesCleared + 1;
-  const nextBoss = bossForWave(nextWave);
-  const potText = formatPotSummary(run.pot);
+  const nextBoss = bossForWave(nextWave, run.players.length);
+  const pot = potForPlayer(run, player);
+  const potText = formatPotSummary(pot);
   const keepPct = Math.round(DEATH_KEEP_RATIO * 100);
 
   tell(
     player,
     "<col=006600>[Boss Rush]</col> Wave " + run.wavesCleared + " cleared! " +
-    "Total time: " + formatDurationMs(run.elapsedCombatMs) + " | Unclaimed pot: <col=ffff00>" + potText + "</col>."
+    "Total time: " + formatDurationMs(run.elapsedCombatMs) + " | Your pot: <col=ffff00>" + potText + "</col>."
   );
   tell(
     player,
     "<col=ff7000>[Boss Rush]</col> Next up: Wave " + nextWave + " — " + nextBoss.displayName +
-    " (HP: " + formatNumber(nextBoss.scaledHp) + ", " + nextBoss.hpMultiplier.toFixed(2) + "x). " +
+    " (HP: " + formatNumber(nextBoss.scaledHp) + (run.players.length >= 2 ? " [DUO]" : "") + "). " +
     "Cash out for 100%, or Continue (dying keeps " + keepPct + "% of pot, never loses gear)."
   );
-  tell(player, "Commands: ::bossrush next | ::bossrush cashout | ::bossrush leave");
+  tell(player, "Commands: ::bossrush next | ::bossrush cashout | click Escape rope");
 
   if (typeof api?.sendMultiChatboxPrompt === "function") {
     try {
@@ -1124,41 +1610,74 @@ function onBossKilled(run, killedNpc) {
   const waveElapsed = Math.max(1, nowFn() - run.waveStartedAt);
   run.elapsedCombatMs += waveElapsed;
   run.wavesCleared = wave;
+  const activeDuo = run.players.length >= 2;
+  if (activeDuo) {
+    run.duoWavesCleared = wave;
+    run.duoElapsedMs = run.elapsedCombatMs;
+  }
   run.bossNpc = null;
   run.phase = "intermission";
+  run.readyUsers.clear();
 
-  // Add wave rewards to pot
-  const reward = rewardForWave(wave);
-  run.pot.gp += reward.gp;
-  for (const b of reward.boxes) {
-    const key = String(b.id);
-    run.pot.boxes[key] = (run.pot.boxes[key] || 0) + b.amount;
+  // Add wave rewards to EACH surviving participant's own pot
+  const reward = rewardForWave(wave, activeDuo);
+  for (const p of run.players) {
+    const pot = potForPlayer(run, p);
+    pot.gp += reward.gp;
+    for (const b of reward.boxes) {
+      const key = String(b.id);
+      pot.boxes[key] = (pot.boxes[key] || 0) + b.amount;
+    }
+    try { p.getCombat?.()?.reset?.(); } catch { /* mock */ }
+    applyOptionalIntermissionRestore(p);
   }
-
-  // Stop combat & apply optional intermission restore (0% by default)
-  try { run.leader.getCombat?.()?.reset?.(); } catch { /* mock */ }
-  applyOptionalIntermissionRestore(run.leader);
 
   // Milestone broadcasts (Wave 5, 10, 15, ...)
   if (wave % BROADCAST_WAVE_INTERVAL === 0) {
+    const names = run.players.map((p) => usernameOf(p)).join(" & ");
     broadcast(
-      "<col=ff7000>[Boss Rush]</col> <col=ffff00>" + usernameOf(run.leader) + "</col> has cleared Wave " +
-      wave + " (" + bossForWave(wave).short + ") in Boss Rush! (" + formatDurationMs(run.elapsedCombatMs) + ")"
+      "<col=ff7000>[Boss Rush]</col> <col=ffff00>" + names + "</col> cleared Wave " +
+      wave + " (" + bossForWave(wave).short + ")" + (activeDuo ? " in Duo Boss Rush" : " in Boss Rush") +
+      "! (" + formatDurationMs(run.elapsedCombatMs) + ")"
     );
   }
 
-  // Generous intermission timeout: auto-cashout safely so player is never stuck
   clearIntermissionTimer(run);
   run.intermissionTimer = setTimeout(() => {
     if (!run.ended && run.phase === "intermission") {
-      tell(run.leader, "<col=ff7000>[Boss Rush]</col> Intermission timed out — cashing you out safely for 100%!");
-      cashoutRun(run.leader);
+      for (const p of [...run.players]) {
+        if (!run.readyUsers.has(userKeyOf(p))) {
+          tell(p, "<col=ff7000>[Boss Rush]</col> Intermission timed out — cashing you out safely to the Hub for 100%!");
+          exitPlayerFromRun(p, "cashout");
+        }
+      }
     }
   }, INTERMISSION_TIMEOUT_MS);
   if (typeof run.intermissionTimer.unref === "function") run.intermissionTimer.unref();
 
-  openIntermissionPrompt(run);
+  for (const p of run.players) {
+    openIntermissionPromptForPlayer(run, p);
+  }
   return true;
+}
+
+function tryAdvanceIntermission(run) {
+  if (!run || run.ended || run.phase !== "intermission") return null;
+  if (run.players.length === 0) return null;
+  const allReady = run.players.every((p) => run.readyUsers.has(userKeyOf(p)));
+  if (!allReady) return { waiting: true };
+
+  clearIntermissionTimer(run);
+  const nextWave = run.wavesCleared + 1;
+  const npc = spawnWaveBoss(run, nextWave);
+  if (!npc) {
+    for (const p of [...run.players]) {
+      tell(p, "<col=ff0000>[Boss Rush]</col> Could not spawn Wave " + nextWave + ". Cashing you out safely to the Hub!");
+      exitPlayerFromRun(p, "cashout");
+    }
+    return { ok: false, reason: "spawn-failed" };
+  }
+  return { ok: true, wave: nextWave };
 }
 
 function continueNextWave(player) {
@@ -1171,42 +1690,43 @@ function continueNextWave(player) {
     tell(player, "<col=ff0000>[Boss Rush]</col> Finish the current wave before advancing!");
     return { ok: false, reason: "not-intermission" };
   }
-  clearIntermissionTimer(run);
-  const nextWave = run.wavesCleared + 1;
-  const npc = spawnWaveBoss(run, nextWave);
-  if (!npc) {
-    tell(player, "<col=ff0000>[Boss Rush]</col> Could not spawn Wave " + nextWave + ". Cashing you out safely!");
-    return cashoutRun(player);
+  const key = userKeyOf(player);
+  run.readyUsers.add(key);
+
+  const res = tryAdvanceIntermission(run);
+  if (res?.waiting) {
+    tell(player, "<col=ff7000>[Boss Rush Duo]</col> Marked ready for Wave " + (run.wavesCleared + 1) + "! Waiting for your partner to Continue or Cash out.");
+    for (const p of run.players) {
+      if (p !== player) {
+        tell(p, "<col=ff7000>[Boss Rush Duo]</col> " + usernameOf(player) + " is ready to continue to Wave " + (run.wavesCleared + 1) + "!");
+      }
+    }
+    return { ok: true, waiting: true };
   }
-  return { ok: true, wave: nextWave };
+  return res ?? { ok: false };
 }
 
-function finishRun(player, mode) {
+function exitPlayerFromRun(player, mode) {
   const run = activeRunOf(player);
-  if (!run) {
-    return { ok: false, reason: "not-in-run" };
-  }
+  if (!run) return { ok: false, reason: "not-in-run" };
 
   const keepRatio = mode === "cashout"
     ? 1.0
     : mode === "death"
       ? DEATH_KEEP_RATIO
       : FORFEIT_KEEP_RATIO;
-  const keptPot = scalePot(run.pot, keepRatio);
+  const playerPot = potForPlayer(run, player);
+  const keptPot = scalePot(playerPot, keepRatio);
   const wavesCleared = run.wavesCleared;
   const elapsedMs = run.elapsedCombatMs;
 
-  destroyRunInstance(run);
-  unregisterRun(run);
+  // Notify surviving duo partner if any
+  const survivingPartners = run.players.filter((p) => p !== player && userKeyOf(p) !== userKeyOf(player));
+
+  unregisterPlayerFromRun(run, player);
 
   const state = getState(player);
-  const { newPersonalBest, isNewServerRecord } = recordProgressAndCheckRecord(
-    player,
-    state,
-    wavesCleared,
-    elapsedMs,
-    keptPot.gp
-  );
+  const { newPersonalBest, isNewServerRecord } = recordProgressAndCheckRecord(player, state, run, keptPot.gp);
 
   const isOffline = mode === "logout" || mode === "disconnect";
   const payout = potIsEmpty(keptPot)
@@ -1215,21 +1735,34 @@ function finishRun(player, mode) {
 
   saveState(player, state, "boss-rush-" + mode);
 
-  const home = locationOf(EDGEVILLE_HOME.x, EDGEVILLE_HOME.y, EDGEVILLE_HOME.z);
+  // Return to the Boss Rush Hub!
+  const hubDest = locationOf(HUB_SPAWN.x, HUB_SPAWN.y, HUB_SPAWN.z);
   if (isOffline) {
-    try { player.setLocation?.(home); } catch { /* mock */ }
+    try { player.setLocation?.(hubDest); } catch { /* mock */ }
+    setHubInviteOption(player, false);
   } else {
     if (mode === "death") restorePlayerFull(player);
     else try { player.getCombat?.()?.reset?.(); } catch { /* mock */ }
-    movePlayerSafely(player, home, null);
+    movePlayerSafely(player, hubDest, null);
+    setHubInviteOption(player, true);
+  }
+
+  for (const partner of survivingPartners) {
+    const why = mode === "cashout" ? "cashed out to the Hub" : mode === "death" ? "was defeated (safe death)" : "left the arena";
+    tell(partner, "<col=ff7000>[Boss Rush Duo]</col> " + usernameOf(player) + " " + why + ". You are continuing solo!");
+  }
+
+  // If the remaining partner was already marked ready during intermission, advance now!
+  if (!run.ended && run.phase === "intermission") {
+    tryAdvanceIntermission(run);
   }
 
   if (!isOffline) {
     const label = mode === "cashout"
-      ? "Cashed out (100%)"
+      ? "Cashed out (100%) to the Boss Rush Hub"
       : mode === "death"
         ? "Safe death — gear kept! Kept " + Math.round(keepRatio * 100) + "% of pot"
-        : "Forfeited — kept " + Math.round(keepRatio * 100) + "% of pot";
+        : "Forfeited to the Hub — kept " + Math.round(keepRatio * 100) + "% of pot";
 
     if (potIsEmpty(keptPot)) {
       tell(player, "<col=ff7000>[Boss Rush]</col> " + label + ". Waves cleared: " + wavesCleared + ".");
@@ -1248,14 +1781,15 @@ function finishRun(player, mode) {
       );
     }
     if (newPersonalBest && wavesCleared > 0) {
-      tell(player, "<col=00ffff>[Boss Rush]</col> New personal best: Wave " + wavesCleared + " (" + formatDurationMs(elapsedMs) + ")!");
+      tell(player, "<col=00ffff>[Boss Rush]</col> New " + (run.startedAsDuo ? "Duo" : "Solo") + " personal best: Wave " + wavesCleared + " (" + formatDurationMs(elapsedMs) + ")!");
     }
   }
 
   if (isNewServerRecord && wavesCleared >= 1) {
     broadcast(
-      "<col=ff7000>[Boss Rush]</col> <col=ffff00>" + usernameOf(player) + "</col> set a new #1 Boss Rush server record: Wave " +
-      wavesCleared + " in " + formatDurationMs(elapsedMs) + "!"
+      "<col=ff7000>[Boss Rush]</col> <col=ffff00>" + usernameOf(player) + "</col> set a new #1 " +
+      (run.startedAsDuo ? "Duo " : "Solo ") + "Boss Rush server record: Wave " + wavesCleared +
+      " in " + formatDurationMs(elapsedMs) + "!"
     );
   }
 
@@ -1269,10 +1803,10 @@ function cashoutRun(player) {
     return { ok: false, reason: "not-in-run" };
   }
   if (run.phase !== "intermission") {
-    tell(player, "<col=ff0000>[Boss Rush]</col> You can only cash out for 100% during intermission! Use ::bossrush leave to forfeit for " + Math.round(FORFEIT_KEEP_RATIO * 100) + "%.");
+    tell(player, "<col=ff0000>[Boss Rush]</col> You can only cash out for 100% during intermission! Click the Escape rope or use ::bossrush leave to forfeit for " + Math.round(FORFEIT_KEEP_RATIO * 100) + "%.");
     return { ok: false, reason: "not-intermission" };
   }
-  return finishRun(player, "cashout");
+  return exitPlayerFromRun(player, "cashout");
 }
 
 function leaveRun(player) {
@@ -1282,22 +1816,65 @@ function leaveRun(player) {
     return { ok: false, reason: "not-in-run" };
   }
   if (run.phase === "intermission" && run.wavesCleared >= 1) {
-    return finishRun(player, "cashout");
+    return exitPlayerFromRun(player, "cashout");
   }
-  return finishRun(player, "forfeit");
+  return exitPlayerFromRun(player, "forfeit");
+}
+
+function handleEscapeRopeClick(player) {
+  const run = activeRunOf(player);
+  if (!run) return false;
+  const pot = potForPlayer(run, player);
+
+  if (run.phase === "intermission") {
+    const potText = formatPotSummary(pot);
+    if (typeof api?.sendMultiChatboxPrompt === "function") {
+      api.sendMultiChatboxPrompt(
+        player,
+        "Climb Escape Rope to Hub? (" + potText + ")",
+        "Cash out 100% to Hub (" + potText + ")",
+        () => exitPlayerFromRun(player, "cashout"),
+        "Stay in arena",
+        () => tell(player, "<col=ff7000>[Boss Rush]</col> Staying in the arena.")
+      );
+      return true;
+    }
+    exitPlayerFromRun(player, "cashout");
+    return true;
+  }
+
+  // Active wave: confirm forfeit warning (50% pot kept, 100% gear kept)
+  const kept = scalePot(pot, FORFEIT_KEEP_RATIO);
+  const keptText = formatPotSummary(kept);
+  const keepPct = Math.round(FORFEIT_KEEP_RATIO * 100);
+  if (typeof api?.sendMultiChatboxPrompt === "function") {
+    api.sendMultiChatboxPrompt(
+      player,
+      "Forfeit Boss Rush? Keep 100% gear & " + keepPct + "% pot (" + keptText + ")",
+      "Yes, climb out to Hub (" + keepPct + "% pot)",
+      () => exitPlayerFromRun(player, "forfeit"),
+      "No, stay and fight",
+      () => tell(player, "<col=ff7000>[Boss Rush]</col> Staying in the fight!")
+    );
+    return true;
+  }
+  exitPlayerFromRun(player, "forfeit");
+  return true;
 }
 
 function handleSafeDeath(player) {
   const run = activeRunOf(player);
   if (!run) return false;
-  finishRun(player, "death");
+  exitPlayerFromRun(player, "death");
   return true;
 }
 
 function handleDisconnectOrLogout(player, source = "logout") {
+  leaveParty(player, { silent: false });
+  setHubInviteOption(player, false);
   const run = activeRunOf(player);
   if (!run) return false;
-  finishRun(player, source === "disconnect" ? "disconnect" : "logout");
+  exitPlayerFromRun(player, source === "disconnect" ? "disconnect" : "logout");
   return true;
 }
 
@@ -1324,7 +1901,7 @@ function claimPendingRewards(player) {
   return { ok: true, payout, state };
 }
 
-// ---- Leaderboard (Online + Offline SQLite) -------------------------------------------------------
+// ---- Leaderboard (Solo & Duo, Online + Offline SQLite) -------------------------------------------
 
 function defaultSavesDbPath() {
   if (dbPathOverride) return dbPathOverride;
@@ -1351,7 +1928,33 @@ function sortLeaderboard(entries) {
   });
 }
 
-function readOfflineEntries() {
+function rowFromState(name, st, type) {
+  if (type === "duo") {
+    if (st.duoBestWave <= 0) return null;
+    return {
+      name,
+      bestWave: st.duoBestWave,
+      bestWaveTimeMs: st.duoBestWaveTimeMs,
+      partner: st.duoBestPartner,
+      totalRuns: st.duoTotalRuns,
+      totalWavesCleared: st.duoWavesCleared,
+      bestCashoutGp: st.duoBestCashoutGp,
+      totalCashedOutGp: st.totalCashedOutGp,
+    };
+  }
+  if (st.bestWave <= 0) return null;
+  return {
+    name,
+    bestWave: st.bestWave,
+    bestWaveTimeMs: st.bestWaveTimeMs,
+    totalRuns: st.totalRuns,
+    totalWavesCleared: st.totalWavesCleared,
+    bestCashoutGp: st.bestCashoutGp,
+    totalCashedOutGp: st.totalCashedOutGp,
+  };
+}
+
+function readOfflineEntries(type = "solo") {
   const dbPath = defaultSavesDbPath();
   if (!dbPath || !fs.existsSync(dbPath)) return [];
   let DatabaseSync;
@@ -1371,18 +1974,9 @@ function readOfflineEntries() {
       let save;
       try { save = JSON.parse(row.save_json); } catch { continue; }
       if (!save || save.unmade === true) continue;
-      const raw = save?.attributes?.[ATTRIBUTE_KEY];
-      const st = normalizeState(raw);
-      if (st.bestWave <= 0) continue;
-      out.push({
-        name: String(save.username ?? row.username),
-        bestWave: st.bestWave,
-        bestWaveTimeMs: st.bestWaveTimeMs,
-        totalRuns: st.totalRuns,
-        totalWavesCleared: st.totalWavesCleared,
-        bestCashoutGp: st.bestCashoutGp,
-        totalCashedOutGp: st.totalCashedOutGp,
-      });
+      const st = normalizeState(save?.attributes?.[ATTRIBUTE_KEY]);
+      const entry = rowFromState(String(save.username ?? row.username), st, type);
+      if (entry) out.push(entry);
     }
     return out;
   } catch {
@@ -1392,9 +1986,10 @@ function readOfflineEntries() {
   }
 }
 
-function getLeaderboardEntries({ limit = 50 } = {}) {
+function getLeaderboardEntries({ limit = 50, type = "solo" } = {}) {
+  const mode = type === "duo" ? "duo" : "solo";
   const byKey = new Map();
-  for (const e of readOfflineEntries()) {
+  for (const e of readOfflineEntries(mode)) {
     byKey.set(e.name.toLowerCase(), e);
   }
   try {
@@ -1403,17 +1998,8 @@ function getLeaderboardEntries({ limit = 50 } = {}) {
       if (!isPlayer(p)) continue;
       const name = usernameOf(p);
       if (!name) continue;
-      const st = getState(p);
-      if (st.bestWave <= 0) continue;
-      byKey.set(name.toLowerCase(), {
-        name,
-        bestWave: st.bestWave,
-        bestWaveTimeMs: st.bestWaveTimeMs,
-        totalRuns: st.totalRuns,
-        totalWavesCleared: st.totalWavesCleared,
-        bestCashoutGp: st.bestCashoutGp,
-        totalCashedOutGp: st.totalCashedOutGp,
-      });
+      const entry = rowFromState(name, getState(p), mode);
+      if (entry) byKey.set(name.toLowerCase(), entry);
     }
   } catch { /* no world */ }
 
@@ -1447,41 +2033,61 @@ function openJournal(player, title, lines) {
   }
 }
 
-function showLeaderboard(player) {
-  const entries = getLeaderboardEntries({ limit: 50 });
+function showLeaderboard(player, type = "all") {
+  const soloEntries = getLeaderboardEntries({ limit: 25, type: "solo" });
+  const duoEntries = getLeaderboardEntries({ limit: 25, type: "duo" });
   const lines = [
     "Ranked by Best Wave (tiebreaker: fastest clear time).",
     "",
   ];
-  if (entries.length === 0) {
-    lines.push("No Boss Rush records yet. Type ::bossrush start to set #1!");
-  } else {
-    for (const e of entries) {
-      lines.push(
-        "#" + e.rank + " " + e.name + " — Wave " + e.bestWave +
-        " (" + formatDurationMs(e.bestWaveTimeMs) + ") | Best: " + formatGp(e.bestCashoutGp) +
-        " | Runs: " + e.totalRuns
-      );
+  if (type !== "duo") {
+    lines.push("--- SOLO BOSS RUSH ---");
+    if (soloEntries.length === 0) {
+      lines.push("No Solo records yet. Visit ::bossrush to set #1!");
+    } else {
+      for (const e of soloEntries) {
+        lines.push("#" + e.rank + " " + e.name + " — Wave " + e.bestWave + " (" + formatDurationMs(e.bestWaveTimeMs) + ") | Best: " + formatGp(e.bestCashoutGp));
+      }
+    }
+    lines.push("");
+  }
+  if (type !== "solo") {
+    lines.push("--- DUO BOSS RUSH ---");
+    if (duoEntries.length === 0) {
+      lines.push("No Duo records yet. Right-click a player in the Hub to form a Duo!");
+    } else {
+      for (const e of duoEntries) {
+        const partner = e.partner ? " w/ " + e.partner : "";
+        lines.push("#" + e.rank + " " + e.name + partner + " — Wave " + e.bestWave + " (" + formatDurationMs(e.bestWaveTimeMs) + ") | Best: " + formatGp(e.bestCashoutGp));
+      }
     }
   }
   openJournal(player, "Boss Rush Leaderboard", lines);
-  return entries;
+  return { solo: soloEntries, duo: duoEntries };
 }
 
 function showOverview(player) {
   const st = getState(player);
   const run = activeRunOf(player);
-  tell(player, "<col=ff7000>=== Boss Rush (Solo Endurance) ===</col>");
-  tell(player, "Personal Best: Wave " + st.bestWave + (st.bestWaveTimeMs > 0 ? " (" + formatDurationMs(st.bestWaveTimeMs) + ")" : "") +
-    " | Runs: " + st.totalRuns + " | Total Waves: " + st.totalWavesCleared + " | Best Cashout: " + formatGp(st.bestCashoutGp));
+  const party = partyOf(player);
+  tell(player, "<col=ff7000>=== Boss Rush (Solo & Duo Endurance) ===</col>");
+  tell(
+    player,
+    "Solo Best: Wave " + st.bestWave + (st.bestWaveTimeMs > 0 ? " (" + formatDurationMs(st.bestWaveTimeMs) + ")" : "") +
+    " | Duo Best: Wave " + st.duoBestWave + (st.duoBestPartner ? " w/ " + st.duoBestPartner : "") +
+    " | Total Cashed: " + formatGp(st.totalCashedOutGp)
+  );
+  if (party) {
+    tell(player, "<col=00ffff>Hub Duo Party:</col> " + party.members.map((m) => usernameOf(m)).join(" & "));
+  }
   if (!potIsEmpty(st.pendingClaim)) {
     tell(player, "<col=ffff00>Pending Claim:</col> " + formatPotSummary(st.pendingClaim) + " (use ::bossrush claim)");
   }
   if (run) {
-    tell(player, "<col=00ffff>Active Run:</col> Phase=" + run.phase + " | Waves Cleared=" + run.wavesCleared +
-      " | Unclaimed Pot=" + formatPotSummary(run.pot));
+    const pot = potForPlayer(run, player);
+    tell(player, "<col=00ffff>Active Run:</col> Phase=" + run.phase + " | Waves=" + run.wavesCleared + " | Your Pot=" + formatPotSummary(pot));
   }
-  tell(player, "Commands: ::bossrush start | next | cashout | leave | claim | top");
+  tell(player, "Commands: ::bossrush [hub|start|next|cashout|leave|claim|top|invite <name>|accept|decline|leaveparty]");
 }
 
 // ---- Command Handler -----------------------------------------------------------------------------
@@ -1492,7 +2098,17 @@ function handleCommand({ player, parts }) {
     return true;
   }
   const sub = String(parts?.[1] ?? "").trim().toLowerCase();
-  if (!sub || sub === "status" || sub === "help") {
+  if (!sub || sub === "hub") {
+    if (isInBossRush(player)) {
+      showOverview(player);
+    } else if (isInHub(player)) {
+      showOverview(player);
+    } else {
+      teleportToHub(player);
+    }
+    return true;
+  }
+  if (sub === "status" || sub === "help") {
     showOverview(player);
     return true;
   }
@@ -1517,10 +2133,39 @@ function handleCommand({ player, parts }) {
     return true;
   }
   if (sub === "top" || sub === "lb" || sub === "leaderboard" || sub === "hiscores") {
-    showLeaderboard(player);
+    const modeArg = String(parts?.[2] ?? "all").trim().toLowerCase();
+    showLeaderboard(player, modeArg === "duo" ? "duo" : modeArg === "solo" ? "solo" : "all");
     return true;
   }
-  tell(player, "Unknown subcommand \"" + sub + "\". Try ::bossrush start | next | cashout | leave | claim | top");
+  if (sub === "invite" || sub === "duo") {
+    const targetName = parts.slice(2).join(" ").trim();
+    if (!targetName) {
+      tell(player, "Usage: ::bossrush invite <player name> (or right-click them in the Hub).");
+      return true;
+    }
+    const target = onlinePlayerByName(targetName);
+    if (!target) {
+      tell(player, "<col=ff0000>[Boss Rush Duo]</col> Player \"" + targetName + "\" is not online.");
+      return true;
+    }
+    inviteToParty(player, target);
+    return true;
+  }
+  if (sub === "accept") {
+    acceptInvite(player);
+    return true;
+  }
+  if (sub === "decline") {
+    declineInvite(player);
+    return true;
+  }
+  if (sub === "leaveparty" || sub === "party") {
+    if (!leaveParty(player)) {
+      tell(player, "<col=ff7000>[Boss Rush Duo]</col> You are not in a Boss Rush party.");
+    }
+    return true;
+  }
+  tell(player, "Unknown subcommand \"" + sub + "\". Try ::bossrush hub | start | next | cashout | leave | claim | top | invite <name>");
   return true;
 }
 
@@ -1530,13 +2175,14 @@ function guardTeleport(event) {
   const run = activeRunOf(event?.player);
   if (!run || run.allowInternalMove) return;
   event.allow = false;
-  tell(event.player, "<col=ff0000>[Boss Rush]</col> Teleports are disabled inside Boss Rush. Use ::bossrush cashout or ::bossrush leave.");
+  tell(event.player, "<col=ff0000>[Boss Rush]</col> Teleports are disabled inside the Boss Rush arena. Use the Escape rope or ::bossrush cashout / ::bossrush leave.");
 }
 
 function guardBank(event) {
+  // Banking is ALLOWED in the Boss Rush Hub, strictly BLOCKED inside the arena!
   if (!isInBossRush(event?.player)) return;
   event.allow = false;
-  if (!event.quiet) tell(event.player, "<col=ff0000>[Boss Rush]</col> Banking is disabled inside Boss Rush.");
+  if (!event.quiet) tell(event.player, "<col=ff0000>[Boss Rush]</col> Banking is disabled inside the Boss Rush arena.");
 }
 
 function guardTrade(event) {
@@ -1570,7 +2216,7 @@ function guardBlockedCommands(event) {
   const cmd = String(event?.command ?? event?.parts?.[0] ?? "").trim().toLowerCase();
   if (!BLOCKED_COMMANDS.has(cmd)) return;
   event.handled = true;
-  tell(event.player, "<col=ff0000>[Boss Rush]</col> ::" + cmd + " is disabled inside Boss Rush. Use ::bossrush cashout or ::bossrush leave.");
+  tell(event.player, "<col=ff0000>[Boss Rush]</col> ::" + cmd + " is disabled inside the Boss Rush arena. Use the Escape rope or ::bossrush cashout / ::bossrush leave.");
 }
 
 function guardIntermissionHit(event) {
@@ -1587,28 +2233,83 @@ function guardIntermissionAttack(event) {
   }
 }
 
+function handleHubRightClickOption(event) {
+  if (!isEnabled()) return;
+  if (event?.option !== INVITE_OPTION_SLOT) return;
+  if (!isInHub(event?.player)) return;
+  event.handled = true;
+  inviteToParty(event.player, event.target);
+}
+
+function handleObjectInteraction(event) {
+  if (!isEnabled()) return;
+  const id = Number(event?.objectId ?? event?.object?.getId?.() ?? -1);
+  const player = event?.player;
+  if (!player) return;
+
+  if (id === ARENA_ESCAPE_ROPE_ID && isInBossRush(player)) {
+    event.handled = true;
+    handleEscapeRopeClick(player);
+    return;
+  }
+  if (id === HUB_ENTRY_PORTAL_ID && isInHub(player)) {
+    event.handled = true;
+    const option = Number(event?.option ?? 1);
+    if (option === 2) {
+      tell(
+        player,
+        "<col=ff7000>[Boss Rush Duo]</col> Right-click another player in the Hub (or ::bossrush invite <name>) to form a Duo (" +
+        DUO_HP_MULTIPLIER + "x boss HP, 100% reward per player). Party leader enters the portal to start!"
+      );
+    } else {
+      startRun(player);
+    }
+    return;
+  }
+  if (id === HUB_LEADERBOARD_ID && isInHub(player)) {
+    event.handled = true;
+    const option = Number(event?.option ?? 1);
+    if (option === 2) {
+      try { player.getPacketSender?.()?.sendUrlOpen?.("/hiscores/#view=boss-rush"); } catch { /* mock */ }
+      tell(player, "Opening Boss Rush Hiscores at /hiscores/#view=boss-rush.");
+    } else {
+      showLeaderboard(player, "all");
+    }
+    return;
+  }
+  if (id === HUB_EXIT_PORTAL_ID && isInHub(player)) {
+    event.handled = true;
+    exitHubToEdgeville(player);
+    return;
+  }
+}
+
 function onShutdown() {
-  for (const run of Array.from(activeRunsByUser.values())) {
-    try {
-      finishRun(run.leader, "logout");
-    } catch {
-      destroyRunInstance(run);
-      unregisterRun(run);
+  const uniqueRuns = new Set(activeRunsByUser.values());
+  for (const run of uniqueRuns) {
+    for (const p of [...run.players]) {
+      try {
+        exitPlayerFromRun(p, "logout");
+      } catch {
+        unregisterPlayerFromRun(run, p);
+      }
     }
   }
+  partiesByUser.clear();
+  pendingInvitesByTarget.clear();
 }
 
 // ---- Plugin Export -------------------------------------------------------------------------------
 
 module.exports = {
   name: "ValBossRush",
-  description: "Solo escalating Boss Rush endurance mode (::bossrush) with private arena, cash-out/continue intermissions, safe death with partial pot retention, overflow claims, and leaderboard.",
+  description: "Solo & Duo escalating Boss Rush endurance mode (::bossrush) with dedicated Hub, right-click invite, clickable Escape rope, safe death with partial pot retention, overflow claims, and Solo/Duo leaderboards.",
   config: {
     [SWITCH]: {
       type: "boolean",
       label: "Enable Boss Rush Mode",
       defaultText: "On for Val's live server when unset; off under node --test",
-      help: "Solo escalating boss endurance mode (::bossrush) with one gear setup, no banking, cash-out vs continue intermissions, safe death with partial pot retention, and Boss Rush leaderboard.",
+      help: "Solo & Duo escalating boss endurance mode (::bossrush) with dedicated Hub, right-click duo invite, no banking inside arena, clickable Escape rope, cash-out vs continue intermissions, safe death with partial pot retention, and Solo/Duo leaderboard.",
     },
   },
   SWITCH,
@@ -1623,6 +2324,10 @@ module.exports = {
   ENDLESS_GP_CAP,
   MILESTONE_BOXES,
   ENDLESS_BOX_INTERVAL,
+  MAX_PARTY_SIZE,
+  DUO_HP_MULTIPLIER,
+  DUO_DAMAGE_MULTIPLIER,
+  DUO_REWARD_MULTIPLIER,
   DEATH_KEEP_RATIO,
   FORFEIT_KEEP_RATIO,
   INTERMISSION_RESTORE_RATIO,
@@ -1633,10 +2338,22 @@ module.exports = {
   ENDLESS_DMG_SCALE_PER_WAVE,
   MAX_DAMAGE_MULTIPLIER,
   EDGEVILLE_HOME,
+  HUB_BOUNDS,
+  HUB_SPAWN,
+  HUB_OBJECTS,
+  HUB_BANK_CHEST_ID,
+  HUB_ENTRY_PORTAL_ID,
+  HUB_LEADERBOARD_ID,
+  HUB_EXIT_PORTAL_ID,
+  ARENA_ESCAPE_ROPE_ID,
+  INVITE_OPTION_SLOT,
+  INVITE_OPTION_LABEL,
   ARENA_TEMPLATE,
   WAVE_ROSTER,
   ROSTER_IDS,
   isEnabled,
+  isInHub,
+  inHubCoords,
   hpMultiplierForWave,
   damageMultiplierForWave,
   bossForWave,
@@ -1649,10 +2366,18 @@ module.exports = {
   saveState,
   activeRunOf,
   isInBossRush,
+  partyOf,
+  teleportToHub,
+  exitHubToEdgeville,
+  inviteToParty,
+  acceptInvite,
+  declineInvite,
+  leaveParty,
   startRun,
   continueNextWave,
   cashoutRun,
   leaveRun,
+  handleEscapeRopeClick,
   claimPendingRewards,
   handleSafeDeath,
   handleDisconnectOrLogout,
@@ -1670,18 +2395,28 @@ module.exports = {
     setRng(fn) { rngFn = fn || (() => Math.random()); },
     setHooks(next) { Object.assign(hooks, next); },
     resetState() {
-      for (const run of Array.from(activeRunsByUser.values())) destroyRunInstance(run);
+      const uniqueRuns = new Set(activeRunsByUser.values());
+      for (const run of uniqueRuns) destroyRunInstance(run);
       activeRunsByUser.clear();
+      partiesByUser.clear();
+      pendingInvitesByTarget.clear();
+      hubObjectsSpawned = false;
       runSerial = 0;
       hooks.createArea = null;
       hooks.spawnNpc = null;
+      hooks.spawnObject = null;
       hooks.deliverCoins = null;
       hooks.deliverItem = null;
       nowFn = () => Date.now();
       rngFn = () => Math.random();
     },
+    spawnHubObjects,
+    syncHubOption,
+    setHubInviteOption,
     onBossKilled,
     handleCommand,
+    handleObjectInteraction,
+    handleHubRightClickOption,
     guardTeleport,
     guardBank,
     guardTrade,
@@ -1703,7 +2438,16 @@ module.exports = {
     registerDefinitions();
     registerCombatMethods(pluginApi);
 
-    api.registerCommand("bossrush", handleCommand, core.PlayerRights.NONE, "Solo Boss Rush mode: ::bossrush [start|next|cashout|leave|claim|top]");
+    hubArea = createHubArea();
+    if (hubArea && typeof api.registerArea === "function") {
+      api.registerArea(hubArea);
+    }
+
+    api.onServerStartup(() => {
+      if (isEnabled()) spawnHubObjects();
+    });
+
+    api.registerCommand("bossrush", handleCommand, core.PlayerRights.NONE, "Boss Rush Hub & mode: ::bossrush [hub|start|next|cashout|leave|claim|top|invite <name>|accept|decline|leaveparty]");
     api.registerCommand("br", handleCommand, core.PlayerRights.NONE, "Alias for ::bossrush");
 
     api.onCommand(guardBlockedCommands);
@@ -1716,12 +2460,19 @@ module.exports = {
     api.onGroundItemPickup(guardGroundPickup);
     api.onPlayerHitModify(guardIntermissionHit);
     api.onCanAttack(guardIntermissionAttack);
+    api.onObjectInteraction(handleObjectInteraction);
+    api.onPlayerOption(handleHubRightClickOption);
+    api.onCustomEvent("player:option-route", handleHubRightClickOption);
+
+    api.onPlayerLocationChange(({ player }) => {
+      syncHubOption(player);
+    });
 
     api.onNpcDeath((event) => {
       const npc = event?.npc;
       const meta = npc?.__valBossRush;
       if (!meta) return;
-      for (const run of activeRunsByUser.values()) {
+      for (const run of new Set(activeRunsByUser.values())) {
         if (run.id === meta.runId) {
           onBossKilled(run, npc);
           return;
@@ -1750,6 +2501,7 @@ module.exports = {
 
     api.onPlayerLogin(({ player }) => {
       if (!isPlayer(player)) return;
+      syncHubOption(player);
       const st = getState(player);
       if (!potIsEmpty(st.pendingClaim)) {
         tell(player, "<col=ff7000>[Boss Rush]</col> You have unclaimed Boss Rush rewards (" + formatPotSummary(st.pendingClaim) + ")! Type <col=ffff00>::bossrush claim</col>.");
