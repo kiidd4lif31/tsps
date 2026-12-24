@@ -68,9 +68,42 @@ function shamanCount(scale) {
   return scale < 5 ? 2 : scale < 10 ? 3 : scale < 15 ? 4 : 5;
 }
 
+/**
+ * Val (MAR-197): with "Val:shayzienShopAndHelm" on (unset in world.json: on for the live server, off under
+ * node --test; an explicit boolean wins), any worn Slayer helmet counts as the Shayzien helm (5).
+ */
+const SHAYZIEN_SWITCH = "Val:shayzienShopAndHelm";
+const SHAYZIEN_HELM = 13379;
+const HEAD_SLOT = 0;
+
+function shayzienSwitchOn() {
+  let configured;
+  try {
+    const pm = require("../../../dist/plugins/PluginManager").PluginManager;
+    configured = pm?.getPluginConfig?.(SHAYZIEN_SWITCH, undefined);
+  } catch {
+    configured = undefined;
+  }
+  if (typeof configured === "boolean") return configured;
+  return process.env.NODE_TEST_CONTEXT === undefined;
+}
+
+/** Whether an item is a Slayer helmet: plain, (i), any recolour, the Soul Wars, Emir's Arena and League forms. */
+function isSlayerHelmet(id) {
+  if (!(id > 0)) return false;
+  const name = String(Shared.core()?.ItemDefinition?.forId?.(id)?.getName?.() ?? "").toLowerCase();
+  return name.includes("slayer helmet");
+}
+
 /** The share of the blob a player takes: less for each Shayzien piece of the top tier worn. */
 function blobShare(player) {
-  const worn = player.getEquipment().getItems().filter((item) => SHAYZIEN.includes(item?.getId?.())).length;
+  const items = player.getEquipment().getItems();
+  let worn = items.filter((item) => SHAYZIEN.includes(item?.getId?.())).length;
+  // A Slayer helmet on the head fills the head slot once, unless the Shayzien helm (5) is already counted.
+  if (shayzienSwitchOn() && isSlayerHelmet(items[HEAD_SLOT]?.getId?.()) && !items.some((item) => item?.getId?.() === SHAYZIEN_HELM)) {
+    worn += 1;
+  }
+  worn = Math.min(worn, 5);
   return worn >= 5 ? 0 : 1 - worn * 0.2;
 }
 
@@ -373,4 +406,4 @@ module.exports = function registerCoxShamans(api) {
   api.registerNpcCombatMethodProvider(NPC.SHAMANS, shamanCombat(api));
 };
 
-Object.assign(module.exports, { ShamansRoom, shamanCount });
+Object.assign(module.exports, { ShamansRoom, shamanCount, blobShare });
