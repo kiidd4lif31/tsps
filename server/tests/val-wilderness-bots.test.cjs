@@ -139,3 +139,59 @@ test("Saved Wilderness PK and PvM plans match Val's exact counts, tiers, lairs, 
   }
   assert.equal(lairs.size, 6);
 });
+
+test("WildernessPvmScript escapes with the Royal seed pod's Commune option, never eatFood", async () => {
+  const calls = [];
+  const pod = { slot: 3, id: 19564, name: "Royal seed pod", options: ["Commune", "Drop"] };
+  const sdk = {
+    findInventoryItem: (pattern) => (pattern.test(pod.name) ? pod : null),
+    sendUseItem: (slot, option) => calls.push(["sendUseItem", slot, option]),
+    waitForTicks: async (n) => calls.push(["wait", n]),
+  };
+  assert.equal(await WildernessPvm.communeSeedPod(sdk), true);
+  assert.deepEqual(calls[0], ["sendUseItem", 3, "Commune"]);
+  const none = { findInventoryItem: () => null, sendUseItem: () => calls.push(["unexpected"]), waitForTicks: async () => {} };
+  assert.equal(await WildernessPvm.communeSeedPod(none), false);
+  const source = fs.readFileSync(path.join(__dirname, "..", "plugins", "bots", "bot-scripts", "WildernessPvmScript.plugin.js"), "utf8");
+  assert.doesNotMatch(source, /eatFood\((pod|glory)\.name\)/, "teleport items are never passed to eatFood");
+});
+
+test("WildernessPvmScript glory escape removes a worn glory, rubs it and picks Edgeville", async () => {
+  const calls = [];
+  let inventoryGlory = null;
+  const worn = { slot: "amulet", id: 1712, name: "Amulet of glory(4)" };
+  const sdk = {
+    findInventoryItem: (pattern) => (inventoryGlory && pattern.test(inventoryGlory.name) ? inventoryGlory : null),
+    sendUseItem: (slot, option) => calls.push(["sendUseItem", slot, option]),
+    waitForTicks: async () => {},
+  };
+  const actions = {
+    findEquippedItem: () => (inventoryGlory ? null : worn),
+    unequipItem: async (target) => {
+      calls.push(["unequipItem", target]);
+      inventoryGlory = { slot: 5, id: 1712, name: "Amulet of glory(4)", options: ["Wear", "Rub", "Drop"] };
+      return { success: true };
+    },
+    navigateDialog: async (choices) => { calls.push(["navigateDialog", choices.map(String)]); return { success: true }; },
+    eatFood: async () => { throw new Error("eatFood must not be used for a glory"); },
+  };
+  assert.equal(await WildernessPvm.rubGloryToEdgeville(sdk, actions), true);
+  assert.deepEqual(calls, [
+    ["unequipItem", "Amulet of glory(4)"],
+    ["sendUseItem", 5, "Rub"],
+    ["navigateDialog", ["/^Edgeville/i"]],
+  ]);
+  const nothing = { findInventoryItem: () => null };
+  assert.equal(await WildernessPvm.rubGloryToEdgeville(nothing, { findEquippedItem: () => null }), false);
+});
+
+test("Leaderboards and rankings skip bots (World Boss top damage, speedruns, Boss Rush, web hiscores)", () => {
+  const read = (rel) => fs.readFileSync(path.join(__dirname, "..", rel), "utf8");
+  assert.match(read("plugins/world/ValHourlyWorldBoss.plugin.js"), /e\.dmg > 0 && !isBotKey\(spawn, e\.key\)/);
+  assert.match(read("plugins/world/ValHourlyWorldBoss.plugin.js"), /const rankedPlayers = ranked\.filter\(\(\[key\]\) => !isBotKey\(spawn, key\)\)/);
+  assert.match(read("plugins/world/ValBossSpeedruns.plugin.js"), /if \(player\.isPlayerBot\?\.\(\)\) return null;/);
+  assert.match(read("plugins/world/ValBossRush.plugin.js"), /if \(player\?\.isPlayerBot\?\.\(\)\) return \{ newPersonalBest: false, isNewServerRecord: false \};/);
+  assert.match(read("plugins/world/ValBossRush.plugin.js"), /if \(!isPlayer\(p\) \|\| p\.isPlayerBot\?\.\(\)\) continue;/);
+  const serveBuild = path.join(__dirname, "..", "..", "client", "scripts", "serve-build.mjs");
+  if (fs.existsSync(serveBuild)) assert.match(fs.readFileSync(serveBuild, "utf8"), /attributes\["bots:pool"\] !== undefined\) return null;/);
+});

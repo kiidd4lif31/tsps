@@ -1562,6 +1562,8 @@ function startRun(player) {
 }
 
 function recordProgressAndCheckRecord(player, state, run, keptGp) {
+  // Bots keep their Boss Rush rewards but never set personal bests or server records (Val).
+  if (player?.isPlayerBot?.()) return { newPersonalBest: false, isNewServerRecord: false };
   const wavesCleared = run.wavesCleared;
   const elapsedMs = run.elapsedCombatMs;
   const isDuoRun = run.startedAsDuo;
@@ -2057,6 +2059,7 @@ function readOfflineEntries(type = "solo") {
       let save;
       try { save = JSON.parse(row.save_json); } catch { continue; }
       if (!save || save.unmade === true) continue;
+      if (save?.attributes?.["bots:pool"] !== undefined) continue; // saved bot accounts never rank
       const st = normalizeState(save?.attributes?.[ATTRIBUTE_KEY]);
       const entry = rowFromState(String(save.username ?? row.username), st, type);
       if (entry) out.push(entry);
@@ -2078,7 +2081,7 @@ function getLeaderboardEntries({ limit = 50, type = "solo" } = {}) {
   try {
     const players = getCore()?.World?.getPlayers?.() ?? [];
     for (const p of players) {
-      if (!isPlayer(p)) continue;
+      if (!isPlayer(p) || p.isPlayerBot?.()) continue;
       const name = usernameOf(p);
       if (!name) continue;
       const entry = rowFromState(name, getState(p), mode);

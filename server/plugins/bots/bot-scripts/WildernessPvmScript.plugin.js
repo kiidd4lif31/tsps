@@ -161,6 +161,37 @@ function shouldRestock({ foodCount = 0, minFood = 4, prayerCount = 0, minPrayer 
   return foodCount < minFood || prayerCount < minPrayer;
 }
 
+// Teleport items are not food: actions.eatFood only clicks "Eat"/"Drink", so the Royal seed pod ("Commune",
+// MonkeyMadnessII.Quest.js) and a charged glory ("Rub", Jewellery.plugin.js) are clicked by their own option,
+// the same client click ThievingScript/HunterScript send for "Open-all"/"Lay".
+const GLORY_PATTERN = /^amulet of glory\(/i;
+async function communeSeedPod(sdk) {
+  const pod = findItem(sdk, /royal seed pod/i);
+  if (!pod) return false;
+  sdk.sendUseItem(pod.slot, (pod.options ?? []).find((o) => /^commune$/i.test(o)) ?? "Commune");
+  await sdk.waitForTicks(6);
+  return true;
+}
+async function rubGloryToEdgeville(sdk, actions) {
+  let glory = findItem(sdk, GLORY_PATTERN);
+  if (!glory) {
+    // PvM plans wear the glory: take it off first (Remove), then rub it from the inventory.
+    const worn = actions.findEquippedItem?.(GLORY_PATTERN);
+    if (!worn) return false;
+    const removed = await actions.unequipItem(worn.name ?? worn);
+    if (!removed?.success) return false;
+    glory = findItem(sdk, GLORY_PATTERN);
+    if (!glory) return false;
+  }
+  sdk.sendUseItem(glory.slot, (glory.options ?? []).find((o) => /^rub$/i.test(o)) ?? "Rub");
+  await sdk.waitForTicks(1);
+  // Rub opens "Where would you like to teleport to?": Edgeville, Karamja, Draynor Village, Al Kharid, Nowhere.
+  await actions.navigateDialog([/^Edgeville/i], { timeoutTicks: 6 });
+  await sdk.waitForTicks(4);
+  return true;
+}
+const equippedGlory = (actions) => Boolean(actions.findEquippedItem?.(GLORY_PATTERN));
+
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const countItems = (sdk, pattern) => sdk.countInventoryItems(pattern);
 const findItem = (sdk, pattern) => sdk.findInventoryItem(pattern);
@@ -240,7 +271,7 @@ async function handlePkerEscape(ctx, pker) {
     await maintainSurvival(ctx, params, true);
 
     const hasSeedPod = Boolean(findItem(sdk, /royal seed pod/i));
-    const hasGlory = Boolean(findItem(sdk, /amulet of glory\(/i));
+    const hasGlory = Boolean(findItem(sdk, GLORY_PATTERN)) || equippedGlory(actions);
     const hasSpecWeapon = Boolean(findItem(sdk, /dragon dagger|armadyl godsword|voidwaker|granite maul/i));
     const canAntiPk = !antiPkUsed && hasSpecWeapon &&
       Number(params.antiPkChance ?? 0) > 0 && Math.random() < Number(params.antiPkChance);
@@ -278,19 +309,11 @@ async function handlePkerEscape(ctx, pker) {
       continue;
     }
     if (decision.action === "teleport_seed_pod") {
-      const pod = findItem(sdk, /royal seed pod/i);
-      if (pod) {
-        await actions.eatFood(pod.name);
-        await sdk.waitForTicks(4);
-      }
+      await communeSeedPod(sdk);
       continue;
     }
     if (decision.action === "teleport_glory") {
-      const glory = findItem(sdk, /amulet of glory\(/i);
-      if (glory) {
-        await actions.eatFood(glory.name);
-        await sdk.waitForTicks(4);
-      }
+      await rubGloryToEdgeville(sdk, actions);
       continue;
     }
     if (decision.action === "anti_pk" && livePker && sdk.online(livePker)) {
@@ -335,9 +358,11 @@ async function restockAtBank({ sdk, actions, log }, params) {
     const pod = findItem(sdk, /royal seed pod/i);
     const wildyLvl = Number(sdk.wildernessLevel?.(self) ?? 0);
     if (pod && wildyLvl <= 30 && !sdk.teleblocked?.(self)) {
-      await actions.eatFood(pod.name);
-      await sdk.waitForTicks(4);
-    } else {
+      await communeSeedPod(sdk);
+    } else if ((findItem(sdk, GLORY_PATTERN) || equippedGlory(actions)) && wildyLvl <= 30 && !sdk.teleblocked?.(self)) {
+      await rubGloryToEdgeville(sdk, actions);
+    }
+    if (sdk.inWilderness?.(self)) {
       await actions.walkTo(EDGEVILLE_SAFE_TILE.x, EDGEVILLE_SAFE_TILE.y, 6, { z: 0 });
     }
   }
@@ -457,6 +482,8 @@ module.exports = {
   isInEscapeCaves,
   classifyPkerThreat,
   resolveEscapeAction,
+  communeSeedPod,
+  rubGloryToEdgeville,
   shouldRestock,
   register(api) {
     api.onCustomEvent("sdk:collect-scripts", ({ register }) => register(wildernessPvm));

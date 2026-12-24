@@ -220,6 +220,7 @@ function broadcast(text) {
  */
 function recordKill(player, boss, ticks) {
   if (!isEnabled() || !player || typeof boss !== "string" || !boss.trim()) return null;
+  if (player.isPlayerBot?.()) return null; // bots never appear on the speedrun board or set records (Val)
   ticks = Number(ticks);
   if (!Number.isFinite(ticks) || ticks <= 0) return null;
   boss = boss.trim();

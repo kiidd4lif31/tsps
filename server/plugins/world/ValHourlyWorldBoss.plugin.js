@@ -433,10 +433,15 @@ const TOP_RECAP_SIZE = 3;
  * Top damage dealers of a spawn: damage > 0 only, highest first; ties go to whoever dealt damage first
  * (Map insertion order, kept by the stable sort, the same rule the MVP uses), then username A-Z.
  */
+/** Bots may fight the World Boss and keep loot, but never appear in its top-damage ranking or as MVP (Val). */
+function isBotKey(spawn, key) {
+  return spawn.players.get(key)?.player?.isPlayerBot?.() === true;
+}
+
 function topDamageRanking(spawn) {
   return [...spawn.damage.entries()]
     .map(([key, dmg], order) => ({ key, dmg: Number(dmg), order }))
-    .filter((e) => e.dmg > 0)
+    .filter((e) => e.dmg > 0 && !isBotKey(spawn, e.key))
     .sort((a, b) => b.dmg - a.dmg || a.order - b.order || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
     .map(({ key, dmg }) => ({ key, dmg, name: String(spawn.players.get(key)?.name || key) }));
 }
@@ -474,7 +479,8 @@ function rewardSpawn(spawn, killer) {
   const rolls = spawn.wildy ? 2 : 1;
   const threshold = thresholdFor(spawn);
   const ranked = [...spawn.damage.entries()].filter(([, dmg]) => dmg > 0).sort((a, b) => b[1] - a[1]);
-  const mvpKey = ranked.length ? ranked[0][0] : null;
+  const rankedPlayers = ranked.filter(([key]) => !isBotKey(spawn, key));
+  const mvpKey = rankedPlayers.length ? rankedPlayers[0][0] : null;
   const qualifiers = ranked.filter(([, dmg]) => dmg >= threshold);
   const boxWinners = [];
   for (const [key, dmg] of qualifiers) {
