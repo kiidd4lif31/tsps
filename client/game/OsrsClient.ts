@@ -307,6 +307,7 @@ import { isJs5CoordinatorMessage } from "../rs/cache/js5/Js5Coordinator";
 import { PresenceBitset } from "../rs/cache/js5/PresenceBitset";
 import { SparseMemoryStore } from "../rs/cache/store/SparseMemoryStore";
 import { CacheList, LoadedCache, getSparsePersistence, startSparsePrefetch } from "./Caches";
+import type { Js5Persistence } from "../rs/cache/js5/Js5Persistence";
 import { Camera, CameraView, ProjectionType } from "./Camera";
 import {
     ClientState,
@@ -6370,8 +6371,9 @@ export class OsrsClient {
         // AFTER transition: set up callbacks that depend on the new state
         if (newState === GameState.LOADING_GAME) {
             // Set callback for when all requirements are met
-            // Use a minimum display time so the loading message is visible
-            const minDisplayTime = 500; // ms - minimum time to show "Loading please wait"
+            // No minimum display time: the black "Loading - please wait" screen used to be held for
+            // at least 500 ms even when the scene was already built. The 500 ms fade-out still runs.
+            const minDisplayTime = 0; // ms
             const enteredAt = performance.now();
 
             this.loadingTracker.setOnComplete(() => {
@@ -7359,6 +7361,7 @@ export class OsrsClient {
                     // Worker fetches land in the shared buffer without
                     // notifying us; sweep to persist them too.
                     this.js5SweepTimer = setInterval(() => persistence.sweep(presence), 5000);
+                    this.installJs5PersistenceFlushOnHide(persistence, presence);
                 }
                 js5.onRangeUnsupported = () => {
                     console.error(
@@ -9615,6 +9618,42 @@ export class OsrsClient {
      * Dispose of all resources held by the client.
      * Call this on HMR/fast refresh to prevent audio leaks.
      */
+    private js5PersistenceHideFlush?: () => void;
+
+    /**
+     * Persist fetched cache ranges as soon as the page is closed, refreshed or hidden, instead of
+     * waiting for the 1.5 s write-behind delay (which a closing tab may never reach) or the 5 s sweep.
+     */
+    private installJs5PersistenceFlushOnHide(
+        persistence: Js5Persistence,
+        presence: PresenceBitset,
+    ): void {
+        if (typeof window === "undefined" || typeof document === "undefined") return;
+        this.removeJs5PersistenceFlushOnHide();
+        const flush = () => {
+            try {
+                persistence.sweep(presence);
+                void persistence.flushNow();
+            } catch (e) {
+                console.warn("[js5] Failed flushing persisted ranges on hide:", e);
+            }
+        };
+        const onVisibilityChange = () => {
+            if (document.visibilityState === "hidden") flush();
+        };
+        window.addEventListener("pagehide", flush);
+        document.addEventListener("visibilitychange", onVisibilityChange);
+        this.js5PersistenceHideFlush = () => {
+            window.removeEventListener("pagehide", flush);
+            document.removeEventListener("visibilitychange", onVisibilityChange);
+        };
+    }
+
+    private removeJs5PersistenceFlushOnHide(): void {
+        this.js5PersistenceHideFlush?.();
+        this.js5PersistenceHideFlush = undefined;
+    }
+
     dispose(): void {
         document.body.classList.remove("map-editor-launching");
         console.log("[OsrsClient] Disposing...");
@@ -9651,6 +9690,7 @@ export class OsrsClient {
         }
         this.cancelPendingLoginMusicStart();
         this.varcPersistence.dispose();
+        this.removeJs5PersistenceFlushOnHide();
         if (this.js5SweepTimer !== undefined) {
             clearInterval(this.js5SweepTimer);
             this.js5SweepTimer = undefined;

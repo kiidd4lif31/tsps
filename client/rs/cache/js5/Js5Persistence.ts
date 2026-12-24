@@ -256,6 +256,23 @@ export class Js5Persistence {
         }
     }
 
+    /**
+     * Writes queued ranges now instead of after FLUSH_DELAY_MS. The page calls this on pagehide
+     * and when hidden, so a close or refresh right after a download does not lose it.
+     */
+    flushNow(): Promise<void> {
+        if (this.flushTimer !== undefined) {
+            clearTimeout(this.flushTimer);
+            this.flushTimer = undefined;
+        }
+        try {
+            return this.flush();
+        } catch (e) {
+            console.warn("[js5] Failed flushing persisted ranges:", e);
+            return Promise.resolve();
+        }
+    }
+
     flush(): Promise<void> {
         const runs = this.mergePendingRuns();
         this.pendingRuns = [];

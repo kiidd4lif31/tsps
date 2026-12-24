@@ -134,6 +134,8 @@ function resolveFile(urlPath) {
 function cacheControl(urlPath) {
     if (urlPath.startsWith("/static/")) return "public, max-age=31536000, immutable";
     if (urlPath.startsWith("/caches/")) return "public, max-age=86400";
+    // Unhashed image names (kirk-scape-login-bg.webp, water textures): reuse for a week, then revalidate.
+    if (urlPath.startsWith("/images/")) return "public, max-age=604800";
     return "no-cache"; // index.html and friends: always revalidate (cheap 304 via ETag)
 }
 
