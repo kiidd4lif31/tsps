@@ -222,7 +222,7 @@ export function WheelOfFortuneModal({ client }: { client?: OsrsClient | null }) 
     const [state, setState] = useState<WheelStatePayload | null>(null);
     const [displayLineup, setDisplayLineup] = useState<WheelPrize[]>([]);
     const [rotation, setRotation] = useState(0);
-    const [isSpinning, setIsSpinning] = useState(false);
+    const [isSpinning, setIsSpinningState] = useState(false);
     const [highlightedIndex, setHighlightedIndex] = useState<number | null>(null);
     const [winBanner, setWinBanner] = useState<{ text: string; tier: TierKey } | null>(null);
     const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -231,6 +231,10 @@ export function WheelOfFortuneModal({ client }: { client?: OsrsClient | null }) 
     const spinTimerRef = useRef<number | null>(null);
     const rotationRef = useRef<number>(0);
     const iconCacheRef = useRef<Map<string, string>>(new Map());
+    // Mirrors read inside the plugin-message subscription, which is installed once for the
+    // component's lifetime (re-subscribing on state changes used to cancel the spin-finish timer).
+    const isSpinningRef = useRef(false);
+    const displayLineupLenRef = useRef(0);
     const iconRendererRef = useRef<ItemIconRenderer | null>(null);
 
     const getItemIconUrl = useCallback(
@@ -265,6 +269,11 @@ export function WheelOfFortuneModal({ client }: { client?: OsrsClient | null }) 
         [client],
     );
 
+    const setIsSpinning = useCallback((value: boolean) => {
+        isSpinningRef.current = value;
+        setIsSpinningState(value);
+    }, []);
+
     const clearSpinTimer = useCallback(() => {
         if (spinTimerRef.current !== null) {
             window.clearTimeout(spinTimerRef.current);
@@ -278,7 +287,7 @@ export function WheelOfFortuneModal({ client }: { client?: OsrsClient | null }) 
         setOpen(false);
         setError(null);
         sendWheelAction({ action: "close" });
-    }, [clearSpinTimer]);
+    }, [clearSpinTimer, setIsSpinning]);
 
     useEffect(() => {
         const unsub = subscribePluginMessages((msg) => {
@@ -305,6 +314,7 @@ export function WheelOfFortuneModal({ client }: { client?: OsrsClient | null }) 
             if (d.type === "spin_result" && d.spin) {
                 const spin = d.spin;
                 clearSpinTimer();
+                displayLineupLenRef.current = spin.lineup.length;
                 setDisplayLineup(spin.lineup);
                 setHighlightedIndex(null);
                 setWinBanner(null);
@@ -337,19 +347,31 @@ export function WheelOfFortuneModal({ client }: { client?: OsrsClient | null }) 
             }
 
             if (d.type === "open" && Array.isArray(d.lineup) && d.lineup.length === 12) {
+                displayLineupLenRef.current = d.lineup.length;
                 setDisplayLineup(d.lineup);
                 setHighlightedIndex(null);
                 setWinBanner(null);
-            } else if (!isSpinning && displayLineup.length === 0 && Array.isArray(d.lineup)) {
+            } else if (!isSpinningRef.current && displayLineupLenRef.current === 0 && Array.isArray(d.lineup)) {
+                displayLineupLenRef.current = d.lineup.length;
                 setDisplayLineup(d.lineup);
             }
         });
 
         return () => {
-            clearSpinTimer();
             unsub();
         };
-    }, [clearSpinTimer, displayLineup.length, isSpinning]);
+        // Installed once: depending on isSpinning / displayLineup.length re-ran this effect right after
+        // a spin_result set isSpinning(true), and the old cleanup cleared the spin-finish timer, leaving
+        // the wheel stuck on "Spinning..." until the modal was closed.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [clearSpinTimer]);
+
+    useEffect(() => {
+        displayLineupLenRef.current = displayLineup.length;
+    }, [displayLineup.length]);
+
+    // Clear any pending spin-finish timer only when the modal component unmounts.
+    useEffect(() => () => clearSpinTimer(), [clearSpinTimer]);
 
     useEffect(() => {
         if (!open) return;
