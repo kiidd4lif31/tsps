@@ -218,3 +218,44 @@
         min-height: 0;
     }
 }
+
+/* "Exit fullscreen" pill (game/FullscreenExitButton.tsx), shown only while the page is in
+   fullscreen. Top centre, clear of the minimap orbs (top right) and the RuneLite sidebar arrow
+   (right edge). */
+.fullscreen-exit-button {
+    position: fixed;
+    top: calc(6px + env(safe-area-inset-top, 0px));
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 40;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px;
+    font-family: "Trebuchet MS", Verdana, Arial, sans-serif;
+    font-size: 12px;
+    line-height: 16px;
+    color: #ff981f;
+    text-shadow: 1px 1px 0 #000;
+    background: rgba(20, 17, 13, 0.72);
+    border: 1px solid #0e0c09;
+    outline: 1px solid #6f6249;
+    border-radius: 10px;
+    cursor: pointer;
+    opacity: 0.6;
+    pointer-events: auto;
+    touch-action: manipulation;
+    transition: opacity 0.15s ease;
+}
+.fullscreen-exit-button:hover,
+.fullscreen-exit-button:focus-visible {
+    color: #ffff00;
+    opacity: 1;
+}
+.fullscreen-exit-hint {
+    padding: 0 4px;
+    font-size: 10px;
+    color: #c8b890;
+    border: 1px solid #6f6249;
+    border-radius: 3px;
+}

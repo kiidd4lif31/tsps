@@ -5,6 +5,7 @@ import { TouchInputAdapter } from "./input/TouchInputAdapter";
 import type { TouchItemDrag } from "./input/TouchGestureRecognizer";
 import { ClientState } from "./ClientState";
 import { afkLogoutMinutes, minimenuLongPressMs } from "./settings/allSettingsClient";
+import { isPlainF11 } from "./settings/fullscreenExit";
 
 /**
  * OSRS internal key code mapping table.
@@ -1604,7 +1605,8 @@ export class InputManager {
         if (chatBlocked && event.key.length === 1) chatBlocked = this.activeKeyRemapper()?.isChatInputBlocked() === true;
         const tag = chatBlocked ? { chatBlocked: true as const } : undefined;
         if (this.filterInput("keyPressed", event)) return;
-        event.preventDefault();
+        // Plain F11 stays the browser's fullscreen key.
+        if (!isPlainF11(event)) event.preventDefault();
         this.idleTime = 0;
         this.lastInputTimeMs = this.nowMs();
         this.lastKeyTimeMs = this.lastInputTimeMs;
@@ -1692,7 +1694,7 @@ export class InputManager {
         this.releaseKey(keyCode, event.code);
 
         if (this.filterInput("keyReleased", event)) return;
-        event.preventDefault();
+        if (!isPlainF11(event)) event.preventDefault();
         this.idleTime = 0;
         this.lastInputTimeMs = this.nowMs();
 

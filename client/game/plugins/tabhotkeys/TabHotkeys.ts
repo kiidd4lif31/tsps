@@ -4,6 +4,7 @@ import type { ConfigManager } from "@runelite/client/config/ConfigManager";
 import { Keybind, VK_UNDEFINED } from "@runelite/client/config/Keybind";
 import type { KeyRemapper } from "../../InputManager";
 import { EnterToTypeChat } from "../../chat/EnterToTypeChat";
+import { isPlainF11 } from "../../settings/fullscreenExit";
 import {
     CHAT_LINE_PARTS, drawLockedChatLine, hasKeyListener, redrawChatLine, type WasdCameraClient,
 } from "../../input/WasdCamera";
@@ -152,7 +153,8 @@ export class TabHotkeys implements KeyRemapper {
         if (bindingTypes(Keybind.fromEvent(event)) && !locked && this.gameTextInputActive()) return false;
         const escape = event.code === "Escape" || event.key === "Escape";
         if (!event.repeat) this.client.switchTabFromHotkey(tab, escape);
-        event.preventDefault();
+        // Plain F11 stays the browser's fullscreen key.
+        if (!isPlainF11(event)) event.preventDefault();
         // Esc goes on to the game, as the Esc hotkey always has.
         if (escape) return false;
         event.stopImmediatePropagation();

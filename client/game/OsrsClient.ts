@@ -23,6 +23,14 @@ import {
     saveForegroundFps,
     viewDistanceChosen,
 } from "./settings/allSettingsClient";
+import {
+    FULLSCREEN_CHANGE_EVENT,
+    handleFullscreenEscape,
+    exitHtmlFullscreen,
+    isPlainF11,
+    isHtmlFullscreen,
+    startupFullscreenOption,
+} from "./settings/fullscreenExit";
 import { GearTextureLoader } from "../custom/items/GearTextureLoader";
 import { subscribePluginMessages } from '../network/serverConnection/domain/pluginMessages';
 import { receiveActorVisual } from '../render/gfx/ActorVisuals';
@@ -59,6 +67,7 @@ import {
 } from "../common/utils/DeviceUtil";
 import { clamp } from "../common/utils/MathUtil";
 import { MINIMAP_STATE } from "../runelite/api/gameval/VarbitID";
+import { SETTINGS_VARP_2 } from "../runelite/api/gameval/VarPlayerID";
 import {
     BLUE_FIRE,
     FIRE,
@@ -672,7 +681,8 @@ export class OsrsClient {
         [DEVICE_OPTION_FOREGROUND_FPS, loadSavedForegroundFps() || DEFAULT_FOREGROUND_FPS],
         [DEVICE_OPTION_BACKGROUND_FPS, loadSavedBackgroundFps() || DEFAULT_BACKGROUND_FPS],
         [DEVICE_OPTION_AFK_MINUTES, loadSavedAfkMinutes()],
-        [DEVICE_OPTION_FULLSCREEN, loadSavedFullscreen()],
+        // A reload always leaves fullscreen, so a saved "on" starts off (see bindFullscreen).
+        [DEVICE_OPTION_FULLSCREEN, startupFullscreenOption(loadSavedFullscreen(), isHtmlFullscreen())],
     ]);
     /** Max background FPS. Undefined keeps the hidden-tab cap of 30. 0 is Unlimited. */
     backgroundFpsLimit?: number;
@@ -4824,7 +4834,7 @@ export class OsrsClient {
     private handleHotkeys(event: KeyboardEvent): boolean {
         // An open custom panel's declared hotkeys (e.g. F1-F6) come before the side-panel keys.
         if (this.isLoggedIn() && this.customInterfaces?.handleHotkey(event)) {
-            event.preventDefault();
+            if (!isPlainF11(event)) event.preventDefault();
             event.stopImmediatePropagation();
             return true;
         }
@@ -4847,7 +4857,8 @@ export class OsrsClient {
         // A hotkey, Esc included, closes its own open side panel unless "Side panel can be
         // closed by the hotkeys" is off (script 907 binds the cache's own key handler the same way).
         this.switchTabFromHotkey(shortcut, event.key === "Escape");
-        event.preventDefault();
+        // Plain F11 stays the browser's fullscreen key.
+        if (!isPlainF11(event)) event.preventDefault();
         if (event.key === "Escape") return false;
         event.stopImmediatePropagation();
         return true;
@@ -5076,31 +5087,47 @@ export class OsrsClient {
 
     /**
      * Full screen (setting 241, device option 17). The cache script flips the option inside the
-     * click. A reload cannot enter fullscreen until the next click, and that click is left to
-     * finish first so turning the row off does not flash the window open.
+     * click. Leaving fullscreen any other way (Esc, F11, the Exit fullscreen button, the browser)
+     * turns the option and the saved choice off, and refreshes the All Settings rows so the Full
+     * screen tick follows. A reload never comes back in fullscreen, so a saved "on" is dropped at
+     * startup unless the page really is in fullscreen: the row reads off, and no later click
+     * puts the player back into fullscreen.
      */
     private bindFullscreen(): void {
         if (typeof document === "undefined") return;
-        document.addEventListener("fullscreenchange", () => {
-            if (document.fullscreenElement != null) return;
+        const onFullscreenChange = () => {
+            if (isHtmlFullscreen()) return;
             if ((this.deviceOptions.get(DEVICE_OPTION_FULLSCREEN) ?? 0) !== 1) return;
             this.deviceOptions.set(DEVICE_OPTION_FULLSCREEN, 0);
             saveFullscreen(0);
-        });
-        if (loadSavedFullscreen() !== 1 || typeof window === "undefined") return;
-        const onGesture = () => {
-            window.removeEventListener("pointerdown", onGesture, true);
-            queueMicrotask(() => this.applyFullscreen(this.deviceOptions.get(DEVICE_OPTION_FULLSCREEN) ?? 0));
+            this.refreshAllSettingsRows();
         };
-        window.addEventListener("pointerdown", onGesture, true);
+        document.addEventListener(FULLSCREEN_CHANGE_EVENT, onFullscreenChange);
+        // Before the game's own key handlers (document, capture), so Escape leaves fullscreen only.
+        if (typeof window !== "undefined") {
+            window.addEventListener("keydown", (event) => handleFullscreenEscape(event), true);
+        }
+        if (!isHtmlFullscreen() && loadSavedFullscreen() === 1) {
+            this.deviceOptions.set(DEVICE_OPTION_FULLSCREEN, 0);
+            saveFullscreen(0);
+        }
+    }
+
+    /**
+     * All Settings toggle rows (settings, 134) redraw from their onVarTransmit, which listens to
+     * the settings varps 3074 and 4823. Marks 3074 changed, as a settings change does, so a row
+     * whose value changed outside the interface (Full screen) shows it.
+     */
+    private refreshAllSettingsRows(): void {
+        markVarTransmit(SETTINGS_VARP_2);
     }
 
     private applyFullscreen(value: number): void {
         if (typeof document === "undefined") return;
-        const action = fullscreenChange(value, document.fullscreenElement != null);
+        const action = fullscreenChange(value, isHtmlFullscreen());
         const request = document.documentElement.requestFullscreen?.bind(document.documentElement);
         if (action === "enter" && request) void request().catch(() => {});
-        else if (action === "exit") void document.exitFullscreen?.().catch(() => {});
+        else if (action === "exit") exitHtmlFullscreen();
     }
 
     /** The Settings "Screen brightness" slider (device option 6, 0..100): saved, and the scene's gamma follows. */

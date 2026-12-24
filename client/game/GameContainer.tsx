@@ -27,6 +27,7 @@ import { FirstPersonPlugin } from "./plugins/firstperson/FirstPersonPlugin";
 import { ProtocolNoticeBanner } from "./ProtocolNoticeBanner";
 import type { ProtocolNotice } from "../network/serverConnection/protocolCompatibility";
 import { HiscoresLink } from "./HiscoresLink";
+import { FullscreenExitButton } from "./FullscreenExitButton";
 
 interface OsrsContainerProps {
     osrsClient: OsrsClient;
@@ -403,6 +404,7 @@ export function GameContainer({ osrsClient, protocolNotice }: OsrsContainerProps
             >
                 <div className="game-canvas-shell">
                     <HiscoresLink osrsClient={osrsClient} />
+                    <FullscreenExitButton />
                     <div className="game-canvas-stage">
                         <ProtocolNoticeBanner notice={protocolNotice} configManager={osrsClient.runeLite.configManager} />
                         {loadingBarOverlay}

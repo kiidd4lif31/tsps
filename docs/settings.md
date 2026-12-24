@@ -459,7 +459,10 @@ open. Every shake goes through `CameraShake.send`, so its row and its group's ma
   - Full screen (241) is device option 17. Script 6716 reads it and script 6073 flips it on the
     click (script 1445 allows that on this desktop client, type 10). The browser enters or leaves
     fullscreen from that click, and the choice is kept on the device. Leaving fullscreen, including
-    Esc, turns the option off. A reload cannot enter fullscreen until the next click.
+    Esc, turns the option off. Esc leaves fullscreen and does nothing else while the page is in it,
+    and an "Exit fullscreen" button at the top centre of the screen does the same. Plain F11 is left
+    to the browser. A reload comes back in a window with the option off: the saved "on" is dropped
+    instead of putting the player back into fullscreen on the next click.
   - Disable colourful fade effects (460): no capture shows a Guardians of the Rift fade with
     varbit 18132 set (the minigame's captures predate it), so its black fade follows Barracuda
     Trials' portals on the same overlay.
