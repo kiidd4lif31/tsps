@@ -120,7 +120,7 @@ const INGREDIENTS = [
   [11994, "Lava scale shard", 84, 73],
   [32362, "Marlin scales", 85, 1086],
   [26368, "Nihil dust", 85, 5867],
-  [12934, "Zulrah's scales", 87, 122],
+  [12934, "Zulrah's scales", 87, 2501],
   [27272, "Lily of the sands", 88, 1805],
   [31710, "Rainbow crab paste", 89, 972],
   [269, "Torstol", 90, 3484],
