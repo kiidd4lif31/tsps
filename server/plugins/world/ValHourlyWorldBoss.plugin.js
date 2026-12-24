@@ -6,14 +6,15 @@
  * At the top of every hour (:00 America/New_York) a World Boss rises, announced server-wide, and stays
  * for 25 minutes (gone well before the :30 hourly skilling events). Even ET hours send it to the safe
  * multi-combat field south of Barbarian Village (3068, 3397, 0); odd ET hours send the Wilderness
- * double-loot variant to the open multi-combat Wilderness (3206, 3536, 0; level 3). Only one World Boss
+ * double-loot variant to the open multi-combat Wilderness (3229, 3529, 0; level 2). Only one World Boss
  * exists at a time.
  *
  * Roster: custom copies of real bosses (custom npc definitions 50020-50024, each cloned from the boss's
  * cache definition with a "World Boss: ..." name), so the bosses' own scripts (God Wars, King Black
  * Dragon, Chaos Elemental...) never run for the copy and their normal spawns are untouched. The copy
  * stands still (no wandering), is always multi-combat, never respawns, drops nothing of its own, and
- * fights back with its own scripted melee attack on players beside it.
+ * fights back with its own scripted attack: melee on players beside it, and a themed ranged/magic
+ * projectile on players 2-16 tiles away, so it cannot be safespotted (MAR-195).
  *
  * HP: 1,500 for the first attacker, +700 for each further unique attacker, capped at 6,400 (8 attackers);
  * the added HP is added to both maximum and current HP, so earlier damage is never undone.
@@ -58,20 +59,35 @@ const BOX_CHANCE = 1 / 8;
 const COINS = 995;
 const MVP_BONUS_COINS = 250000;
 
-/** size: the boss's tile size; attackAnim: its own attack animation from npc-combat-defs / captures. */
+/**
+ * size: the boss's tile size; attackAnim: its own attack animation from npc-combat-defs / captures.
+ * range: the boss's themed ranged/magic attack used on targets 2-16 tiles away (MAR-195): style, the
+ * attack animation, and the projectile (graphic id, start delay, flight heights) as the boss's own
+ * combat script sends it (KingBlackDragon, GodWars Bandos/Armadyl/Saradomin, ChaosElemental).
+ */
 const ROSTER = [
-  { id: 50020, baseId: 239, name: "World Boss: King Black Dragon", short: "King Black Dragon", size: 5, attackAnim: 91 },
-  { id: 50021, baseId: 2215, name: "World Boss: General Graardor", short: "General Graardor", size: 4, attackAnim: 7018 },
-  { id: 50022, baseId: 3162, name: "World Boss: Kree'arra", short: "Kree'arra", size: 5, attackAnim: 6980 },
-  { id: 50023, baseId: 2205, name: "World Boss: Commander Zilyana", short: "Commander Zilyana", size: 2, attackAnim: 6967 },
-  { id: 50024, baseId: 2054, name: "World Boss: Chaos Elemental", short: "Chaos Elemental", size: 3, attackAnim: 3147 },
+  { id: 50020, baseId: 239, name: "World Boss: King Black Dragon", short: "King Black Dragon", size: 5, attackAnim: 91,
+    range: { style: "magic", anim: 84, projectile: 393, delay: 40, startHeight: 43, endHeight: 31 } }, // dragonfire
+  { id: 50021, baseId: 2215, name: "World Boss: General Graardor", short: "General Graardor", size: 4, attackAnim: 7018,
+    range: { style: "ranged", anim: 7021, projectile: 1202, delay: 31, startHeight: 0, endHeight: 0 } }, // boulder slam
+  { id: 50022, baseId: 3162, name: "World Boss: Kree'arra", short: "Kree'arra", size: 5, attackAnim: 6980,
+    range: { style: "ranged", anim: 6980, projectile: 1199, delay: 51, startHeight: 172, endHeight: 124 } }, // tornado
+  { id: 50023, baseId: 2205, name: "World Boss: Commander Zilyana", short: "Commander Zilyana", size: 2, attackAnim: 6967,
+    range: { style: "magic", anim: 6967, projectile: 1183, delay: 35, startHeight: 50, endHeight: 70 } }, // Saradomin magic bolt
+  { id: 50024, baseId: 2054, name: "World Boss: Chaos Elemental", short: "Chaos Elemental", size: 3, attackAnim: 3147,
+    range: { style: "magic", anim: 3147, projectile: 558, delay: 40, startHeight: 31, endHeight: 43 } }, // discord orb
 ];
 const ROSTER_IDS = new Set(ROSTER.map((boss) => boss.id));
 
-/** Verified open, walkable, multi-combat tiles (clipping 0 on the whole 5x5 footprint and its ring). */
+/**
+ * Verified open, walkable, multi-combat tiles (clipping 0 on the whole 5x5 footprint and its ring).
+ * Wilderness (MAR-195): moved off the mound at 3206, 3536 (terrain height varied 29 units across the
+ * footprint and its ring) to flat ground at 3229, 3529 (5 units across the footprint, 7 with the ring;
+ * the flattest open multi-combat level 2-5 tile within ~40 tiles of the old spot).
+ */
 const SPOTS = {
   safe: { key: "safe", x: 3068, y: 3397, z: 0, label: "south of Barbarian Village", wildy: false },
-  wildy: { key: "wildy", x: 3206, y: 3536, z: 0, label: "the Wilderness (level 3)", wildy: true },
+  wildy: { key: "wildy", x: 3229, y: 3529, z: 0, label: "the Wilderness (level 2)", wildy: true },
 };
 
 /** Noted supplies (stackable), so a bundle takes few inventory slots. */
@@ -85,6 +101,8 @@ const LOOT_BUNDLE = [
 
 const ATTACK_EVERY_TICKS = 4;
 const ATTACK_REACH = 1;
+/** Ranged/magic reach (MAR-195): past the 10-tile maximum of player bows and spells, so no safespot. */
+const RANGE_ATTACK_REACH = 16;
 const ATTACK_MAX_HIT = 18;
 const PENDING_TTL_MS = 7 * 24 * HOUR_MS;
 
@@ -530,40 +548,98 @@ function bossCentre(spawn) {
   return { x: spawn.spot.x + half, y: spawn.spot.y + half, z: spawn.spot.z };
 }
 
-function inReach(spawn, player) {
+function inReach(spawn, player, reach = ATTACK_REACH) {
+  return tileDistance(spawn, player) <= reach;
+}
+
+/** Chebyshev distance from the player to the boss's footprint, or Infinity on another plane. */
+function tileDistance(spawn, player) {
   const loc = player?.getLocation?.();
-  if (!loc) return false;
+  if (!loc) return Infinity;
   const px = loc.getX(), py = loc.getY(), pz = loc.getZ?.() ?? 0;
-  if (pz !== spawn.spot.z) return false;
+  if (pz !== spawn.spot.z) return Infinity;
   const s = spawn.boss.size;
   const dx = px < spawn.spot.x ? spawn.spot.x - px : px > spawn.spot.x + s - 1 ? px - (spawn.spot.x + s - 1) : 0;
   const dy = py < spawn.spot.y ? spawn.spot.y - py : py > spawn.spot.y + s - 1 ? py - (spawn.spot.y + s - 1) : 0;
-  return Math.max(dx, dy) <= ATTACK_REACH;
+  return Math.max(dx, dy);
+}
+
+function eligiblePlayer(player) {
+  if (!player || player.isRegistered?.() === false) return false;
+  return (player.getHitpoints?.() ?? 1) > 0;
+}
+
+/**
+ * Everyone the boss may hit (MAR-195): players who damaged it, plus any other online player within
+ * 16 tiles of its footprint (someone shooting it who has not landed a hit yet). No line-of-sight
+ * check: whatever a player can hit the boss from, the boss hits back.
+ */
+function attackCandidates(spawn) {
+  const seen = new Set();
+  const out = [];
+  const add = (player, attacker) => {
+    const p = onlinePlayer(usernameOf(player)) ?? player;
+    if (!eligiblePlayer(p)) return;
+    const key = usernameOf(p).toLowerCase();
+    if (seen.has(key)) return;
+    const dist = tileDistance(spawn, p);
+    if (!(dist <= RANGE_ATTACK_REACH)) return;
+    seen.add(key);
+    out.push({ key, player: p, dist, attacker });
+  };
+  for (const { player } of spawn.players.values()) add(player, true);
+  try {
+    for (const p of core()?.World?.getPlayers?.() ?? []) if (p) add(p, false);
+  } catch { /* no world */ }
+  return out;
+}
+
+/** Round-robin over the pool so every player in reach takes a turn being hit. */
+function rotateTarget(spawn, pool) {
+  pool.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  const last = spawn.lastTargetKey;
+  let pick = pool.find((c) => last == null || c.key > last);
+  if (!pick) pick = pool[0];
+  spawn.lastTargetKey = pick.key;
+  return pick;
+}
+
+function sendRangeProjectile(spawn, target) {
+  const range = spawn.boss.range;
+  try {
+    if (hooks.projectile) { hooks.projectile(spawn.npc, target, range); return; }
+    const Projectile = core()?.Projectile;
+    if (!Projectile?.createProjectile || !range) return;
+    const end = Projectile.arrivalCycles(spawn.npc, target);
+    Projectile.createProjectile(spawn.npc, target, range.projectile, range.delay, end, range.startHeight, range.endHeight)
+      .sendProjectile();
+  } catch { /* visuals only */ }
 }
 
 function attack(spawn) {
-  const candidates = [];
-  for (const { player } of spawn.players.values()) {
-    const p = onlinePlayer(usernameOf(player)) ?? player;
-    if (!p || p.isRegistered?.() === false) continue;
-    if ((p.getHitpoints?.() ?? 1) <= 0) continue;
-    if (inReach(spawn, p)) candidates.push(p);
-  }
-  if (!candidates.length) return null;
-  const target = candidates[Math.floor(rng() * candidates.length)];
+  const all = attackCandidates(spawn);
+  if (!all.length) return null;
+  // Players who damaged it come first; bystanders only when no attacker is in reach.
+  const attackers = all.filter((c) => c.attacker);
+  const pick = rotateTarget(spawn, attackers.length ? attackers : all);
+  const target = pick.player;
+  const melee = pick.dist <= ATTACK_REACH;
   const npc = spawn.npc;
   try { npc.setPositionToFace?.(target.getLocation()); } catch { /* mock */ }
   try {
     const Animation = core()?.Animation;
-    if (Animation && spawn.boss.attackAnim > 0) npc.performAnimation?.(new Animation(spawn.boss.attackAnim));
+    const anim = melee ? spawn.boss.attackAnim : (spawn.boss.range?.anim ?? spawn.boss.attackAnim);
+    if (Animation && anim > 0) npc.performAnimation?.(new Animation(anim));
   } catch { /* mock */ }
+  if (!melee) sendRangeProjectile(spawn, target);
+  // Same 0-18 roll as before for melee and ranged/magic alike (direct hit, no protection-prayer stage).
   const damage = randInt(0, ATTACK_MAX_HIT);
   try {
     const { HitDamage, HitMask } = core() ?? {};
     if (hooks.hit) hooks.hit(target, damage);
     else if (HitDamage && HitMask) target.getCombat?.()?.getHitQueue?.()?.addPendingDamage?.([new HitDamage(damage, damage > 0 ? HitMask.RED : HitMask.BLUE)]);
   } catch { /* mock */ }
-  return { target, damage };
+  return { target, damage, style: melee ? "melee" : (spawn.boss.range?.style ?? "ranged"), distance: pick.dist };
 }
 
 // ---- Ticking & schedule --------------------------------------------------------------------------
@@ -792,9 +868,9 @@ module.exports = {
   },
   _test: {
     SWITCH, ROSTER, ROSTER_IDS, SPOTS, BASE_HP, HP_PER_EXTRA_ATTACKER, MAX_HP, LIFETIME_MS, THRESHOLD_FLAT, THRESHOLD_FRACTION,
-    BOX_CHANCE, BOSS_MYSTERY_BOX, LOOT_BUNDLE, MVP_BONUS_COINS, ATTACK_MAX_HIT, TOP_RECAP_SIZE,
+    BOX_CHANCE, BOSS_MYSTERY_BOX, LOOT_BUNDLE, MVP_BONUS_COINS, ATTACK_MAX_HIT, RANGE_ATTACK_REACH, TOP_RECAP_SIZE,
     isEnabled, etParts, hourKey, msUntilNextHour, variantForHour, rosterForHour, hpFor, thresholdFor, customRows, registerDefinitions,
-    spawnBoss, despawnBoss, bossKilled, npcDied, recordDamage, scaleHp, rewardSpawn, tick, checkSchedule, attack, inReach,
+    spawnBoss, despawnBoss, bossKilled, npcDied, recordDamage, scaleHp, rewardSpawn, tick, checkSchedule, attack, inReach, tileDistance,
     topDamageRanking, topDamageRecapLine, sendTopDamageRecap,
     command, statusLines, teleportCommand, login, claimDrops, onStartup, onShutdown, startClock, stopClock, landingFor, isWorldBossNpc,
     getActive: () => active,

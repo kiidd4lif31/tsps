@@ -618,3 +618,255 @@ test("top-3 recap: the next spawn starts with a fresh ranking", (t) => {
   assert.equal(result.topRecap, "<col=ff0000>[World Boss]</col> Top damage: 1. Fresh (1,234).");
   assert.equal(recapsOf(old1).length + recapsOf(old2).length, 0, "previous spawn's participants get nothing new");
 });
+
+// ---- MAR-195: no safespots, Wilderness spawn off the mound ---------------------------------------
+
+const { CacheMaps } = require("../dist/game/cache/CacheMaps");
+
+/** Ground-plane terrain heights from the cache map files (null = procedurally generated, flat-ish noise). */
+function terrainHeights(x0, x1, y0, y1) {
+  const out = new Map();
+  for (let rx = x0 >> 6; rx <= x1 >> 6; rx++) {
+    for (let ry = y0 >> 6; ry <= y1 >> 6; ry++) {
+      const reg = CacheMaps.getRegion((rx << 8) | ry);
+      if (!reg) continue;
+      const b = Buffer.from(reg.terrainData);
+      let p = 0;
+      const u8 = () => b[p++];
+      const u16 = () => { const v = b.readUInt16BE(p); p += 2; return v; };
+      for (let lvl = 0; lvl < 4; lvl++) {
+        for (let x = 0; x < 64; x++) {
+          for (let y = 0; y < 64; y++) {
+            while (true) {
+              const v = u16();
+              if (v === 0) { if (lvl === 0) out.set((rx * 64 + x) + "," + (ry * 64 + y), null); break; }
+              if (v === 1) { let h = u8(); if (h === 1) h = 0; if (lvl === 0) out.set((rx * 64 + x) + "," + (ry * 64 + y), h); break; }
+              if (v <= 49) u16();
+            }
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+
+// OSRS procedural terrain height (used where the map stores no explicit height).
+// rs/MathConstants.ts
+const TAU = Math.PI * 2;
+const RS_TO_RADIANS = TAU / 2048;
+const RS_TO_DEGREES = RS_TO_RADIANS * 180 / Math.PI;
+const DEGREES_TO_RADIANS = Math.PI / 180;
+function initBitMasks() {
+  const masks = new Int32Array(32);
+  let value = 2;
+  for (let i = 0; i < 32; i++) {
+    masks[i] = value - 1;
+    value += value;
+  }
+  return masks;
+}
+const BIT_MASKS = initBitMasks();
+const SINE = new Int32Array(2048);
+const COSINE = new Int32Array(2048);
+const CIRCULAR_ANGLE = 2048;
+const ANGULAR_RATIO = 360 / CIRCULAR_ANGLE;
+const ANGULAR_RATIO_RADIANS = ANGULAR_RATIO * DEGREES_TO_RADIANS;
+for (let i = 0; i < 2048; i++) {
+  SINE[i] = 65536 * Math.sin(i * ANGULAR_RATIO_RADIANS) | 0;
+  COSINE[i] = 65536 * Math.cos(i * ANGULAR_RATIO_RADIANS) | 0;
+}
+const SINE_LARGE = new Int32Array(16384);
+const COSINE_LARGE = new Int32Array(16384);
+const d = 3834951969714103e-19;
+for (let i = 0; i < 16384; i++) {
+  SINE_LARGE[i] = 16384 * Math.sin(i * d);
+  COSINE_LARGE[i] = 16384 * Math.cos(i * d);
+}
+
+// rs/util/HeightCalc.ts
+function interpolate(i, i_4_, i_5_, freq) {
+  const i_8_ = 65536 - COSINE[i_5_ * 1024 / freq] >> 1;
+  return (i_8_ * i_4_ >> 16) + ((65536 - i_8_) * i >> 16);
+}
+function noise(x, y) {
+  let n = y * 57 + x;
+  n = n << 13 ^ n;
+  const n2 = Math.imul(n, Math.imul(Math.imul(n, n), 15731) + 789221) + 1376312589 & 2147483647;
+  return n2 >> 19 & 255;
+}
+function smoothedNoise1(x, y) {
+  const corners = noise(x - 1, y - 1) + noise(x + 1, y - 1) + noise(x - 1, y + 1) + noise(x + 1, y + 1);
+  const sides = noise(x - 1, y) + noise(x + 1, y) + noise(x, y - 1) + noise(x, y + 1);
+  const center = noise(x, y);
+  return (center / 4 | 0) + (sides / 8 | 0) + (corners / 16 | 0);
+}
+function interpolateNoise(x, y, freq) {
+  const intX = x / freq | 0;
+  const fracX = x & freq - 1;
+  const intY = y / freq | 0;
+  const fracY = y & freq - 1;
+  const v1 = smoothedNoise1(intX, intY);
+  const v2 = smoothedNoise1(intX + 1, intY);
+  const v3 = smoothedNoise1(intX, intY + 1);
+  const v4 = smoothedNoise1(intX + 1, intY + 1);
+  const i1 = interpolate(v1, v2, fracX, freq);
+  const i2 = interpolate(v3, v4, fracX, freq);
+  return interpolate(i1, i2, fracY, freq);
+}
+function generateHeight(x, y) {
+  let n = interpolateNoise(x + 45365, y + 91923, 4) - 128 + (interpolateNoise(x + 10294, y + 37821, 2) - 128 >> 1) + (interpolateNoise(x, y, 1) - 128 >> 2);
+  n = (0.3 * n | 0) + 35;
+  if (n < 10) {
+    n = 10;
+  } else if (n > 60) {
+    n = 60;
+  }
+  return n;
+}
+
+// ../../mar195/h.ts
+
+function proceduralHeight(x, y) { return generateHeight(x + 932731, y + 556238); }
+
+function heightVariance(heights, sx, sy, from, to) {
+  const hs = [];
+  for (let dx = from; dx <= to; dx++) {
+    for (let dy = from; dy <= to; dy++) {
+      let h = heights.get((sx + dx) + "," + (sy + dy));
+      if (h === null) h = proceduralHeight(sx + dx, sy + dy);
+      assert.notEqual(h, undefined, "explicit terrain height at " + (sx + dx) + "," + (sy + dy));
+      hs.push(h);
+    }
+  }
+  return Math.max(...hs) - Math.min(...hs);
+}
+
+function combatSetup(t) {
+  setup(t);
+  const hits = [];
+  const shots = [];
+  T.setHooks({
+    spawnNpc: (def) => { const npc = makeNpc(def); spawned.push({ def, npc }); return npc; },
+    removeNpc: (npc) => npc.remove(),
+    hit: (target, damage) => hits.push({ target, damage }),
+    projectile: (npc, target, range) => shots.push({ npc, target, range }),
+  });
+  return { hits, shots };
+}
+
+test("MAR-195: every hourly world boss hits attackers 2-16 tiles away with its themed ranged/magic projectile", (t) => {
+  for (const boss of T.ROSTER) {
+    for (const variant of ["safe", "wildy"]) {
+      const { hits, shots } = combatSetup(t);
+      assert.equal(T.spawnBoss(variant, { boss, force: true }).ok, true);
+      const spawn = T.getActive();
+      const spot = spawn.spot;
+      // 10 tiles past the footprint edge: Bowfa / Twisted bow distance.
+      const archer = makePlayer("Archer" + boss.id + variant, { x: spot.x + boss.size - 1 + 10, y: spot.y });
+      hit(archer, spawn.npc, 200);
+      const result = T.attack(spawn);
+      assert.ok(result, boss.short + " " + variant + " attacks at 10 tiles");
+      assert.equal(result.target, archer);
+      assert.equal(result.distance, 10);
+      assert.equal(result.style, boss.range.style);
+      assert.notEqual(result.style, "melee");
+      assert.ok(result.damage >= 0 && result.damage <= T.ATTACK_MAX_HIT, "0-18 damage");
+      assert.equal(hits.length, 1);
+      assert.equal(shots.length, 1, "one projectile");
+      assert.equal(shots[0].range.projectile, boss.range.projectile);
+      assert.ok(boss.range.projectile > 0);
+      T.despawnBoss("timeout");
+    }
+  }
+  assert.equal(T.RANGE_ATTACK_REACH, 16);
+});
+
+test("MAR-195: 16 tiles is still hit, 17 tiles is out of reach; nearby non-attackers within 16 are hit too", (t) => {
+  const boss = T.ROSTER.find((b) => b.id === 50024);
+  let { hits } = combatSetup(t);
+  T.spawnBoss("wildy", { boss, force: true });
+  let spawn = T.getActive();
+  const edge = spawn.spot.x + boss.size - 1;
+  const far = makePlayer("Far", { x: edge + 16, y: spawn.spot.y });
+  hit(far, spawn.npc, 50);
+  assert.equal(T.attack(spawn).distance, 16);
+  T.despawnBoss("timeout");
+
+  ({ hits } = combatSetup(t));
+  T.spawnBoss("wildy", { boss, force: true });
+  spawn = T.getActive();
+  const tooFar = makePlayer("TooFar", { x: edge + 17, y: spawn.spot.y });
+  hit(tooFar, spawn.npc, 50);
+  assert.equal(T.attack(spawn), null, "17 tiles away is not hit");
+  assert.equal(hits.length, 0);
+
+  // A player standing 8 tiles away who has not landed damage yet is still attacked.
+  const lurker = makePlayer("Lurker", { x: edge + 8, y: spawn.spot.y });
+  const r = T.attack(spawn);
+  assert.ok(r && r.target === lurker && r.style !== "melee");
+  T.despawnBoss("timeout");
+});
+
+test("MAR-195: adjacent players still take the melee hit (no projectile), and targets rotate fairly", (t) => {
+  for (const boss of T.ROSTER) {
+    const { hits, shots } = combatSetup(t);
+    T.spawnBoss("safe", { boss, force: true });
+    const spawn = T.getActive();
+    const melee = makePlayer("Melee" + boss.id, { x: spawn.spot.x, y: spawn.spot.y - 1 });
+    hit(melee, spawn.npc, 100);
+    const r = T.attack(spawn);
+    assert.equal(r.target, melee);
+    assert.equal(r.style, "melee", boss.short + " melee beside it");
+    assert.equal(r.distance, 1);
+    assert.equal(shots.length, 0);
+    assert.equal(hits.length, 1);
+    assert.equal(T.inReach(spawn, melee), true);
+    T.despawnBoss("timeout");
+  }
+
+  const { hits } = combatSetup(t);
+  const boss = T.ROSTER[0];
+  T.spawnBoss("safe", { boss, force: true });
+  const spawn = T.getActive();
+  const edge = spawn.spot.x + boss.size - 1;
+  const a = makePlayer("Aaa", { x: edge + 10, y: spawn.spot.y });
+  const b = makePlayer("Bbb", { x: spawn.spot.x, y: spawn.spot.y - 1 });
+  const c = makePlayer("Ccc", { x: spawn.spot.x + 2, y: spawn.spot.y + boss.size + 6 });
+  for (const p of [a, b, c]) hit(p, spawn.npc, 100);
+  const targets = [];
+  for (let i = 0; i < 6; i++) targets.push(T.attack(spawn).target.name);
+  assert.deepEqual(targets, ["Aaa", "Bbb", "Ccc", "Aaa", "Bbb", "Ccc"]);
+  assert.equal(hits.length, 6);
+  T.despawnBoss("timeout");
+});
+
+test("MAR-195: world bosses stay anchored (scripted movement, wander radius 0)", (t) => {
+  setup(t);
+  for (const variant of ["safe", "wildy"]) {
+    T.spawnBoss(variant, { force: true });
+    assert.equal(spawned[spawned.length - 1].def.wanderRadius, 0);
+    assert.equal(T.getActive().npc.flags.scripted, true);
+    T.despawnBoss("timeout");
+  }
+  const src = fs.readFileSync(PLUGIN_FILE, "utf8");
+  assert.match(src, /npc\.setScriptedMovement\?\.\(true\)/);
+});
+
+test("MAR-195: the Wilderness spawn is off the mound on flat, open, multi-combat level 2 ground", () => {
+  const w = T.SPOTS.wildy;
+  assert.deepEqual([w.x, w.y, w.z], [3229, 3529, 0]);
+  RegionManager.loadMapFiles(w.x, w.y);
+  for (let dx = -1; dx <= 5; dx++) {
+    for (let dy = -1; dy <= 5; dy++) {
+      if (dx === 5 && dy === 5) continue;
+      assert.equal(RegionManager.getClipping(w.x + dx, w.y + dy, 0, null), 0, "open " + (w.x + dx) + "," + (w.y + dy));
+      assert.equal(Wilderness.isMulti(w.x + dx, w.y + dy, 0), true);
+      assert.equal(Wilderness.levelAt(w.x + dx, w.y + dy), 2);
+    }
+  }
+  const heights = terrainHeights(3200, 3240, 3523, 3545);
+  assert.ok(heightVariance(heights, w.x, w.y, 0, 4) <= 5, "flat 5x5 footprint");
+  assert.ok(heightVariance(heights, w.x, w.y, -1, 5) <= 7, "flat footprint plus melee ring");
+  assert.ok(heightVariance(heights, 3206, 3536, -1, 5) >= 20, "old mound spot was steep");
+});
