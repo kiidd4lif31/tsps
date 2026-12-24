@@ -442,3 +442,179 @@ test("boss death through the death hook pays rewards once and removes the boss",
   T.npcDied({ npc });
   assert.equal(p.inv.getAmount(995), coins, "no double payout");
 });
+
+
+// ---- Top-3 damage recap (MAR-188) ------------------------------------------------------------------
+
+const RECAP = /Top damage:/;
+const recapsOf = (p) => p.messages.filter((m) => RECAP.test(m));
+
+test("top-3 recap: 4+ participants see only the top 3 with comma-formatted damage, in the World Boss style", (t) => {
+  setup(t);
+  T.spawnBoss("safe");
+  const spawn = T.getActive();
+  const npc = spawn.npc;
+  const alice = makePlayer("Alice"), bob = makePlayer("Bob"), carol = makePlayer("Carol"), dave = makePlayer("Dave"), eve = makePlayer("Eve");
+  hit(dave, npc, 400);
+  hit(alice, npc, 1240);
+  hit(eve, npc, 90);
+  hit(bob, npc, 980);
+  hit(carol, npc, 615);
+  const result = T.bossKilled(spawn);
+  const expected = "<col=ff0000>[World Boss]</col> Top damage: 1. Alice (1,240), 2. Bob (980), 3. Carol (615).";
+  assert.equal(result.topRecap, expected);
+  assert.equal(T.TOP_RECAP_SIZE, 3);
+  for (const p of [alice, bob, carol, dave, eve]) assert.deepEqual(recapsOf(p), [expected], p.name + " gets the recap once");
+  assert.doesNotMatch(expected, /Dave|Eve/, "4th and 5th are not listed");
+  // Existing defeat announcement is unchanged and still names the MVP.
+  assert.ok(alice.messages.some((m) => /has been defeated! MVP: Alice with 1,240 damage/.test(m)));
+  assert.equal(result.mvp, "alice");
+  assert.equal(spawn.damage.size, 0, "damage map cleared for the next spawn");
+  assert.equal(spawn.players.size, 0, "participant map cleared for the next spawn");
+});
+
+test("top-3 recap: goes only to participants, never to bystanders or server-wide", (t) => {
+  setup(t);
+  T.spawnBoss("safe");
+  const spawn = T.getActive();
+  const fighter = makePlayer("Fighter");
+  const lowFighter = makePlayer("LowFighter");
+  const bystander = makePlayer("Bystander");
+  hit(fighter, spawn.npc, 700);
+  hit(lowFighter, spawn.npc, 20); // below the loot threshold, still a participant
+  T.bossKilled(spawn);
+  assert.equal(recapsOf(fighter).length, 1);
+  assert.equal(recapsOf(lowFighter).length, 1, "below-threshold participant still sees the recap");
+  assert.equal(recapsOf(bystander).length, 0, "bystander never gets the recap");
+  assert.ok(bystander.messages.some((m) => /has been defeated!/.test(m)), "existing server-wide defeat line unchanged");
+});
+
+test("top-3 recap: 1 or 2 participants list only actual entries; no damage means no recap", (t) => {
+  setup(t);
+  T.spawnBoss("safe");
+  let spawn = T.getActive();
+  const solo = makePlayer("Solo");
+  hit(solo, spawn.npc, 1500);
+  let result = T.bossKilled(spawn);
+  assert.equal(result.topRecap, "<col=ff0000>[World Boss]</col> Top damage: 1. Solo (1,500).");
+
+  T.spawnBoss("safe");
+  spawn = T.getActive();
+  const duo1 = makePlayer("DuoOne"), duo2 = makePlayer("DuoTwo");
+  hit(duo2, spawn.npc, 300);
+  hit(duo1, spawn.npc, 640);
+  result = T.bossKilled(spawn);
+  assert.equal(result.topRecap, "<col=ff0000>[World Boss]</col> Top damage: 1. DuoOne (640), 2. DuoTwo (300).");
+
+  // Boss removed without anyone dealing damage: no recap line for anyone.
+  T.spawnBoss("safe");
+  spawn = T.getActive();
+  const watcher = makePlayer("Watcher");
+  watcher.messages.length = 0;
+  result = T.bossKilled(spawn);
+  assert.equal(result.topRecap, null);
+  assert.equal(T.topDamageRecapLine(spawn), null);
+  assert.equal(recapsOf(watcher).length, 0);
+});
+
+test("top-3 recap: players with 0 damage are excluded from the ranking and get nothing", (t) => {
+  setup(t);
+  T.spawnBoss("safe");
+  const spawn = T.getActive();
+  const a = makePlayer("ZeroA"), zero = makePlayer("ZeroGuy"), b = makePlayer("ZeroB");
+  hit(a, spawn.npc, 500);
+  hit(b, spawn.npc, 250);
+  hit(zero, spawn.npc, 0); // ignored by recordDamage
+  spawn.damage.set("zeroguy", 0); // even if a 0 entry existed, it is not ranked
+  spawn.players.set("zeroguy", { name: "ZeroGuy", player: zero });
+  const result = T.bossKilled(spawn);
+  assert.equal(result.topRecap, "<col=ff0000>[World Boss]</col> Top damage: 1. ZeroA (500), 2. ZeroB (250).");
+  assert.equal(recapsOf(zero).length, 0);
+});
+
+test("top-3 recap: ties are deterministic (first to deal damage ranks higher, same as the MVP) and repeatable", (t) => {
+  setup(t);
+  const run = () => {
+    T.spawnBoss("safe");
+    const spawn = T.getActive();
+    const npc = spawn.npc;
+    const zed = makePlayer("Zed"), amy = makePlayer("Amy"), mid = makePlayer("Mid"), late = makePlayer("Late");
+    hit(zed, npc, 300); // Zed reached 300 before Amy
+    hit(amy, npc, 300);
+    hit(mid, npc, 800);
+    hit(late, npc, 300);
+    hit(zed, npc, 0);
+    const result = T.bossKilled(spawn);
+    return { result, zed, amy };
+  };
+  const first = run();
+  assert.equal(first.result.topRecap, "<col=ff0000>[World Boss]</col> Top damage: 1. Mid (800), 2. Zed (300), 3. Amy (300).");
+  assert.equal(first.result.mvp, "mid");
+  const second = run();
+  assert.equal(second.result.topRecap, first.result.topRecap, "same inputs give the same order");
+
+  // Tie for the MVP itself: the earlier attacker is MVP and is listed first.
+  T.spawnBoss("safe");
+  const spawn = T.getActive();
+  const p1 = makePlayer("First"), p2 = makePlayer("Second");
+  hit(p1, spawn.npc, 450);
+  hit(p2, spawn.npc, 450);
+  const result = T.bossKilled(spawn);
+  assert.equal(result.mvp, "first");
+  assert.equal(result.topRecap, "<col=ff0000>[World Boss]</col> Top damage: 1. First (450), 2. Second (450).");
+});
+
+test("top-3 recap: a disconnected participant stays listed by saved name and never breaks messaging", (t) => {
+  setup(t);
+  T.spawnBoss("safe");
+  let spawn = T.getActive();
+  const npc = spawn.npc;
+  const online = makePlayer("Online");
+  const gone = makePlayer("GoneTop");
+  const broken = makePlayer("Broken");
+  const low = makePlayer("LowOnline");
+  hit(gone, npc, 1100);
+  hit(online, npc, 900);
+  hit(broken, npc, 700);
+  hit(low, npc, 50);
+  gone.registered = false; // logged out before the kill
+  broken.sendMessage = () => { throw new Error("channel closed"); };
+  let result;
+  assert.doesNotThrow(() => { result = T.bossKilled(spawn); });
+  const expected = "<col=ff0000>[World Boss]</col> Top damage: 1. GoneTop (1,100), 2. Online (900), 3. Broken (700).";
+  assert.equal(result.topRecap, expected);
+  assert.deepEqual(recapsOf(online), [expected]);
+  assert.deepEqual(recapsOf(low), [expected], "later participants still get it after a broken one");
+  assert.equal(recapsOf(gone).length, 0, "offline participant is not messaged");
+  assert.ok(T.getPending().has("gonetop"), "offline qualifier still owed loot as before");
+  assert.equal(result.mvp, "gonetop", "offline top dealer still MVP as before");
+
+  // A participant whose stored name is missing falls back to the lower-case key instead of crashing.
+  T.spawnBoss("safe");
+  spawn = T.getActive();
+  const nameless = makePlayer("Nameless");
+  hit(nameless, spawn.npc, 200);
+  spawn.players.set("nameless", { player: nameless });
+  assert.equal(T.topDamageRecapLine(spawn), "<col=ff0000>[World Boss]</col> Top damage: 1. nameless (200).");
+  T.despawnBoss("admin");
+});
+
+test("top-3 recap: the next spawn starts with a fresh ranking", (t) => {
+  setup(t);
+  T.spawnBoss("safe");
+  let spawn = T.getActive();
+  const old1 = makePlayer("OldOne"), old2 = makePlayer("OldTwo");
+  hit(old1, spawn.npc, 900);
+  hit(old2, spawn.npc, 800);
+  T.bossKilled(spawn);
+
+  T.spawnBoss("wildy");
+  spawn = T.getActive();
+  assert.equal(spawn.damage.size, 0);
+  const fresh = makePlayer("Fresh");
+  old1.messages.length = 0; old2.messages.length = 0;
+  hit(fresh, spawn.npc, 1234);
+  const result = T.bossKilled(spawn);
+  assert.equal(result.topRecap, "<col=ff0000>[World Boss]</col> Top damage: 1. Fresh (1,234).");
+  assert.equal(recapsOf(old1).length + recapsOf(old2).length, 0, "previous spawn's participants get nothing new");
+});

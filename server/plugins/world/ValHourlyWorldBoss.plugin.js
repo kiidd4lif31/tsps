@@ -27,6 +27,11 @@
  * Commands: ::wb / ::worldboss (status), ::wb tp / ::worldboss tp (teleport; the Wilderness variant asks
  * for a Wilderness confirmation first), ::wb spawn [safe|wildy] and ::wb despawn (administrators).
  *
+ * Top-3 recap (MAR-188): when the boss is defeated, every participant (anyone who dealt damage > 0) who is
+ * online gets one line with the top 3 damage dealers, e.g.
+ * "[World Boss] Top damage: 1. Alice (1,240), 2. Bob (980), 3. Carol (615)." Participants only, never a
+ * server-wide broadcast. Disconnected participants stay listed by the name saved when they hit the boss.
+ *
  * Switch "Val:hourlyWorldBoss": unset in world.json; ON live outside node --test, OFF under node --test;
  * an explicit boolean in world.json / world.local.json wins.
  */
@@ -420,6 +425,50 @@ function giveRewards(player, rewards, header) {
   try { api?.emitCustomEvent?.("persistence:save", { player, reason: "world-boss" }); } catch { /* mock */ }
 }
 
+// ---- Top-3 damage recap --------------------------------------------------------------------------
+
+const TOP_RECAP_SIZE = 3;
+
+/**
+ * Top damage dealers of a spawn: damage > 0 only, highest first; ties go to whoever dealt damage first
+ * (Map insertion order, kept by the stable sort, the same rule the MVP uses), then username A-Z.
+ */
+function topDamageRanking(spawn) {
+  return [...spawn.damage.entries()]
+    .map(([key, dmg], order) => ({ key, dmg: Number(dmg), order }))
+    .filter((e) => e.dmg > 0)
+    .sort((a, b) => b.dmg - a.dmg || a.order - b.order || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+    .map(({ key, dmg }) => ({ key, dmg, name: String(spawn.players.get(key)?.name || key) }));
+}
+
+/** "[World Boss] Top damage: 1. Alice (1,240), 2. Bob (980), 3. Carol (615)." or null with no damage. */
+function topDamageRecapLine(spawn) {
+  const top = topDamageRanking(spawn).slice(0, TOP_RECAP_SIZE);
+  if (!top.length) return null;
+  return "<col=ff0000>[World Boss]</col> Top damage: " +
+    top.map((e, i) => (i + 1) + ". " + e.name + " (" + Math.floor(e.dmg).toLocaleString("en-US") + ")").join(", ") + ".";
+}
+
+/** Sends the recap to online participants only (never broadcast). Returns the line, or null. */
+function sendTopDamageRecap(spawn) {
+  try {
+    const line = topDamageRecapLine(spawn);
+    if (!line) return null;
+    for (const { key, name } of topDamageRanking(spawn)) {
+      try {
+        // Same lookup the reward payout uses for qualifiers.
+        const stored = spawn.players.get(key)?.player;
+        const p = onlinePlayer(name) ?? (stored?.isRegistered?.() !== false ? stored : null);
+        if (p) tell(p, line);
+      } catch { /* one bad participant never blocks the others */ }
+    }
+    return line;
+  } catch (error) {
+    console.error("[ValHourlyWorldBoss] top damage recap failed:", error?.message ?? error);
+    return null;
+  }
+}
+
 function rewardSpawn(spawn, killer) {
   const multiplier = spawn.wildy ? 2 : 1;
   const rolls = spawn.wildy ? 2 : 1;
@@ -461,7 +510,8 @@ function rewardSpawn(spawn, killer) {
   broadcast("<col=ff0000>[World Boss]</col> " + spawn.boss.name + (spawn.wildy ? " (Wilderness double-loot)" : "") + " has been defeated! MVP: " + mvpName +
     " with " + Math.floor(ranked[0]?.[1] ?? 0).toLocaleString("en-US") + " damage. " + qualifiers.length + " of " + ranked.length + " participants earned loot." +
     (boxWinners.length ? " Boss mystery box winners: " + boxWinners.join(", ") + "!" : ""));
-  return { threshold, qualifiers: qualifiers.map(([k]) => k), mvp: mvpKey, participants: ranked.length, boxWinners };
+  const topRecap = sendTopDamageRecap(spawn);
+  return { threshold, qualifiers: qualifiers.map(([k]) => k), mvp: mvpKey, participants: ranked.length, boxWinners, topRecap };
 }
 
 function login({ player } = {}) {
@@ -742,9 +792,10 @@ module.exports = {
   },
   _test: {
     SWITCH, ROSTER, ROSTER_IDS, SPOTS, BASE_HP, HP_PER_EXTRA_ATTACKER, MAX_HP, LIFETIME_MS, THRESHOLD_FLAT, THRESHOLD_FRACTION,
-    BOX_CHANCE, BOSS_MYSTERY_BOX, LOOT_BUNDLE, MVP_BONUS_COINS, ATTACK_MAX_HIT,
+    BOX_CHANCE, BOSS_MYSTERY_BOX, LOOT_BUNDLE, MVP_BONUS_COINS, ATTACK_MAX_HIT, TOP_RECAP_SIZE,
     isEnabled, etParts, hourKey, msUntilNextHour, variantForHour, rosterForHour, hpFor, thresholdFor, customRows, registerDefinitions,
     spawnBoss, despawnBoss, bossKilled, npcDied, recordDamage, scaleHp, rewardSpawn, tick, checkSchedule, attack, inReach,
+    topDamageRanking, topDamageRecapLine, sendTopDamageRecap,
     command, statusLines, teleportCommand, login, claimDrops, onStartup, onShutdown, startClock, stopClock, landingFor, isWorldBossNpc,
     getActive: () => active,
     getPending: () => pendingRewards,
