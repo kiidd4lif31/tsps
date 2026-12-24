@@ -448,3 +448,214 @@ test("Add Spins deducts 10M coins through the real ItemContainer API (delete(id,
   assert.equal(p2.inv.getAmount(W.COINS), 0);
   assert.equal(p2.bank0.getAmount(W.COINS), 14_000_000);
 });
+
+// --- Owner command ::givespins (MAR-193) ---
+
+function withRights(p, rightsId) {
+  p.getRights = () => ({ getId: () => rightsId });
+  return p;
+}
+
+function setupGiftHarness(t, switchValue = true) {
+  const h = setupHarness(t, switchValue);
+  const players = [];
+  h.registrations = [];
+  const registered = new Map();
+  const mockApi = {
+    core: {
+      World: {
+        sendMessage: (m) => { h.broadcasts.push(String(m)); },
+        getPlayerByName: (name) => {
+          const key = String(name).trim().replace(/_/g, " ").toLowerCase();
+          return players.find((p) => p.getUsername().replace(/_/g, " ").toLowerCase() === key);
+        },
+        getPlayers: () => players,
+      },
+      Bank: { BANK_SEARCH_TAB_INDEX: 9, getTabForItem: () => 0 },
+      PlayerRights: { OWNER: { getId: () => 3 } },
+    },
+    persistAttribute: (name, def) => { h.persisted.push({ name, def }); },
+    registerCommand: (name, fn, rights, desc) => { registered.set(name, fn); h.registrations.push({ name, rights, desc }); },
+    onCustomEvent: () => {},
+    onPlayerLogout: () => {},
+  };
+  Wheel.register(mockApi);
+  h.players = players;
+  h.give = (sender, ...args) => registered.get("givespins")({ player: sender, parts: ["givespins", ...args] });
+  return h;
+}
+
+test("::givespins is registered as an owner-only command", (t) => {
+  const h = setupGiftHarness(t, true);
+  const reg = h.registrations.find((r) => r.name === "givespins");
+  assert.ok(reg, "givespins registered");
+  assert.equal(reg.rights?.getId?.(), 3, "registered with PlayerRights.OWNER");
+});
+
+test("::givespins 5 gives the owner 5 spins for free, no daily-cap count, and refreshes the wheel UI", (t) => {
+  const h = setupGiftHarness(t, true);
+  const owner = withRights(makePlayer("Val", { totalLevel: 2000, invCoins: 0 }), 3);
+  h.players.push(owner);
+  h.give(owner, "5");
+  const st = W.getAndSyncState(owner);
+  assert.equal(st.giftedSpins, 5);
+  assert.equal(st.paidSpins, 0);
+  assert.equal(st.paidBoughtToday, 0, "does not count toward the 7/day paid cap");
+  assert.equal(owner.inv.getAmount(W.COINS), 0, "no coins charged");
+  assert.ok(owner.messages.some((m) => /gave yourself 5/.test(m) && /6 spins/.test(m)), owner.messages.join(" | "));
+  const last = owner.packets[owner.packets.length - 1];
+  assert.ok(last, "wheel state packet pushed");
+  assert.equal(last.type, "state");
+  assert.equal(last.spinsAvailable, 6);
+  assert.equal(last.paidSpins, 5, "gifted spins are shown inside paidSpins for the existing UI");
+});
+
+test("::givespins <player> <amount> gives another online player spins, case-insensitive, and notifies both", (t) => {
+  const h = setupGiftHarness(t, true);
+  const owner = withRights(makePlayer("Val", { totalLevel: 2000 }), 4);
+  const alice = makePlayer("Alice", { totalLevel: 1500, invCoins: 0 });
+  h.players.push(owner, alice);
+  h.give(owner, "aLiCe", "3");
+  assert.equal(W.getAndSyncState(alice).giftedSpins, 3);
+  assert.equal(W.getAndSyncState(owner).giftedSpins, 0, "sender unaffected");
+  assert.ok(owner.messages.some((m) => /Gave Alice 3/.test(m) && /4 spins/.test(m)), owner.messages.join(" | "));
+  assert.ok(alice.messages.some((m) => /gave you 3/.test(m) && /4 spins/.test(m)), alice.messages.join(" | "));
+  assert.equal(alice.packets[alice.packets.length - 1]?.spinsAvailable, 4);
+  assert.equal(alice.inv.getAmount(W.COINS), 0);
+});
+
+test("::givespins supports multi-word player names", (t) => {
+  const h = setupGiftHarness(t, true);
+  const owner = withRights(makePlayer("Val", { totalLevel: 2000 }), 3);
+  const bob = makePlayer("Bob Smith Jr", { totalLevel: 1500 });
+  h.players.push(owner, bob);
+  h.give(owner, "bob", "smith", "jr", "2");
+  assert.equal(W.getAndSyncState(bob).giftedSpins, 2);
+  h.give(owner, "Bob_Smith_Jr", "1");
+  assert.equal(W.getAndSyncState(bob).giftedSpins, 3, "underscores accepted too");
+});
+
+test("::givespins to an offline/unknown player reports clearly and changes nothing", (t) => {
+  const h = setupGiftHarness(t, true);
+  const owner = withRights(makePlayer("Val", { totalLevel: 2000 }), 3);
+  h.players.push(owner);
+  h.give(owner, "Ghost", "3");
+  assert.ok(owner.messages.some((m) => /"Ghost" is not online/.test(m)), owner.messages.join(" | "));
+  assert.equal(W.getAndSyncState(owner).giftedSpins, 0);
+});
+
+test("::givespins rejects invalid, non-positive, fractional and over-limit amounts", (t) => {
+  const h = setupGiftHarness(t, true);
+  const owner = withRights(makePlayer("Val", { totalLevel: 2000 }), 3);
+  const alice = makePlayer("Alice", { totalLevel: 1500 });
+  h.players.push(owner, alice);
+  for (const bad of [["0"], ["-3"], ["abc"], ["2.5"], ["1e3"], ["1001"], ["99999999999999999999"], ["Alice"], ["Alice", "0"], ["Alice", "1001"], ["Alice", "two"]]) {
+    h.give(owner, ...bad);
+  }
+  h.give(owner);
+  assert.equal(W.getAndSyncState(owner).giftedSpins, 0);
+  assert.equal(W.getAndSyncState(alice).giftedSpins, 0);
+  assert.ok(owner.messages.some((m) => /Usage: ::givespins/.test(m)));
+  h.give(owner, "1000");
+  assert.equal(W.getAndSyncState(owner).giftedSpins, 1000, "1000 per command is allowed");
+});
+
+test("::givespins is denied for non-owners (players, mods, admins)", (t) => {
+  const h = setupGiftHarness(t, true);
+  const alice = makePlayer("Alice", { totalLevel: 1500 });
+  h.players.push(alice);
+  for (const rights of [0, 1, 2]) {
+    const p = withRights(makePlayer("Staff" + rights, { totalLevel: 2000 }), rights);
+    h.players.push(p);
+    h.give(p, "5");
+    h.give(p, "Alice", "5");
+    assert.equal(W.getAndSyncState(p).giftedSpins, 0);
+    assert.ok(p.messages.some((m) => /do not have permission/.test(m)));
+  }
+  const noRights = makePlayer("NoRights", { totalLevel: 2000 });
+  h.give(noRights, "5");
+  assert.equal(W.getAndSyncState(noRights).giftedSpins, 0);
+  assert.equal(W.getAndSyncState(alice).giftedSpins, 0);
+});
+
+test("::givespins respects the Wheel of Fortune disabled switch", (t) => {
+  const h = setupGiftHarness(t, false);
+  const owner = withRights(makePlayer("Val", { totalLevel: 2000 }), 3);
+  h.players.push(owner);
+  h.give(owner, "5");
+  assert.ok(owner.messages.some((m) => /disabled/.test(m)));
+  assert.equal(owner.attrs.get(W.STATE_ATTRIBUTE)?.giftedSpins ?? 0, 0);
+});
+
+test("gifted spins bypass the 7/day paid cap, survive day rollover, and are kept by normalizeState (relog)", (t) => {
+  const h = setupGiftHarness(t, true);
+  const owner = withRights(makePlayer("Val", { totalLevel: 2000, invCoins: 200_000_000 }), 3);
+  const alice = makePlayer("Alice", { totalLevel: 1500, invCoins: 200_000_000 });
+  h.players.push(owner, alice);
+  assert.equal(W.buyPaidSpins(alice, 7).ok, true);
+  assert.equal(W.buyPaidSpins(alice, 1).ok, false, "paid cap reached");
+  h.give(owner, "Alice", "4");
+  let st = W.getAndSyncState(alice);
+  assert.equal(st.paidSpins, 7);
+  assert.equal(st.giftedSpins, 4);
+  assert.equal(st.paidBoughtToday, 7);
+
+  // Simulate save + relog through persisted JSON
+  const saved = JSON.parse(JSON.stringify(alice.attrs.get(W.STATE_ATTRIBUTE)));
+  W.setClock(DAY4_MS);
+  const relogged = makePlayer("Alice", { totalLevel: 1500 });
+  relogged.attrs.set(W.STATE_ATTRIBUTE, saved);
+  st = W.getAndSyncState(relogged);
+  assert.equal(st.giftedSpins, 4, "gifted spins survive rollover + relog");
+  assert.equal(st.paidSpins, 7, "unspent paid spins survive too");
+  assert.equal(st.paidBoughtToday, 0, "paid cap resets on the new day");
+});
+
+test("gifted spins can be spun below 1,200 total level without using the free spin; afterwards the 1,200 gate applies again", (t) => {
+  const h = setupGiftHarness(t, true);
+  const owner = withRights(makePlayer("Val", { totalLevel: 2000 }), 3);
+  const low = makePlayer("Lowbie", { totalLevel: 500 });
+  h.players.push(owner, low);
+  assert.equal(W.buildClientPayload(low, "state").eligible, false);
+  assert.equal(W.spinWheel(low).ok, false);
+
+  h.give(owner, "Lowbie", "2");
+  assert.ok(low.messages.some((m) => /even below 1,200/.test(m)));
+  let payload = W.buildClientPayload(low, "state");
+  assert.equal(payload.eligible, true, "UI unlocked while gifted spins remain");
+  assert.equal(payload.spinsAvailable, 3);
+
+  assert.equal(W.spinWheel(low).ok, true);
+  let st = W.getAndSyncState(low);
+  assert.equal(st.giftedSpins, 1);
+  assert.equal(st.freeSpins, 1, "free spin untouched below 1,200");
+  W.setSpinLockMs(0);
+  assert.equal(W.spinWheel(low).ok, true);
+  st = W.getAndSyncState(low);
+  assert.equal(st.giftedSpins, 0);
+  assert.equal(st.freeSpins, 1);
+  payload = W.buildClientPayload(low, "state");
+  assert.equal(payload.eligible, false, "locked again once gifted spins are used");
+  const blocked = W.spinWheel(low);
+  assert.equal(blocked.ok, false);
+  assert.match(blocked.error, /1,200/);
+  assert.equal(W.buyPaidSpins(low, 1).ok, false, "buying still requires 1,200");
+});
+
+test("at 1,200+ gifted spins are used after the free spin and before paid spins", (t) => {
+  const h = setupGiftHarness(t, true);
+  const owner = withRights(makePlayer("Val", { totalLevel: 2000 }), 3);
+  const p = makePlayer("Rich", { totalLevel: 1500, invCoins: 10_000_000 });
+  h.players.push(owner, p);
+  assert.equal(W.buyPaidSpins(p, 1).ok, true);
+  h.give(owner, "rich", "1");
+  assert.equal(W.spinWheel(p).usedFree, true);
+  let st = W.getAndSyncState(p);
+  assert.equal(st.giftedSpins, 1);
+  assert.equal(W.spinWheel(p).ok, true);
+  st = W.getAndSyncState(p);
+  assert.equal(st.giftedSpins, 0);
+  assert.equal(st.paidSpins, 1);
+  assert.equal(W.spinWheel(p).ok, true);
+  assert.equal(W.getAndSyncState(p).paidSpins, 0);
+});

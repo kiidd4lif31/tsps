@@ -27,6 +27,13 @@
  * - Awards go to inventory if space, auto-bank if full (unnoted in bank, noted in inventory for supply
  *   bundles), handle max-cash coin overflow safely via Platinum tokens (13204), and hold in persisted
  *   pendingRewards if both inventory and bank are completely full.
+ * - Owner command ::givespins (MAR-193, registered with PlayerRights.OWNER, so owner/developer only):
+ *     * ::givespins <amount> grants <amount> gifted spins to the sender.
+ *     * ::givespins <player name> <amount> grants them to a named online player (names may contain spaces).
+ *     * 1..1000 spins per command; free (no 10M GP cost) and never counts toward the 7/day paid cap.
+ *     * Gifted spins are kept in state.giftedSpins (persisted with the rest of the wheel state), survive day
+ *       rollovers and relogs, are shown to the client inside paidSpins/spinsAvailable (no client change), and
+ *       may be spun even below 1,200 total level. Free/paid spins and buying stay gated at 1,200+.
  */
 
 const crypto = require("crypto");
@@ -41,6 +48,8 @@ const FREE_SPINS_PER_DAY = 1;
 const MAX_PAID_SPINS_PER_DAY = 7;
 const PAID_SPIN_COST = 10_000_000;
 const DEFAULT_SPIN_LOCK_MS = 4500;
+const MAX_GIFT_SPINS_PER_COMMAND = 1000;
+const OWNER_RIGHTS_ID = 3; // PlayerRights.OWNER (developer = 4 also clears it)
 
 const COINS = 995;
 const PLATINUM_TOKEN = 13204;
@@ -466,6 +475,7 @@ function normalizeState(raw, today) {
   let lastFreeDay = typeof s.lastFreeDay === "string" ? s.lastFreeDay : null;
   let freeSpins = Number.isFinite(Number(s.freeSpins)) ? Math.max(0, Math.min(FREE_SPINS_PER_DAY, Math.floor(Number(s.freeSpins)))) : 0;
   let paidSpins = Number.isFinite(Number(s.paidSpins)) ? Math.max(0, Math.floor(Number(s.paidSpins))) : 0;
+  const giftedSpins = Number.isFinite(Number(s.giftedSpins)) ? Math.max(0, Math.floor(Number(s.giftedSpins))) : 0;
   let paidBoughtDay = typeof s.paidBoughtDay === "string" ? s.paidBoughtDay : null;
   let paidBoughtToday = Number.isFinite(Number(s.paidBoughtToday)) ? Math.max(0, Math.min(MAX_PAID_SPINS_PER_DAY, Math.floor(Number(s.paidBoughtToday)))) : 0;
   const totalSpins = Number.isFinite(Number(s.totalSpins)) ? Math.max(0, Math.floor(Number(s.totalSpins))) : 0;
@@ -486,6 +496,7 @@ function normalizeState(raw, today) {
     lastFreeDay,
     freeSpins,
     paidSpins,
+    giftedSpins,
     paidBoughtDay,
     paidBoughtToday,
     totalSpins,
@@ -582,6 +593,7 @@ function buildClientPayload(player, type, extra = {}) {
   const totalLevel = getTotalLevel(player);
   const balance = getCoinBalance(player);
   const paidRemainingToday = Math.max(0, MAX_PAID_SPINS_PER_DAY - state.paidBoughtToday);
+  const giftedSpins = state.giftedSpins || 0;
 
   return {
     type,
@@ -590,10 +602,11 @@ function buildClientPayload(player, type, extra = {}) {
     day: state.lastFreeDay,
     minTotalLevel: MIN_TOTAL_LEVEL,
     totalLevel,
-    eligible: totalLevel >= MIN_TOTAL_LEVEL,
+    // Gifted (::givespins) spins can be used below 1,200 total level, so unlock the UI while any remain.
+    eligible: totalLevel >= MIN_TOTAL_LEVEL || giftedSpins > 0,
     freeSpins: state.freeSpins,
-    paidSpins: state.paidSpins,
-    spinsAvailable: state.freeSpins + state.paidSpins,
+    paidSpins: state.paidSpins + giftedSpins,
+    spinsAvailable: state.freeSpins + state.paidSpins + giftedSpins,
     paidBoughtToday: state.paidBoughtToday,
     paidRemainingToday,
     maxPaidPerDay: MAX_PAID_SPINS_PER_DAY,
@@ -664,15 +677,17 @@ function spinWheel(player) {
   inFlightSpins.add(key);
   try {
     const totalLevel = getTotalLevel(player);
-    if (totalLevel < MIN_TOTAL_LEVEL) {
+    const state = getAndSyncState(player);
+    const meetsLevel = totalLevel >= MIN_TOTAL_LEVEL;
+    // Below 1,200 total level only gifted (::givespins) spins may be used.
+    if (!meetsLevel && !(state.giftedSpins > 0)) {
       return {
         ok: false,
         error: "You need at least " + MIN_TOTAL_LEVEL.toLocaleString("en-US") + " total level to spin the Wheel of Fortune (yours: " + totalLevel.toLocaleString("en-US") + ").",
       };
     }
 
-    const state = getAndSyncState(player);
-    const available = state.freeSpins + state.paidSpins;
+    const available = meetsLevel ? state.freeSpins + state.paidSpins + state.giftedSpins : state.giftedSpins;
     if (available <= 0) {
       const leftToBuy = MAX_PAID_SPINS_PER_DAY - state.paidBoughtToday;
       const hint = leftToBuy > 0
@@ -695,9 +710,13 @@ function spinWheel(player) {
     const prize = currentLineup[winningIndex];
 
     let usedFree = false;
-    if (state.freeSpins > 0) {
+    if (!meetsLevel) {
+      state.giftedSpins -= 1;
+    } else if (state.freeSpins > 0) {
       state.freeSpins -= 1;
       usedFree = true;
+    } else if (state.giftedSpins > 0) {
+      state.giftedSpins -= 1;
     } else {
       state.paidSpins -= 1;
     }
@@ -805,14 +824,15 @@ function openWheel(player) {
 function printStatus(player) {
   const state = getAndSyncState(player);
   const totalLevel = getTotalLevel(player);
-  const available = state.freeSpins + state.paidSpins;
+  const giftedSpins = state.giftedSpins || 0;
+  const available = state.freeSpins + state.paidSpins + giftedSpins;
   const paidLeft = MAX_PAID_SPINS_PER_DAY - state.paidBoughtToday;
   player.sendMessage?.(
     TAG +
-      "Spins: " + available + " (" + state.freeSpins + " free, " + state.paidSpins + " paid) | Paid left today: " +
+      "Spins: " + available + " (" + state.freeSpins + " free, " + state.paidSpins + " paid" + (giftedSpins > 0 ? ", " + giftedSpins + " gifted" : "") + ") | Paid left today: " +
       paidLeft + "/" + MAX_PAID_SPINS_PER_DAY + " @ " + fmtGp(PAID_SPIN_COST) + " GP | Reset: midnight " + TIMEZONE + "."
   );
-  if (totalLevel < MIN_TOTAL_LEVEL) {
+  if (totalLevel < MIN_TOTAL_LEVEL && !(giftedSpins > 0)) {
     player.sendMessage?.(
       TAG + "Requires " + MIN_TOTAL_LEVEL.toLocaleString("en-US") + "+ total level to spin (yours: " + totalLevel.toLocaleString("en-US") + ")."
     );
@@ -821,6 +841,101 @@ function printStatus(player) {
       TAG + "Odds: Common 65% · Uncommon 28.2% · Rare 6% · Mega-Rare 0.8%. Commands: ::wheel, ::wheel spin, ::wheel buy [1-7], ::wheel claim."
     );
   }
+}
+
+// --- Owner command: ::givespins ---
+function commandArgs(event) {
+  if (Array.isArray(event?.args)) return event.args.map(String);
+  if (Array.isArray(event?.parts)) return event.parts.slice(1).map(String);
+  return [];
+}
+
+function isOwnerOrAbove(player) {
+  try {
+    const id = player?.getRights?.()?.getId?.();
+    return Number.isInteger(id) && id >= OWNER_RIGHTS_ID;
+  } catch {
+    return false;
+  }
+}
+
+function nameKey(name) {
+  return String(name ?? "").trim().replace(/_/g, " ").replace(/\s+/g, " ").toLowerCase();
+}
+
+function findOnlinePlayer(name) {
+  const key = nameKey(name);
+  if (!key) return null;
+  const World = api?.core?.World;
+  try {
+    const direct = World?.getPlayerByName?.(String(name).trim());
+    if (direct && direct.isRegistered?.() !== false) return direct;
+  } catch { /* fall through to scan */ }
+  try {
+    for (const p of World?.getPlayers?.() ?? []) {
+      if (p && nameKey(p.getUsername?.() ?? p.getName?.()) === key && p.isRegistered?.() !== false) return p;
+    }
+  } catch { /* ignore */ }
+  return null;
+}
+
+const GIVESPINS_USAGE = "Usage: ::givespins <amount> (yourself) or ::givespins <player name> <amount>. Amount: 1-" + MAX_GIFT_SPINS_PER_COMMAND + ".";
+
+function onGiveSpinsCommand(event) {
+  const sender = event?.player;
+  if (!sender) return;
+  if (!isOwnerOrAbove(sender)) {
+    sender.sendMessage?.("You do not have permission to use this command.");
+    return;
+  }
+  if (!isEnabled()) {
+    sender.sendMessage?.("Wheel of Fortune is currently disabled.");
+    return;
+  }
+  const args = commandArgs(event).map((a) => a.trim()).filter((a) => a.length > 0);
+  if (args.length === 0) {
+    sender.sendMessage?.(TAG + GIVESPINS_USAGE);
+    return;
+  }
+  const amountRaw = args[args.length - 1];
+  const targetName = args.slice(0, -1).join(" ");
+  if (!/^\d+$/.test(amountRaw)) {
+    sender.sendMessage?.(TAG + "Invalid amount \"" + amountRaw + "\". " + GIVESPINS_USAGE);
+    return;
+  }
+  const amount = Number(amountRaw);
+  if (!Number.isSafeInteger(amount) || amount < 1 || amount > MAX_GIFT_SPINS_PER_COMMAND) {
+    sender.sendMessage?.(TAG + "Amount must be a whole number from 1 to " + MAX_GIFT_SPINS_PER_COMMAND + " per command.");
+    return;
+  }
+
+  let target = sender;
+  if (targetName) {
+    target = findOnlinePlayer(targetName);
+    if (!target) {
+      sender.sendMessage?.(TAG + "Player \"" + targetName + "\" is not online (or does not exist). No spins were given.");
+      return;
+    }
+  }
+
+  const state = getAndSyncState(target);
+  state.giftedSpins = (state.giftedSpins || 0) + amount;
+  saveState(target, state);
+  const total = state.freeSpins + state.paidSpins + state.giftedSpins;
+  const plural = amount === 1 ? "" : "s";
+  const self = playerKey(target) === playerKey(sender);
+
+  if (self) {
+    sender.sendMessage?.(TAG + "You gave yourself " + amount + " Wheel of Fortune spin" + plural + ". You now have " + total + " spin" + (total === 1 ? "" : "s") + ".");
+  } else {
+    sender.sendMessage?.(TAG + "Gave " + displayName(target) + " " + amount + " Wheel of Fortune spin" + plural + ". They now have " + total + " spin" + (total === 1 ? "" : "s") + ".");
+    target.sendMessage?.(TAG + displayName(sender) + " gave you " + amount + " free Wheel of Fortune spin" + plural + "! You now have " + total + " spin" + (total === 1 ? "" : "s") + ". Type ::wheel to spin.");
+    if (getTotalLevel(target) < MIN_TOTAL_LEVEL) {
+      target.sendMessage?.(TAG + "Gifted spins can be used even below " + MIN_TOTAL_LEVEL.toLocaleString("en-US") + " total level.");
+    }
+  }
+  sendWheelPacket(target, buildClientPayload(target, "state"));
+  if (!self) sendWheelPacket(sender, buildClientPayload(sender, "state"));
 }
 
 function onCommand(event) {
@@ -984,6 +1099,7 @@ module.exports = {
   register(pluginApi) {
     api = pluginApi;
     pluginApi.persistAttribute?.(STATE_ATTRIBUTE, null);
+    pluginApi.registerCommand("givespins", onGiveSpinsCommand, pluginApi.core?.PlayerRights?.OWNER, "Owner: give Wheel of Fortune spins: ::givespins <amount> | ::givespins <player name> <amount>");
     pluginApi.registerCommand("wheel", onCommand, undefined, "Open the Daily Wheel of Fortune (::wheel, ::wheel spin, ::wheel buy, ::wheel status)");
     pluginApi.onCustomEvent("network:plugin-message", onPluginMessage);
     pluginApi.onPlayerLogout(onPlayerLogout);
@@ -1020,6 +1136,8 @@ module.exports = {
     rollTier,
     buyPaidSpins,
     spinWheel,
+    giveSpins: onGiveSpinsCommand,
+    MAX_GIFT_SPINS_PER_COMMAND,
     claimPendingRewards,
     openWheel,
     onCommand,
