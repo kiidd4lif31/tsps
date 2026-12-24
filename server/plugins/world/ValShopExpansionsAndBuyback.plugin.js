@@ -631,8 +631,12 @@ function referencePrice(itemId) {
  * "shop:sell-price": buyback shops pay the sell-back ladder price of the item (a charged form is priced as its
  * tradeable base). Runs before the unlimited-resale cap, which still applies afterwards.
  */
+const ZULRAH_SCALES = 12934;
 function chargedFormPrice(request) {
   if (!request || !isEnabled()) return;
+  // Zulrah's scales (12934) keep ValZulrahScalesBuyback's flat 2,500 coins (set earlier on "shop:sell-price").
+  // The Herblore Shop (50) sells them unlimited at 2,501, so the unlimited-resale cap still allows 2,500.
+  if (unNote(Number(request.itemId)) === ZULRAH_SCALES) return;
   const shopId = Number(request.shopId);
   if (!isBuybackShop(shopId)) return;
   const id = unNote(Number(request.itemId));
