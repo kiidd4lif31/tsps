@@ -274,7 +274,7 @@ function getPrefetchIndexIds(info: CacheInfo): number[] {
 }
 
 /** `?noPrefetch=1` disables the background bulk prefetch (on-demand only). */
-function isPrefetchDisabled(): boolean {
+export function isPrefetchDisabled(): boolean {
     try {
         const loc = (globalThis as { location?: Location }).location;
         return !!loc && new URLSearchParams(loc.search).get("noPrefetch") === "1";

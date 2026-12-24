@@ -1,3 +1,5 @@
+import { isPrefetchDisabled } from "../game/Caches";
+import { HubPrewarmer, canPrewarmHubs } from "../game/worker/HubPrewarmer";
 import { sceneTileHeight } from "../game/scene/SceneGeometry";
 import { LocAnimated } from "./loc/LocAnimated";
 import type { MultiLocReloadGroup } from "./loc/MultiLocVarps";
@@ -1585,8 +1587,45 @@ export class WebGLOsrsRenderer extends GameRenderer<WebGLMapSquare> {
         return render.queueStreamMapData(this, mapData, streamGeneration);
     }
 
+    private hubPrewarmerInstance?: HubPrewarmer;
+
+    private getHubPrewarmer(): HubPrewarmer {
+        if (!this.hubPrewarmerInstance) {
+            this.hubPrewarmerInstance = new HubPrewarmer({
+                isAllowed: () => !!this.osrsClient.loadedCache && canPrewarmHubs(getPerformancePolicy(), isPrefetchDisabled()),
+                isBusy: () => this.instanceActive || this.mapManager.loadingMapIds.size > 0,
+                hasSquare: (mapX, mapY) => this.mapManager.getMap(mapX, mapY) !== undefined,
+                warmSquare: async ({ mapX, mapY }, signal) => {
+                    const input: SdMapLoaderInput = {
+                        persistentCache: true,
+                        mapX,
+                        mapY,
+                        maxLevel: Math.max(0, Math.min(Scene.MAX_LEVELS - 1, this.maxLevel | 0)),
+                        loadNpcs: this.loadNpcs,
+                        smoothTerrain: this.smoothTerrain,
+                        ...this.osrsClient.clientPlugins.objectSettings(),
+                        minimizeDrawCalls: !this.hasMultiDraw,
+                        hdMaterials: this.osrsClient.clientPlugins.hdEnabled(),
+                        roofCutawayGeometry: this.osrsClient.clientPlugins.roofCutawayEnabled(),
+                        loadedTextureIds: new Set<number>(),
+                        locOverrides: this.locOverrides,
+                        locSpawns: this.locSpawns,
+                        terrainOverrides: this.terrainOverrides,
+                        mapRegionReplacements: this.mapRegionReplacements,
+                    };
+                    await this.osrsClient.workerPool.queueLoad(this.dataLoader, input, signal);
+                },
+            });
+        }
+        return this.hubPrewarmerInstance;
+    }
+
     public applyReadyStreamGenerationBatch(): number {
-        return render.applyReadyStreamGenerationBatch(this);
+        const applied = render.applyReadyStreamGenerationBatch(this);
+        if (applied > 0 && !this.instanceActive && this.mapManager.loadingMapIds.size === 0) {
+            this.getHubPrewarmer().notifyIdle();
+        }
+        return applied;
     }
 
     initMaterialsTexture(): void {
@@ -1795,6 +1834,7 @@ export class WebGLOsrsRenderer extends GameRenderer<WebGLMapSquare> {
     }
 
     override clearMaps(): void {
+        this.hubPrewarmerInstance?.cancel();
         return render.clearMaps(this);
     }
 
