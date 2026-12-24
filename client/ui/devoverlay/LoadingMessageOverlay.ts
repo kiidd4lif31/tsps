@@ -56,6 +56,12 @@ export class LoadingMessageOverlay implements Overlay {
     private fadeProgress: number = 0; // 0-1 for fade-out progress
     private fadeStartTime: number = 0;
     private readonly fadeDuration: number = 500; // ms
+    // Short ease-out transition fade for teleports and instance entry/exit
+    private sceneFadePending: boolean = false;
+    private sceneFadeStartTime: number = -1;
+    private sceneFadeDuration: number = 180;
+    private sceneFadeAlpha: number = 0;
+    private readonly sceneFadePeakAlpha: number = 0.72;
 
     // 2D canvas for text rendering
     private canvas: HTMLCanvasElement;
@@ -187,6 +193,14 @@ export class LoadingMessageOverlay implements Overlay {
         this.sceneLoadingSource = source;
     }
 
+    /** Start a short, smooth fade-in over a newly swapped teleport or instance scene. */
+    triggerSceneFade(durationMs: number = 180): void {
+        this.sceneFadeDuration = Math.max(16, durationMs);
+        this.sceneFadePending = true;
+        this.sceneFadeStartTime = -1;
+        this.sceneFadeAlpha = this.sceneFadePeakAlpha;
+    }
+
     init(args: OverlayInitArgs): void {
         this.app = args.app;
         this.gl = args.app.gl as WebGL2RenderingContext;
@@ -273,6 +287,22 @@ export class LoadingMessageOverlay implements Overlay {
             this.fadeProgress = Math.min(1, elapsed / this.fadeDuration);
             if (this.fadeProgress >= 1) {
                 this.fadeState = FadeState.HIDDEN;
+            }
+        }
+
+        if (this.sceneFadePending) {
+            this.sceneFadePending = false;
+            this.sceneFadeStartTime = args.time;
+            this.sceneFadeAlpha = this.sceneFadePeakAlpha;
+        } else if (this.sceneFadeStartTime >= 0) {
+            const elapsed = Math.max(0, args.time - this.sceneFadeStartTime);
+            const t = Math.min(1, elapsed / this.sceneFadeDuration);
+            // Smooth ease-out curve from peak alpha to 0
+            const remain = 1 - t;
+            this.sceneFadeAlpha = this.sceneFadePeakAlpha * remain * remain;
+            if (t >= 1) {
+                this.sceneFadeStartTime = -1;
+                this.sceneFadeAlpha = 0;
             }
         }
 
@@ -410,7 +440,8 @@ export class LoadingMessageOverlay implements Overlay {
 
         // Skip drawing if completely hidden; an in-game scene load draws the box alone
         const sceneLoadOnly = this.fadeState === FadeState.HIDDEN;
-        if (sceneLoadOnly && !this.sceneLoading) {
+        const hasSceneFade = this.sceneFadeAlpha > 0.001;
+        if (sceneLoadOnly && !this.sceneLoading && !hasSceneFade) {
             return;
         }
 
@@ -420,11 +451,13 @@ export class LoadingMessageOverlay implements Overlay {
         // Set viewport to full screen
         this.gl.viewport(0, 0, this.screenWidth, this.screenHeight);
 
-        // Calculate alpha based on fade state
-        const alpha = this.fadeState === FadeState.FADING_OUT ? 1.0 - this.fadeProgress : 1.0;
+        // Calculate alpha based on fade state or scene transition fade
+        const blackAlpha = !sceneLoadOnly
+            ? (this.fadeState === FadeState.FADING_OUT ? 1.0 - this.fadeProgress : 1.0)
+            : this.sceneFadeAlpha;
 
-        // Draw black overlay during visible or fading states
-        if (this.blackDrawCall && !sceneLoadOnly) {
+        // Draw black overlay during visible, fading, or teleport/instance transition states
+        if (this.blackDrawCall && blackAlpha > 0.001) {
             // Enable blending for fade effect
             this.app.enable(PicoGL.BLEND);
             this.gl.blendFunc(this.gl.SRC_ALPHA, this.gl.ONE_MINUS_SRC_ALPHA);
@@ -432,7 +465,7 @@ export class LoadingMessageOverlay implements Overlay {
             this.app.disable(PicoGL.DEPTH_TEST);
             this.app.disable(PicoGL.CULL_FACE);
 
-            this.blackDrawCall.uniform("uAlpha", alpha);
+            this.blackDrawCall.uniform("uAlpha", blackAlpha);
             this.blackDrawCall.draw();
         }
 
@@ -469,6 +502,13 @@ export class LoadingMessageOverlay implements Overlay {
     /** Present into an external 2D context (DOM-hosted backends). Same fade + box as `draw`. */
     drawTo2D(ctx: CanvasRenderingContext2D): void {
         if (this.fadeState === FadeState.HIDDEN) {
+            if (this.sceneFadeAlpha > 0.001) {
+                ctx.save();
+                ctx.globalAlpha = this.sceneFadeAlpha;
+                ctx.fillStyle = "#000000";
+                ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+                ctx.restore();
+            }
             if (this.sceneLoading && this.lastMessage) ctx.drawImage(this.canvas, 10, 10);
             return;
         }
@@ -484,7 +524,7 @@ export class LoadingMessageOverlay implements Overlay {
     }
 
     isVisible(): boolean {
-        return this.fadeState !== FadeState.HIDDEN || this.sceneLoading;
+        return this.fadeState !== FadeState.HIDDEN || this.sceneLoading || this.sceneFadeAlpha > 0.001;
     }
 
     dispose(): void {

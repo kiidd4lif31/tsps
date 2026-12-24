@@ -1588,6 +1588,7 @@ export class WebGLOsrsRenderer extends GameRenderer<WebGLMapSquare> {
     }
 
     private hubPrewarmerInstance?: HubPrewarmer;
+    private pendingTeleportFade = false;
 
     private getHubPrewarmer(): HubPrewarmer {
         if (!this.hubPrewarmerInstance) {
@@ -1622,6 +1623,10 @@ export class WebGLOsrsRenderer extends GameRenderer<WebGLMapSquare> {
 
     public applyReadyStreamGenerationBatch(): number {
         const applied = render.applyReadyStreamGenerationBatch(this);
+        if (applied > 0 && this.pendingTeleportFade) {
+            this.pendingTeleportFade = false;
+            this.loadingMessageOverlay?.triggerSceneFade(180);
+        }
         if (applied > 0 && !this.instanceActive && this.mapManager.loadingMapIds.size === 0) {
             this.getHubPrewarmer().notifyIdle();
         }
@@ -1835,6 +1840,9 @@ export class WebGLOsrsRenderer extends GameRenderer<WebGLMapSquare> {
 
     override clearMaps(): void {
         this.hubPrewarmerInstance?.cancel();
+        if (this.mapManager.mapSquares.size > 0) {
+            this.pendingTeleportFade = true;
+        }
         return render.clearMaps(this);
     }
 

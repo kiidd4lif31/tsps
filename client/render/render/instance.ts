@@ -334,6 +334,7 @@ export function replaceSceneWithInstance(host: WebGLOsrsRendererHost, mapData: S
         // Its NPCs belong to this one square now, wherever in the scene they stand.
         host.instanceSceneMap = { mapX: mapData.mapX | 0, mapY: mapData.mapY | 0 };
         host.osrsClient.rehomeNpcs?.(getMapSquareId(mapData.mapX, mapData.mapY));
+        host.loadingMessageOverlay?.triggerSceneFade(180);
     
 }
 
@@ -433,6 +434,7 @@ export function clearInstance(host: WebGLOsrsRendererHost, ): void {
         host.locSpawns.clear();
         host.clearMaps();
         host.osrsClient.rehomeNpcs?.();
+        host.loadingMessageOverlay?.triggerSceneFade(180);
         console.log("[WebGLOsrsRenderer] Instance cleared, normal map streaming resumed");
     
 }

@@ -32,7 +32,21 @@
   </head>
   <body>
     <noscript>You need to enable JavaScript to run this app.</noscript>
-    <div id="root"></div>
+    <div id="root">
+      <style>
+        html,body{margin:0;padding:0;background:#0d0c1c;height:100%}
+        .ks-splash{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(ellipse at 50% 38%,#2a1f14 0%,#14111a 55%,#0b0a14 100%);color:#f3dfb6;font-family:Georgia,"Times New Roman",serif;user-select:none}
+        .ks-splash-ring{width:42px;height:42px;border-radius:50%;border:3px solid rgba(212,166,74,.22);border-top-color:#e2b659;animation:ks-spin .85s linear infinite}
+        .ks-splash-title{font-size:24px;letter-spacing:.14em;font-weight:700;color:#f5d07a;text-shadow:0 2px 10px rgba(0,0,0,.75)}
+        .ks-splash-sub{font-size:13px;letter-spacing:.06em;color:rgba(243,223,182,.78);font-family:system-ui,-apple-system,sans-serif}
+        @keyframes ks-spin{to{transform:rotate(360deg)}}
+      </style>
+      <div class="ks-splash" role="status" aria-live="polite">
+        <div class="ks-splash-ring"></div>
+        <div class="ks-splash-title">KIRK SCAPE</div>
+        <div class="ks-splash-sub">Loading Kirk Scape…</div>
+      </div>
+    </div>
     <!--
       This HTML file is a template.
       If you open it directly in the browser, you will see an empty page.

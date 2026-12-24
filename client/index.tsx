@@ -12,7 +12,13 @@ const root = ReactDOM.createRoot(document.getElementById("root") as HTMLElement)
 root.render(
     // <React.StrictMode>
     <BrowserRouter>
-        <Suspense fallback={<div className="page-loading">Loading…</div>}>
+        <Suspense fallback={
+            <div className="ks-splash" role="status" aria-live="polite">
+                <div className="ks-splash-ring" />
+                <div className="ks-splash-title">KIRK SCAPE</div>
+                <div className="ks-splash-sub">Loading Kirk Scape…</div>
+            </div>
+        }>
             <Page />
         </Suspense>
     </BrowserRouter>,
