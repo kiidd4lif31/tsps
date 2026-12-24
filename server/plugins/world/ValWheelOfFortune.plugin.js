@@ -314,11 +314,13 @@ function removeFromContainer(container, itemId, amount) {
   const before = Math.max(0, Number(container.getAmount?.(itemId)) || 0);
   const take = Math.min(before, amount);
   if (take <= 0) return 0;
-  if (typeof container.deletes === "function") {
-    container.deletes(itemId, take);
-  } else if (typeof container.delete === "function") {
+  // ItemContainer.delete(id, amount) takes numbers; deletes(item) takes an Item object and throws
+  // "item.getId is not a function" when handed a raw id (live Add Spins bug).
+  if (typeof container.delete === "function") {
+    container.delete(itemId, take);
+  } else if (typeof container.deletes === "function") {
     const Item = api?.core?.Item;
-    container.delete(Item ? new Item(itemId, take) : { getId: () => itemId, getAmount: () => take });
+    container.deletes(Item ? new Item(itemId, take) : { getId: () => itemId, getAmount: () => take });
   } else {
     return 0;
   }

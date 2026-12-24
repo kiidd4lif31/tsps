@@ -41,8 +41,14 @@ function makeContainer(capacity = 28, initial = {}) {
       if (cur + amount > W.MAX_STACK) return;
       items.set(id, cur + amount);
     },
-    deletes(id, amount) {
-      id = Number(id);
+    // Mirrors the real ItemContainer: delete(id, amount) takes numbers, deletes(item) takes an Item.
+    delete(id, amount) {
+      return this.deletes({ getId: () => id, getAmount: () => amount });
+    },
+    deletes(item, amount) {
+      if (!item || typeof item.getId !== "function") throw new TypeError("item.getId is not a function");
+      let id = Number(item.getId());
+      amount = Number(item.getAmount());
       amount = Number(amount);
       const cur = items.get(id) || 0;
       const take = Math.min(cur, amount);
@@ -419,4 +425,26 @@ test("text fallback works when ::wheel is invoked without a web-client packet se
   const p = makePlayer("CliOnly", { totalLevel: 1500, withPackets: false });
   commands.get("wheel")({ player: p, args: [] });
   assert.ok(p.messages.some((m) => /Spins: 1/.test(m)), "prints status fallback when no overlay session exists");
+});
+
+test("Add Spins deducts 10M coins through the real ItemContainer API (delete(id, amount), not deletes(item))", (t) => {
+  const h = setupHarness(t, true);
+  const p = makePlayer("buyer", { totalLevel: 1971, invCoins: 33_724_038, bankCoins: 0 });
+  const handler = h.customEvents.get("network:plugin-message");
+  assert.equal(typeof handler, "function");
+  handler({ player: p, channel: W.CHANNEL, data: { action: "buy", count: 1 }, handled: false });
+  assert.equal(p.inv.getAmount(W.COINS), 23_724_038, "10M GP charged from inventory");
+  const last = p.packets[p.packets.length - 1];
+  assert.ok(last, "client gets a reply to the buy");
+  const payload = last.data ?? last;
+  assert.equal(payload.paidSpins, 1);
+  assert.equal(payload.paidBoughtToday, 1);
+  assert.equal(payload.error, undefined);
+
+  // Split payment: 4M in inventory, rest from the bank tab.
+  const p2 = makePlayer("split", { totalLevel: 1500, invCoins: 4_000_000, bankCoins: 20_000_000 });
+  const res = W.buyPaidSpins(p2, 1);
+  assert.equal(res.ok, true);
+  assert.equal(p2.inv.getAmount(W.COINS), 0);
+  assert.equal(p2.bank0.getAmount(W.COINS), 14_000_000);
 });
