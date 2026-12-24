@@ -526,3 +526,27 @@ test("Edgeville stock lookup never throws (regression: ReferenceError: now is no
     assert.deepEqual(failures, [], "no shop hook failures");
   });
 });
+
+test("Tormented bracelet (19544) is sold at 14m in PK Armor Shop 14 and Edgeville Magic Shop 41 (Val t1024u)", () => {
+  on(() => {
+    T.apply();
+    assert.equal(ItemDefinition.forId(19544).getName(), "Tormented bracelet");
+    for (const shopId of [14, 41]) {
+      ShopManager.open(player(), shopId, true);
+      assert.ok(order(shopId).includes(19544), "shop " + shopId + " stocks Tormented bracelet");
+      assert.equal(shop(shopId).originalAmounts.get(19544), UNLIMITED, "unlimited in " + shopId);
+      assert.equal(shop(shopId).itemPrices.get(19544), 14000000, "shop " + shopId + " charges 14m");
+      const p = player(14000000);
+      buy(p, shopId, 19544);
+      assert.equal(held(p, 19544).length, 1, "bought from " + shopId + ": " + p.messages.join(" / "));
+      assert.equal(p.getInventory().getAmount(COINS), 0, "paid 14m in " + shopId);
+    }
+    assert.equal(T.lowestShopBuyPrice(19544), 14000000);
+    for (const shopId of [GENERAL, 40, 41]) {
+      const r = sell(shopId, 19544);
+      assert.equal(r.sold, true, "sold to " + shopId + ": " + r.messages.join(" / "));
+      assert.equal(r.paid, 13900000, "sells back for 14m - 100k at " + shopId);
+      assert.ok(r.paid < 14000000, "no flip");
+    }
+  });
+});

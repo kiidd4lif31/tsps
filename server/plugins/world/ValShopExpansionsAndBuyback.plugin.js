@@ -80,6 +80,15 @@ const UNTRADEABLES_STOCK = [
   [BOOK_OF_THE_DEAD, 1_000_000],
 ];
 
+/**
+ * Val (t1024u): "Also add tormented bracelet to the shop as well". Tormented bracelet (19544) at 14m, unlimited,
+ * in the shops that carry its zenyte counterparts: PK Armor Shop 14 (Amulet of torture, Necklace of anguish, Ring of
+ * suffering) and the Edgeville Magic Shop 41 (Melee 40 sells Torture, Ranged 42 sells Anguish).
+ */
+const TORMENTED_BRACELET = 19544;
+const TORMENTED_BRACELET_STOCK = [[TORMENTED_BRACELET, 14_000_000]];
+const TORMENTED_BRACELET_SHOPS = [14, 41];
+
 /** Every rune (normal, combination, wrath, sunfire, aether): never bought by general stores or home shops. */
 const RUNES = new Set([
   554, 555, 556, 557, 558, 559, 560, 561, 562, 563, 564, 565, 566,
@@ -350,6 +359,7 @@ function apply() {
     for (const id of SKILLING_SHOPS) addStock(id, SKILLING_STOCK, skillingPrice);
     addStock(ENDGAME_SHOP, ENDGAME_STOCK, (_, fixed) => fixed);
     addStock(UNTRADEABLES_SHOP, UNTRADEABLES_STOCK, (_, fixed) => fixed);
+    for (const id of TORMENTED_BRACELET_SHOPS) addStock(id, TORMENTED_BRACELET_STOCK, (_, fixed) => fixed);
     buildChargedBases();
     core.ShopManager.lowestUnlimitedPrices = null;
     applied = true;
@@ -380,6 +390,7 @@ function onShopOpened(event) {
     if (SKILLING_SHOPS.includes(shopId)) changed = addStock(shopId, SKILLING_STOCK, skillingPrice);
     if (shopId === ENDGAME_SHOP) changed = addStock(shopId, ENDGAME_STOCK, (_, fixed) => fixed);
     if (shopId === UNTRADEABLES_SHOP) changed = addStock(shopId, UNTRADEABLES_STOCK, (_, fixed) => fixed);
+    if (TORMENTED_BRACELET_SHOPS.includes(shopId)) changed = addStock(shopId, TORMENTED_BRACELET_STOCK, (_, fixed) => fixed) || changed;
     syncEdgevillePrices(true);
     if (changed) {
       core.ShopManager.lowestUnlimitedPrices = null;
@@ -693,7 +704,7 @@ module.exports = {
 
 module.exports._test = {
   SWITCH, isEnabled, apply, onShopOpened, allowDropBuyback, chargedFormPrice, chargeVenatorBow, skillingPrice,
-  SKILLING_STOCK, SKILLING_SHOPS, HOME_SHOPS, ENDGAME_STOCK, UNTRADEABLES_STOCK, RUNES, chargedBases, venatorCharges,
+  SKILLING_STOCK, SKILLING_SHOPS, HOME_SHOPS, ENDGAME_STOCK, UNTRADEABLES_STOCK, TORMENTED_BRACELET, TORMENTED_BRACELET_SHOPS, RUNES, chargedBases, venatorCharges,
   ENDGAME_SHOP, UNTRADEABLES_SHOP, VENATOR_BOW, VENATOR_BOW_UNCHARGED, VENATOR_CHARGE_KEY, VENATOR_MAX_CHARGES,
   NOXIOUS_HALBERD, DRAGON_WARHAMMER, ARANEA_BOOTS, BOOK_OF_THE_DEAD, isBuybackShop, buildChargedBases,
   EDGEVILLE_UNTRADEABLE_GEAR, allowEdgevilleGearBuyback, stockedInEdgeville,
