@@ -8,8 +8,12 @@ import type { SdMapLoaderInput } from "../../render/loader/SdMapLoaderInput";
 import {
     cacheKey,
     fnv,
+    instanceCacheKey,
     isCacheable,
+    isCacheableInstance,
     isCacheableWithRuntimeLocs,
+    readInstance,
+    writeInstance,
     runtimeLocCacheTag,
     readSquare,
     recordVarReads,
@@ -440,9 +444,11 @@ const worker = {
             // Built map squares are kept in IndexedDB; see MapSquareCache for what is keyed.
             const sdLoader = dataLoader.__type === "sdMapDataLoader";
             const plainCacheable = sdLoader && isCacheable(sdInput);
-            // Squares touched by runtime loc overrides or added locs are stored too, keyed by them.
+            // Squares touched by runtime loc overrides, spawns, or added locs are stored too, keyed by them.
             const runtimeCacheable = sdLoader && !plainCacheable && isCacheableWithRuntimeLocs(sdInput);
-            const cacheable = plainCacheable || runtimeCacheable;
+            // Templated boss/raid instances use a separate bounded store keyed by template palette + runtime locs.
+            const instanceCacheable = sdLoader && !plainCacheable && !runtimeCacheable && isCacheableInstance(sdInput);
+            const cacheable = plainCacheable || runtimeCacheable || instanceCacheable;
             let key = "";
             let squareNpcs: NpcInstance[] = [];
             if (cacheable) {
@@ -452,21 +458,23 @@ const worker = {
                 // square is keyed without them: refreshNpcs puts the NPCs there now into it, and
                 // the renderer rebuilds the square's NPC geometry whenever a map is added
                 // (onMapAdded -> NPC flush), so the stored NPC models are only a first frame.
-                squareNpcs = sdInput.loadNpcs
+                squareNpcs = (!instanceCacheable && sdInput.loadNpcs)
                     ? squareNpcInstances(workerState.npcInstances, sdInput.mapX, sdInput.mapY, sdInput.maxLevel)
                     : [];
-                key = cacheKey(workerState.cache.info, sdInput, "", getDefinitionArchiveKey()) +
-                    (runtimeCacheable ? runtimeLocCacheTag(sdInput) : "");
-                const hit = await readSquare(key);
+                key = instanceCacheable
+                    ? instanceCacheKey(workerState.cache.info, sdInput, getDefinitionArchiveKey())
+                    : cacheKey(workerState.cache.info, sdInput, "", getDefinitionArchiveKey()) +
+                        (runtimeCacheable ? runtimeLocCacheTag(sdInput) : "");
+                const hit = instanceCacheable ? await readInstance(key) : await readSquare(key);
                 build.check();
                 const varsMatch = !!hit && varReadsMatch(workerState.varManager, hit.reads);
-                if (sdInput.mapProfileEnabled) console.info(`[map-profile] ${sdInput.mapX},${sdInput.mapY} stored square: ${!hit ? "none" : varsMatch ? "hit" : "vars differ"} key=${key.split("|")[1]} npcs=${sdInput.loadNpcs ? fnv(JSON.stringify([...new Set(squareNpcs.map((npc) => npc.typeId))].sort((a, b) => a - b))) : "-"}`);
+                if (sdInput.mapProfileEnabled) console.info(`[map-profile] ${sdInput.mapX},${sdInput.mapY} stored ${instanceCacheable ? "instance" : "square"}: ${!hit ? "none" : varsMatch ? "hit" : "vars differ"} key=${key.split("|")[1]} npcs=${!instanceCacheable && sdInput.loadNpcs ? fnv(JSON.stringify([...new Set(squareNpcs.map((npc) => npc.typeId))].sort((a, b) => a - b))) : "-"}`);
                 if (hit && varsMatch) {
-                    if (hit.chunks) getSceneChunkCache(workerState).store(getMapSquareId(sdInput.mapX, sdInput.mapY), hit.chunks);
+                    if (!instanceCacheable && hit.chunks) getSceneChunkCache(workerState).store(getMapSquareId(sdInput.mapX, sdInput.mapY), hit.chunks);
                     // Geometry is shared across planes. Return it immediately; missing
                     // minimap floors use the renderer's deduplicated on-demand requests.
                     build.check();
-                    if (sdInput.loadNpcs) refreshNpcs(hit.data, squareNpcs, sdInput.mapX, sdInput.mapY);
+                    if (!instanceCacheable && sdInput.loadNpcs) refreshNpcs(hit.data, squareNpcs, sdInput.mapX, sdInput.mapY);
                     dropLoadedTextures(hit.data, sdInput.loadedTextureIds);
                     return Transfer<D>(hit.data as D, []);
                 }
@@ -500,9 +508,13 @@ const worker = {
             const { data, transferables } = built;
             if (cacheable && shouldStore(outcome.complete, data)) {
                 const square = data as unknown as SdMapData;
-                const chunks = sdInput.farOnly ? undefined : getSceneChunkCache(workerState).geometryView(
-                    getMapSquareId(sdInput.mapX, sdInput.mapY), square.loc.vertices, square.loc.indices);
-                await writeSquare(key, { data: square, reads, chunks });
+                if (instanceCacheable) {
+                    await writeInstance(key, { data: square, reads });
+                } else {
+                    const chunks = sdInput.farOnly ? undefined : getSceneChunkCache(workerState).geometryView(
+                        getMapSquareId(sdInput.mapX, sdInput.mapY), square.loc.vertices, square.loc.indices);
+                    await writeSquare(key, { data: square, reads, chunks });
+                }
             }
             if (cacheable && sdInput.mapProfileEnabled) {
                 console.info(`[map-profile] ${sdInput.mapX},${sdInput.mapY} store: ${shouldStore(outcome.complete, data) ? "written" : `skipped (complete=${outcome.complete}${BaseTypeLoader.decodeFailures.size > 0 ? `, ${BaseTypeLoader.decodeFailureSummary()}` : ""})`} reads=${reads.length}`);

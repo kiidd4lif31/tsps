@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import {
     isCacheable,
     isCacheableWithRuntimeLocs,
-    locOverrideCacheTag,
-    runtimeLocCacheTag,
+    locOverrideCacheTag, locSpawnCacheTag, runtimeLocCacheTag,
 } from "../game/worker/MapSquareCache";
 
 // Square 50,50 covers tiles 3200..3263; its source scene with the six-tile border is 3194..3269.
@@ -59,10 +58,28 @@ assert.equal(runtimeLocCacheTag({ ...hub, extraLocs: [] }), locOverrideCacheTag(
 for (const extra of [
     { persistentCache: false }, { doorOnly: true }, { locOnly: true }, { minimapOnly: true },
     { instance: {} }, { overrideRenderPos: { x: 0, y: 0 } }, { extraNpcs: [{}] },
-    { locSpawns: new Map([["3210,3210,0,extra", {}]]) },
     { terrainOverrides: new Map([["3210,3210,0", {}]]) },
     { mapRegionReplacements: new Map([[(50 << 8) | 50, {}]]) },
 ]) {
     assert.ok(!isCacheableWithRuntimeLocs({ ...added, ...hub, ...extra }), JSON.stringify(Object.keys(extra)));
 }
+// Empty-ground locSpawns (Edgeville / Boss Rush Hub custom objects) are cached too, keyed by them.
+const spawns = (...entries: Array<[string, { id: number; type: number; rotation: number }]>) => new Map(entries);
+const portal: [string, { id: number; type: number; rotation: number }] = ["3210,3210,0,extra", { id: 4525, type: 10, rotation: 0 }];
+const chest: [string, { id: number; type: number; rotation: number }] = ["3214,3210,0", { id: 30001, type: 10, rotation: 2 }];
+const farSpawn: [string, { id: number; type: number; rotation: number }] = ["3000,3000,0", { id: 4525, type: 10, rotation: 0 }];
+const spawned = { ...input, locSpawns: spawns(portal) };
+assert.ok(!isCacheable(spawned), "squares with affecting locSpawns are not plain-cacheable");
+assert.ok(isCacheableWithRuntimeLocs(spawned), "squares with affecting locSpawns are runtime-cacheable");
+assert.ok(isCacheable({ ...input, locSpawns: spawns(farSpawn) }), "distant locSpawns leave the square plain-cacheable");
+assert.equal(locSpawnCacheTag({ ...input, locSpawns: spawns(farSpawn) }), "");
+assert.match(locSpawnCacheTag(spawned), /^\|spn:/);
+assert.equal(runtimeLocCacheTag(spawned), locSpawnCacheTag(spawned));
+assert.equal(
+    locSpawnCacheTag({ ...input, locSpawns: spawns(portal, chest) }),
+    locSpawnCacheTag({ ...input, locSpawns: spawns(chest, portal) }),
+    "locSpawn insertion order does not matter",
+);
+assert.notEqual(locSpawnCacheTag(spawned), locSpawnCacheTag({ ...input, locSpawns: spawns(["3210,3210,0,extra", { id: 4525, type: 10, rotation: 1 }]) }));
+assert.notEqual(locSpawnCacheTag(spawned), locSpawnCacheTag({ ...input, locSpawns: spawns(portal, chest) }));
 console.log("map-square-runtime-locs-cache ok");

@@ -115,6 +115,7 @@ export class WebGPUInstances {
                     loadNpcs: false,
                     smoothTerrain: false,
                     ...r.osrsClient.clientPlugins.objectSettings(),
+                    persistentCache: true,
                     minimizeDrawCalls: true,
                     instance: { templateChunks, regionX, regionY },
                     locOverrides: r.locOverrides,
