@@ -207,7 +207,6 @@ void ANY_SLAYER_HELMET;
 void ANY_RING_OF_WEALTH;
 void ANY_PHARAOHS_SCEPTRE;
 void ANY_TEAM_CAPE;
-void VarbitID;
 void ANGRY; void BECKON; void BLOW_KISS; void BOW; void BULL_ROARER; void CHEER; void CLAP; void CRAB_DANCE; void CRY; void DANCE; void FLAP; void GOBLIN_SALUTE; void HEADBANG; void JIG; void JUMP_FOR_JOY; void LAUGH; void NO; void PANIC; void PUSH_UP; void RASPBERRY; void SALUTE; void SHRUG; void SLAP_HEAD; void SPIN; void STAMP; void THINK; void WAVE; void YAWN; void YES;
 void DOUBLE_AGENT_65; void DOUBLE_AGENT_108; void DOUBLE_AGENT_141;
 
