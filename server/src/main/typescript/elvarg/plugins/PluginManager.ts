@@ -2791,6 +2791,7 @@ export class PluginManager {
       XPDROPS_ENABLED_ATTRIBUTE: require("../net/protocol/ClientProtocol").XPDROPS_ENABLED_ATTRIBUTE,
       encodeGameframeBootstrap: require("../net/protocol/ClientProtocol").encodeGameframeBootstrap,
       resolveGameframeRoot: require("../net/protocol/ClientProtocol").resolveGameframeRoot,
+      consumeBootstrappedGameframeRoot: require("../net/protocol/ClientProtocol").consumeBootstrappedGameframeRoot,
       orbsGroupFor: require("../net/protocol/ClientProtocol").orbsGroupFor,
       dataOrbsHidden: require("../net/protocol/ClientProtocol").dataOrbsHidden,
       encodeFinePosition: require("../net/protocol/ClientProtocol").encodeFinePosition,

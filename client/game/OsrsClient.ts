@@ -3111,7 +3111,7 @@ export class OsrsClient {
                     // Transfers preserve widgets and listeners, without replaying onLoad,
                     // postScripts or the original hidden state. Only bootstrap opens and
                     // panes previously absent from the layout need initialization.
-                    for (const [standardTargetUid, entry] of previousMounts) {
+                    if (!this.widgetManager.lastRootRestoredFromPark) for (const [standardTargetUid, entry] of previousMounts) {
                         if (transferredTargets.has(standardTargetUid)) continue;
                         // A nested mount comes back with its pane (opened before it), not into an unmounted one.
                         const container = (standardTargetUid >>> 16) & 0xffff;

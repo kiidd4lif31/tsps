@@ -108,10 +108,18 @@ function openBanner({ player }) {
 function play({ player }) {
   if (!visible.delete(player)) return false;
   const root = api.core.resolveGameframeRoot(player);
-  for (const packet of api.core.encodeGameframeBootstrap(player.getUsername(), root,
-      player.getAttribute(api.core.XPDROPS_ENABLED_ATTRIBUTE) === true, api.core.GameConstants.WORLD_TYPE.label,
-      !api.core.dataOrbsHidden(player), api.core.World.getProcessCycle())) {
-    player.getSession().sendClientPacket(packet);
+  const bootstrappedRoot = api.core.consumeBootstrappedGameframeRoot?.(player);
+  const isNative = player.getAttribute(api.core.NATIVE_CLIENT_ATTRIBUTE) === true;
+  if (!isNative && bootstrappedRoot === root) {
+    // The browser client already received and parked this exact gameframe at login bootstrap;
+    // switching root back restores it without tearing down and remounting ~20 interfaces.
+    player.getPacketSender().sendRootInterface(root);
+  } else {
+    for (const packet of api.core.encodeGameframeBootstrap(player.getUsername(), root,
+        player.getAttribute(api.core.XPDROPS_ENABLED_ATTRIBUTE) === true, api.core.GameConstants.WORLD_TYPE.label,
+        !api.core.dataOrbsHidden(player), api.core.World.getProcessCycle())) {
+      player.getSession().sendClientPacket(packet);
+    }
   }
   // The saved spellbook selector and quest varps were sent at login and survive a root swap.
   // The bootstrap replaces chat group 162, including a dialogue opened while welcome was up.
@@ -138,6 +146,7 @@ function escape(event) {
 function clear({ player }) {
   pending.delete(player);
   visible.delete(player);
+  api.core.consumeBootstrappedGameframeRoot?.(player);
 }
 
 module.exports = {

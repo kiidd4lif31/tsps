@@ -2738,6 +2738,20 @@ export const MOBILE_CLIENT_ATTRIBUTE = "mobile-client";
 // The session is an official OSRS client behind the gateway (runelite-gateway/): it gets the fields the
 // browser wire leaves out. Transient, set from HANDSHAKE_CAPABILITY_NATIVE_CLIENT.
 export const NATIVE_CLIENT_ATTRIBUTE = "native-client";
+
+const bootstrappedGameframeRoots = new WeakMap<object, number>();
+
+/** Records the gameframe root sent during login bootstrap so WelcomeScreen Play can reuse it. */
+export function markGameframeBootstrapped(player: object, root: number): void {
+  bootstrappedGameframeRoots.set(player, root | 0);
+}
+
+/** Returns and clears the bootstrapped gameframe root for this login, if any. */
+export function consumeBootstrappedGameframeRoot(player: object): number | undefined {
+  const root = bootstrappedGameframeRoots.get(player);
+  if (root !== undefined) bootstrappedGameframeRoots.delete(player);
+  return root;
+}
 export const HANDSHAKE_CAPABILITY_NATIVE_CLIENT = 0x1;
 export const XPDROPS_ENABLED_ATTRIBUTE = "xp-drops:enabled";
 // Mobile clients boot the Stock mobile toplevel (toplevel_osm); the client maps

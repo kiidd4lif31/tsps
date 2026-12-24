@@ -389,6 +389,17 @@ export class WidgetManager {
 
     /** Current root/top-level interface ID (e.g., 548=fixed, 161=resizable, 601=mobile) */
     rootInterface: number = -1;
+    /** True when the most recent setRootInterface restored a gameframe parked behind the welcome screen (378). */
+    lastRootRestoredFromPark: boolean = false;
+    private parkedGameframe?: {
+        root: number;
+        width: number;
+        height: number;
+        interfaceParents: Map<number, InterfaceParent>;
+        groupToContainerUid: Map<number, number>;
+        widgetFlagsOverrides: Map<bigint, number>;
+        widgetOpMaskOverrides: Map<bigint, number>;
+    };
 
     /**
      * Bumped whenever the shape of the widget tree changes: a group is indexed, cleared or
@@ -1880,6 +1891,8 @@ export class WidgetManager {
         this.meslayerContinueWidget = null;
 
         // Reset root interface
+        this.parkedGameframe = undefined;
+        this.lastRootRestoredFromPark = false;
         this.rootInterface = -1;
         this.pendingRootOnLoad = -1;
 
@@ -2255,13 +2268,90 @@ export class WidgetManager {
      * Does NOT clear widget caches - loaded groups persist in memory
      */
     setRootInterface(groupId: number, transfers?: ReadonlyMap<number, number>): WidgetGroupInstance | undefined {
+        this.lastRootRestoredFromPark = false;
+        const gameframes = [161, 164, 165, 548, 601];
+        const WELCOME_SCREEN_GROUP_ID = 378;
+
+        // Restoring the exact gameframe parked behind the welcome screen (378) avoids tearing down
+        // and re-running onLoad/layout for ~20 sub-interfaces when the player clicks Play or Esc.
+        if (
+            this.rootInterface === WELCOME_SCREEN_GROUP_ID &&
+            this.parkedGameframe &&
+            this.parkedGameframe.root === groupId
+        ) {
+            const parked = this.parkedGameframe;
+            this.parkedGameframe = undefined;
+            this.notifyInterfacesClosed(false, new Set());
+            this.structureVersion++;
+            this.interfaceParents.clear();
+            this.groupToContainerUid.clear();
+            for (const [target, parent] of parked.interfaceParents) {
+                this.interfaceParents.set(target, parent);
+            }
+            for (const [group, target] of parked.groupToContainerUid) {
+                this.groupToContainerUid.set(group, target);
+            }
+            this.widgetFlagsOverrides.clear();
+            for (const [k, v] of parked.widgetFlagsOverrides) {
+                this.widgetFlagsOverrides.set(k, v);
+            }
+            this.widgetOpMaskOverrides.clear();
+            for (const [k, v] of parked.widgetOpMaskOverrides) {
+                this.widgetOpMaskOverrides.set(k, v);
+            }
+            this.widgetFlagsVersion++;
+            this.timerWidgetPaths = undefined;
+            this.shortcutWidgetPaths = undefined;
+            this.invalidateAll();
+            this.rootInterface = groupId;
+            this.structureVersion++;
+            this.pendingRootOnLoad = -1;
+            this.resize(this.canvasWidth, this.canvasHeight);
+            const instance = this.getGroup(groupId);
+            if (!instance) return undefined;
+            this.discoverContentTypeWidgets(instance);
+            if (
+                this.canvasWidth > 0 &&
+                this.canvasHeight > 0 &&
+                (this.canvasWidth !== parked.width || this.canvasHeight !== parked.height)
+            ) {
+                const getStaticChildren = (uid: number) => this.getStaticChildrenByParentUid(uid);
+                for (const root of this.getAllGroupRoots(instance.groupId)) {
+                    layoutWidgets(root, this.canvasWidth, this.canvasHeight, getStaticChildren);
+                }
+            }
+            this.lastRootRestoredFromPark = true;
+            return instance;
+        }
+
+        // Parking the already-bootstrapped gameframe when the welcome screen (378) opens at login.
+        const parkingForWelcome =
+            groupId === WELCOME_SCREEN_GROUP_ID &&
+            gameframes.includes(this.rootInterface) &&
+            this.interfaceParents.size > 0;
+        if (parkingForWelcome) {
+            this.parkedGameframe = {
+                root: this.rootInterface,
+                width: this.canvasWidth,
+                height: this.canvasHeight,
+                interfaceParents: new Map(this.interfaceParents),
+                groupToContainerUid: new Map(this.groupToContainerUid),
+                widgetFlagsOverrides: new Map(this.widgetFlagsOverrides),
+                widgetOpMaskOverrides: new Map(this.widgetOpMaskOverrides),
+            };
+        } else if (groupId !== WELCOME_SCREEN_GROUP_ID) {
+            this.parkedGameframe = undefined;
+        }
+
         // A layout transfer keeps the InterfaceParent and its widgets alive. In particular,
         // bank onLoad deletes/recreates dynamic item slots; replaying an open is not a move.
         const retained = [...this.interfaceParents].flatMap(([target, parent]) => {
             const destination = transfers?.get(target);
             return destination === undefined ? [] : [[destination, parent] as const];
         });
-        this.notifyInterfacesClosed(false, new Set(retained.map(([, parent]) => parent.group)));
+        if (!parkingForWelcome) {
+            this.notifyInterfacesClosed(false, new Set(retained.map(([, parent]) => parent.group)));
+        }
 
         // Do NOT clear all caches here. Widgets stay loaded in memory.
         // Only clear special widget references and interface parents for the new root.
@@ -2282,7 +2372,6 @@ export class WidgetManager {
         this.timerWidgetPaths = undefined;
         this.shortcutWidgetPaths = undefined;
         // Mounted interfaces keep their server flags when only the gameframe changes (e.g. an open bank).
-        const gameframes = [161, 164, 165, 548, 601];
         if (gameframes.includes(this.rootInterface) && gameframes.includes(groupId)) {
             this.clearWidgetFlagsOverridesForGroup(this.rootInterface);
         } else {
