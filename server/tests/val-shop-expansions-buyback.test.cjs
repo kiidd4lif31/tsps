@@ -459,7 +459,7 @@ test("Partyhat Shop buys partyhats back for its token price - 100 tokens (100k g
   });
 });
 
-test("named GE buyback: Ring of suffering and its variants (ri untouched)", () => {
+test("named GE buyback: Ring of suffering and its variants (ri untouched), 14m", () => {
   withConfig({ [SWITCH]: true, "Val:vannakaRingOfSuffering": true }, () => {
     T.apply();
     ShopManager.open(player(), 40, true);
@@ -468,14 +468,61 @@ test("named GE buyback: Ring of suffering and its variants (ri untouched)", () =
       for (const shopId of [GENERAL, 40]) {
         const r = sell(shopId, id);
         assert.equal(r.sold, true, id + " sold to " + shopId + ": " + r.messages.join(" / "));
-        assert.equal(r.paid, 13700000, id + " pays 13.8m - 100k");
+        assert.equal(r.paid, 13900000, id + " pays 14m - 100k");
       }
     }
     const price = (sid, id) => { const s = shop(sid); const o = Number(s.itemPrices.get(id) ?? 0); return o > 0 ? o : value(id); };
-    assert.equal(price(14, 19550), 13800000, "PK Armor Shop 14 charges 13.8m for Ring of suffering");
-    assert.equal(price(14, 19710), 13800000, "PK Armor Shop 14 charges 13.8m for Ring of suffering (i)");
+    assert.equal(price(14, 19550), 14000000, "PK Armor Shop 14 charges 14m for Ring of suffering");
+    assert.equal(price(14, 19710), 14000000, "PK Armor Shop 14 charges 14m for Ring of suffering (i)");
     const ri = sell(GENERAL, 20657);
     assert.equal(ri.sold, true);
     assert.ok(ri.paid >= 15900000, "Ring of suffering (ri) keeps its Edgeville 16m - 100k: " + ri.paid);
+  });
+});
+
+test("named price: Tormented bracelet (19544) follows Val's 14m zenyte price", () => {
+  on(() => {
+    T.apply();
+    assert.equal(T.NAMED_PRICE_OVERRIDES.get(19544), 14000000);
+    assert.equal(T.referencePrice(19544), 14000000);
+    for (const shopId of [GENERAL, 40]) {
+      const r = sell(shopId, 19544);
+      assert.equal(r.sold, true, "Tormented bracelet sold to " + shopId + ": " + r.messages.join(" / "));
+      assert.equal(r.paid, 13900000, "Tormented bracelet pays 14m - 100k at " + shopId);
+    }
+    // Kept separate: Amulet of torture, Necklace of anguish and Ring of suffering (ri) stay at their 16m Edgeville price.
+    for (const id of [19553, 19547, 20657]) assert.equal(T.referencePrice(id), 16000000, id + " stays 16m");
+    assert.equal(T.NAMED_PRICE_OVERRIDES.has(20659), false, "20659 Giant Squirrel untouched");
+  });
+});
+
+test("Edgeville stock lookup never throws (regression: ReferenceError: now is not defined in shop:sell-price)", () => {
+  on(() => {
+    T.apply();
+    const failures = [];
+    const origError = console.error;
+    const origLog = console.log;
+    const capture = (...a) => { const line = a.map(String).join(" "); if (/hook failed|ReferenceError/.test(line)) failures.push(line); };
+    console.error = capture;
+    console.log = capture;
+    try {
+      const s40 = shop(40);
+      // Rebuild the Edgeville stock cache several times by changing shop 40's stock signature.
+      for (let i = 0; i < 3; i++) {
+        s40.originalAmounts.set(314 + i, 1);
+        assert.equal(typeof T.stockedInEdgeville(19550), "boolean");
+        // 19492 (untradeable "Zenyte bracelet") goes through stockedInEdgeville in the sell-price hook.
+        sell(GENERAL, 19492);
+        const r = sell(GENERAL, 19550);
+        assert.equal(r.paid, 13900000, "Ring of suffering still pays 14m - 100k after a cache rebuild");
+        s40.originalAmounts.delete(314 + i);
+      }
+    } finally {
+      console.error = origError;
+      console.log = origLog;
+      for (let i = 0; i < 3; i++) shop(40).originalAmounts.delete(314 + i);
+      shop(40).originalAmounts.delete(995);
+    }
+    assert.deepEqual(failures, [], "no shop hook failures");
   });
 });

@@ -254,9 +254,10 @@ function edgevillePriceMap() {
  * so nobody can buy it cheaper and sell it back for more. Add more named items here later.
  */
 const NAMED_PRICE_OVERRIDES = new Map([
-  [19550, 13_800_000], // Ring of suffering (GE 13,800,000) -> buyback 13,700,000
-  [20655, 13_800_000], // Ring of suffering (r)
-  [19710, 13_800_000], // Ring of suffering (i), untradeable, sold by PK Armor Shop 14
+  [19550, 14_000_000], // Ring of suffering (Val t1018u: 14m) -> buyback 13,900,000
+  [20655, 14_000_000], // Ring of suffering (r)
+  [19710, 14_000_000], // Ring of suffering (i), untradeable, sold by PK Armor Shop 14
+  [19544, 14_000_000], // Tormented bracelet (Val t1018u: zenytes 14m) -> buyback 13,900,000
 ]);
 
 function namedOverride(id) {
@@ -513,7 +514,6 @@ function stockedInEdgeville(id) {
       for (const stocked of s.originalAmounts.keys()) set.add(unNote(Number(stocked)));
     }
     edgevilleStockCache = set;
-    edgevilleStockCheckedAt = now;
   }
   return edgevilleStockCache.has(id);
 }
