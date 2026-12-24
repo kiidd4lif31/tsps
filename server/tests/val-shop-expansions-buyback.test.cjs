@@ -550,3 +550,76 @@ test("Tormented bracelet (19544) is sold at 14m in PK Armor Shop 14 and Edgevill
     }
   });
 });
+
+test("Zaryte vambraces (26235) is sold at 75m in Edgeville Ranged Shop 42 and sells back for 74.9m (Val t1027u)", () => {
+  on(() => {
+    T.apply();
+    assert.equal(ItemDefinition.forId(26235).getName(), "Zaryte vambraces");
+    ShopManager.open(player(), 42, true);
+    assert.ok(order(42).includes(26235), "shop 42 stocks Zaryte vambraces");
+    assert.equal(shop(42).originalAmounts.get(26235), UNLIMITED, "unlimited in 42");
+    assert.equal(shop(42).itemPrices.get(26235), 75000000, "shop 42 charges 75m");
+    const p = player(75000000);
+    buy(p, 42, 26235);
+    assert.equal(held(p, 26235).length, 1, "bought from 42: " + p.messages.join(" / "));
+    assert.equal(p.getInventory().getAmount(COINS), 0, "paid 75m in 42");
+    const poor = player(74999999);
+    buy(poor, 42, 26235);
+    assert.equal(held(poor, 26235).length, 0, "refused when short");
+    // PK Armor Shop 14 already sold it at its 200,000 cache value: raised to 75m, not newly stocked anywhere else.
+    assert.ok(order(14).includes(26235), "PK Armor Shop 14 keeps its existing Zaryte vambraces stock");
+    const q = player(75000000);
+    buy(q, 14, 26235);
+    assert.equal(held(q, 26235).length, 1, "bought from 14");
+    assert.equal(q.getInventory().getAmount(COINS), 0, "PK Armor Shop 14 charges 75m too");
+    assert.equal(T.lowestShopBuyPrice(26235), 75000000);
+    for (const [sid, s] of ShopManager.shopsById) {
+      if (s.originalAmounts?.has(26235)) assert.ok([14, 42].includes(sid), "only shops 14 and 42 stock Zaryte vambraces, not " + sid);
+    }
+    assert.ok(!order(41).includes(26235), "not added to the Magic Shop");
+    for (const shopId of [GENERAL, 40, 41, 42]) {
+      const r = sell(shopId, 26235);
+      assert.equal(r.sold, true, "sold to " + shopId + ": " + r.messages.join(" / "));
+      assert.equal(r.paid, 74900000, "sells back for 75m - 100k at " + shopId);
+      assert.ok(r.paid < 75000000, "no flip");
+    }
+    let checked = 0;
+    for (const s of ShopManager.shopsById.values()) {
+      if (String(s.definition.getCurrency()).toUpperCase() !== "COINS") continue;
+      if (!s.originalAmounts.has(26235)) continue;
+      const price = Number(s.itemPrices.get(26235) ?? 0) || value(26235);
+      assert.ok(price >= 75000000, "coin shop charges at least 75m for Zaryte vambraces, got " + price);
+      checked++;
+    }
+    assert.ok(checked >= 2, "checked " + checked + " coin shops");
+  });
+});
+
+test("Confliction gauntlets (31106) is sold at 75m in Edgeville Magic Shop 41 and sells back for 74.9m (Val t1027u)", () => {
+  on(() => {
+    T.apply();
+    assert.equal(ItemDefinition.forId(31106).getName(), "Confliction gauntlets");
+    ShopManager.open(player(), 41, true);
+    assert.ok(order(41).includes(31106), "shop 41 stocks Confliction gauntlets");
+    assert.equal(shop(41).originalAmounts.get(31106), UNLIMITED, "unlimited in 41");
+    assert.equal(shop(41).itemPrices.get(31106), 75000000, "shop 41 charges 75m");
+    const p = player(75000000);
+    buy(p, 41, 31106);
+    assert.equal(held(p, 31106).length, 1, "bought from 41: " + p.messages.join(" / "));
+    assert.equal(p.getInventory().getAmount(COINS), 0, "paid 75m in 41");
+    const poor = player(74999999);
+    buy(poor, 41, 31106);
+    assert.equal(held(poor, 31106).length, 0, "refused when short");
+    assert.equal(T.lowestShopBuyPrice(31106), 75000000);
+    for (const [sid, s] of ShopManager.shopsById) {
+      if (s.originalAmounts?.has(31106)) assert.equal(sid, 41, "only shop 41 stocks Confliction gauntlets, not " + sid);
+    }
+    assert.ok(!order(42).includes(31106) && !order(14).includes(31106), "not added to the Ranged or PK Armor shop");
+    for (const shopId of [GENERAL, 40, 41, 42]) {
+      const r = sell(shopId, 31106);
+      assert.equal(r.sold, true, "sold to " + shopId + ": " + r.messages.join(" / "));
+      assert.equal(r.paid, 74900000, "sells back for 75m - 100k at " + shopId);
+      assert.ok(r.paid < 75000000, "no flip");
+    }
+  });
+});

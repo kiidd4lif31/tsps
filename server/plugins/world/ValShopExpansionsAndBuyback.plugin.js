@@ -89,6 +89,20 @@ const TORMENTED_BRACELET = 19544;
 const TORMENTED_BRACELET_STOCK = [[TORMENTED_BRACELET, 14_000_000]];
 const TORMENTED_BRACELET_SHOPS = [14, 41];
 
+/**
+ * Val (t1027u): "Also add zaryte vambraces and conflicting gauntlets to the game in the range and mage shop both
+ * being 75m". Zaryte vambraces (26235) in the Edgeville Ranged Shop 42 and Confliction gauntlets (31106) in the
+ * Edgeville Magic Shop 41, 75,000,000 each, unlimited. Both are also named price overrides (below), so PK Armor Shop 14,
+ * which already sells Zaryte vambraces at its 200,000 cache value, is raised to 75m and neither can be flipped.
+ */
+const ZARYTE_VAMBRACES = 26235;
+const CONFLICTION_GAUNTLETS = 31106;
+const ENDGAME_GLOVES_PRICE = 75_000_000;
+const ENDGAME_GLOVES_STOCK = [
+  [42, [[ZARYTE_VAMBRACES, ENDGAME_GLOVES_PRICE]]],
+  [41, [[CONFLICTION_GAUNTLETS, ENDGAME_GLOVES_PRICE]]],
+];
+
 /** Every rune (normal, combination, wrath, sunfire, aether): never bought by general stores or home shops. */
 const RUNES = new Set([
   554, 555, 556, 557, 558, 559, 560, 561, 562, 563, 564, 565, 566,
@@ -267,6 +281,8 @@ const NAMED_PRICE_OVERRIDES = new Map([
   [20655, 14_000_000], // Ring of suffering (r)
   [19710, 14_000_000], // Ring of suffering (i), untradeable, sold by PK Armor Shop 14
   [19544, 14_000_000], // Tormented bracelet (Val t1018u: zenytes 14m) -> buyback 13,900,000
+  [26235, 75_000_000], // Zaryte vambraces (Val t1027u: 75m) -> buyback 74,900,000; PK Armor Shop 14 raised from 200,000
+  [31106, 75_000_000], // Confliction gauntlets (Val t1027u: 75m) -> buyback 74,900,000
 ]);
 
 function namedOverride(id) {
@@ -360,6 +376,7 @@ function apply() {
     addStock(ENDGAME_SHOP, ENDGAME_STOCK, (_, fixed) => fixed);
     addStock(UNTRADEABLES_SHOP, UNTRADEABLES_STOCK, (_, fixed) => fixed);
     for (const id of TORMENTED_BRACELET_SHOPS) addStock(id, TORMENTED_BRACELET_STOCK, (_, fixed) => fixed);
+    for (const [shopId, rows] of ENDGAME_GLOVES_STOCK) addStock(shopId, rows, (_, fixed) => fixed);
     buildChargedBases();
     core.ShopManager.lowestUnlimitedPrices = null;
     applied = true;
@@ -391,6 +408,9 @@ function onShopOpened(event) {
     if (shopId === ENDGAME_SHOP) changed = addStock(shopId, ENDGAME_STOCK, (_, fixed) => fixed);
     if (shopId === UNTRADEABLES_SHOP) changed = addStock(shopId, UNTRADEABLES_STOCK, (_, fixed) => fixed);
     if (TORMENTED_BRACELET_SHOPS.includes(shopId)) changed = addStock(shopId, TORMENTED_BRACELET_STOCK, (_, fixed) => fixed) || changed;
+    for (const [glovesShop, rows] of ENDGAME_GLOVES_STOCK) {
+      if (glovesShop === shopId) changed = addStock(shopId, rows, (_, fixed) => fixed) || changed;
+    }
     syncEdgevillePrices(true);
     if (changed) {
       core.ShopManager.lowestUnlimitedPrices = null;
@@ -704,7 +724,7 @@ module.exports = {
 
 module.exports._test = {
   SWITCH, isEnabled, apply, onShopOpened, allowDropBuyback, chargedFormPrice, chargeVenatorBow, skillingPrice,
-  SKILLING_STOCK, SKILLING_SHOPS, HOME_SHOPS, ENDGAME_STOCK, UNTRADEABLES_STOCK, TORMENTED_BRACELET, TORMENTED_BRACELET_SHOPS, RUNES, chargedBases, venatorCharges,
+  SKILLING_STOCK, SKILLING_SHOPS, HOME_SHOPS, ENDGAME_STOCK, UNTRADEABLES_STOCK, TORMENTED_BRACELET, TORMENTED_BRACELET_SHOPS, ZARYTE_VAMBRACES, CONFLICTION_GAUNTLETS, ENDGAME_GLOVES_STOCK, RUNES, chargedBases, venatorCharges,
   ENDGAME_SHOP, UNTRADEABLES_SHOP, VENATOR_BOW, VENATOR_BOW_UNCHARGED, VENATOR_CHARGE_KEY, VENATOR_MAX_CHARGES,
   NOXIOUS_HALBERD, DRAGON_WARHAMMER, ARANEA_BOOTS, BOOK_OF_THE_DEAD, isBuybackShop, buildChargedBases,
   EDGEVILLE_UNTRADEABLE_GEAR, allowEdgevilleGearBuyback, stockedInEdgeville,
