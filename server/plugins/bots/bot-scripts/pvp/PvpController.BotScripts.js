@@ -1222,9 +1222,43 @@ class PvpController {
         S.walkQueueSize(player) > 0) {
       return false;
     }
-    const roaming = state.roaming;
+    const roaming = (state.roaming ??= {});
     const bounds = roaming?.roamBounds;
-    if (!bounds || nowMs < Number(roaming.nextWalkAt ?? 0)) return false;
+    if (nowMs < Number(roaming.nextWalkAt ?? 0)) return false;
+    // Roaming PKers (no fixed hotspot bounds) actively patrol between authentic Wilderness
+    // hotspots and boss cave entrances instead of standing idle on one tile.
+    if (!bounds) {
+      const PATROL_POINTS = [
+        { x: 3090, y: 3538, z: 0 }, // Edgeville Wildy
+        { x: 3245, y: 3535, z: 0 }, // Varrock ditch
+        { x: 3116, y: 3675, z: 0 }, // Artio cave entrance
+        { x: 3180, y: 3682, z: 0 }, // Calvar'ion cave entrance
+        { x: 3182, y: 3745, z: 0 }, // Spindel cave entrance
+        { x: 3222, y: 3786, z: 0 }, // Vet'ion cave entrance
+        { x: 3320, y: 3796, z: 0 }, // Venenatis cave entrance
+        { x: 3292, y: 3848, z: 0 }, // Callisto cave entrance
+      ];
+      roaming.nextWalkAt = nowMs + randomInRange(2600, 5800);
+      const location = S.location(player);
+      if (!location || location.z !== 0) return false;
+      if (!roaming.patrolTarget || tileDistance(location, roaming.patrolTarget) <= 5) {
+        const choices = PATROL_POINTS.filter((pt) => tileDistance(location, pt) > 8);
+        roaming.patrolTarget = choices[Math.floor(Math.random() * choices.length)] ?? PATROL_POINTS[0];
+      }
+      const goal = roaming.patrolTarget;
+      const dx = goal.x - location.x;
+      const dy = goal.y - location.y;
+      const dist = Math.max(1, Math.hypot(dx, dy));
+      const step = Math.min(dist, randomInRange(8, 14));
+      const tx = Math.round(location.x + (dx / dist) * step);
+      const ty = Math.round(location.y + (dy / dist) * step);
+      const tile = { x: tx, y: ty, z: 0 };
+      if (S.wildernessTile(tile) && !S.tileBlocked(player, tile) && !S.water(tile)) {
+        return PvpEffects.walkToward(player, tx, ty, 0);
+      }
+      roaming.patrolTarget = null;
+      return false;
+    }
     roaming.nextWalkAt = nowMs + randomInRange(3500, 9000);
     const location = S.location(player);
     const hotspot = getWildernessHotspot(state.pvp.hotspotId);

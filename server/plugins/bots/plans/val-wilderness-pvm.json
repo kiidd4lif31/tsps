@@ -1,0 +1,559 @@
+{
+  "id": "val-wilderness-pvm",
+  "name": "Kirk Scape Wilderness Boss PvMers (6)",
+  "description": "6 Wilderness boss PvM bots across Artio, Callisto, Calvar'ion, Vet'ion, Spindel, and Venenatis with realistic budget Wildy risk. They keep boss drops (lootable by PKers), escape with defensive prayers + brews + Royal seed pod, and stay off all leaderboards.",
+  "category": "combat",
+  "requires": {
+    "scripts": [
+      "wilderness_pvm"
+    ]
+  },
+  "rows": [
+    {
+      "script": "wilderness_pvm",
+      "count": 1,
+      "params": {
+        "lair": "artio",
+        "style": "melee",
+        "protect": "melee",
+        "food": "shark",
+        "foodAmount": 14,
+        "reactionDelayTicks": 2,
+        "antiPkChance": 0.15,
+        "chatter": "minimal"
+      },
+      "location": {
+        "x": 3116,
+        "y": 3675,
+        "z": 0
+      },
+      "setup": {
+        "skills": {
+          "attack": 85,
+          "strength": 92,
+          "defence": 75,
+          "hitpoints": 92,
+          "prayer": 77,
+          "ranged": 80,
+          "magic": 80
+        },
+        "equipment": [
+          "Helm of neitiznot",
+          "Amulet of glory(4)",
+          "Dragon mace",
+          "Dragon defender",
+          "Black d'hide body",
+          "Black d'hide chaps",
+          "Barrows gloves",
+          "Climbing boots",
+          "Ring of recoil"
+        ],
+        "inventory": [
+          {
+            "item": "Coins",
+            "amount": 50000
+          },
+          "Royal seed pod",
+          "Dragon dagger(p++)",
+          "Super combat potion(4)",
+          "Saradomin brew(4)",
+          "Saradomin brew(4)",
+          "Super restore(4)",
+          "Super restore(4)",
+          "Super restore(4)",
+          {
+            "item": "Cooked karambwan",
+            "amount": 3
+          },
+          {
+            "item": "Shark",
+            "amount": 14
+          }
+        ],
+        "bank": [
+          {
+            "item": "Coins",
+            "amount": 250000
+          },
+          {
+            "item": "Shark",
+            "amount": 200
+          },
+          {
+            "item": "Cooked karambwan",
+            "amount": 50
+          },
+          {
+            "item": "Saradomin brew(4)",
+            "amount": 40
+          },
+          {
+            "item": "Super restore(4)",
+            "amount": 60
+          },
+          {
+            "item": "Super combat potion(4)",
+            "amount": 20
+          }
+        ]
+      },
+      "keep": true,
+      "prefix": "ArtioPvmer"
+    },
+    {
+      "script": "wilderness_pvm",
+      "count": 1,
+      "params": {
+        "lair": "callisto",
+        "style": "melee",
+        "protect": "melee",
+        "food": "shark",
+        "foodAmount": 14,
+        "reactionDelayTicks": 2,
+        "antiPkChance": 0.25,
+        "chatter": "minimal"
+      },
+      "location": {
+        "x": 3292,
+        "y": 3848,
+        "z": 0
+      },
+      "setup": {
+        "skills": {
+          "attack": 85,
+          "strength": 92,
+          "defence": 75,
+          "hitpoints": 92,
+          "prayer": 77,
+          "ranged": 80,
+          "magic": 80
+        },
+        "equipment": [
+          "Helm of neitiznot",
+          "Amulet of glory(4)",
+          "Sarachnis cudgel",
+          "Dragon defender",
+          "Black d'hide body",
+          "Black d'hide chaps",
+          "Barrows gloves",
+          "Climbing boots",
+          "Ring of recoil"
+        ],
+        "inventory": [
+          {
+            "item": "Coins",
+            "amount": 50000
+          },
+          "Royal seed pod",
+          "Dragon dagger(p++)",
+          "Super combat potion(4)",
+          "Saradomin brew(4)",
+          "Saradomin brew(4)",
+          "Super restore(4)",
+          "Super restore(4)",
+          "Super restore(4)",
+          {
+            "item": "Cooked karambwan",
+            "amount": 3
+          },
+          {
+            "item": "Shark",
+            "amount": 14
+          }
+        ],
+        "bank": [
+          {
+            "item": "Coins",
+            "amount": 250000
+          },
+          {
+            "item": "Shark",
+            "amount": 200
+          },
+          {
+            "item": "Cooked karambwan",
+            "amount": 50
+          },
+          {
+            "item": "Saradomin brew(4)",
+            "amount": 40
+          },
+          {
+            "item": "Super restore(4)",
+            "amount": 60
+          },
+          {
+            "item": "Super combat potion(4)",
+            "amount": 20
+          }
+        ]
+      },
+      "keep": true,
+      "prefix": "CallistoPvmer"
+    },
+    {
+      "script": "wilderness_pvm",
+      "count": 1,
+      "params": {
+        "lair": "calvarion",
+        "style": "melee",
+        "protect": "melee",
+        "food": "shark",
+        "foodAmount": 14,
+        "reactionDelayTicks": 2,
+        "antiPkChance": 0.2,
+        "chatter": "minimal"
+      },
+      "location": {
+        "x": 3180,
+        "y": 3682,
+        "z": 0
+      },
+      "setup": {
+        "skills": {
+          "attack": 85,
+          "strength": 92,
+          "defence": 75,
+          "hitpoints": 92,
+          "prayer": 77,
+          "ranged": 80,
+          "magic": 80
+        },
+        "equipment": [
+          "Helm of neitiznot",
+          "Amulet of glory(4)",
+          "Dragon mace",
+          "Dragon defender",
+          "Monk's robe top",
+          "Monk's robe",
+          "Barrows gloves",
+          "Climbing boots",
+          "Ring of recoil"
+        ],
+        "inventory": [
+          {
+            "item": "Coins",
+            "amount": 50000
+          },
+          "Royal seed pod",
+          "Dragon dagger(p++)",
+          "Super combat potion(4)",
+          "Saradomin brew(4)",
+          "Saradomin brew(4)",
+          "Super restore(4)",
+          "Super restore(4)",
+          "Super restore(4)",
+          {
+            "item": "Cooked karambwan",
+            "amount": 3
+          },
+          {
+            "item": "Shark",
+            "amount": 14
+          }
+        ],
+        "bank": [
+          {
+            "item": "Coins",
+            "amount": 250000
+          },
+          {
+            "item": "Shark",
+            "amount": 200
+          },
+          {
+            "item": "Cooked karambwan",
+            "amount": 50
+          },
+          {
+            "item": "Saradomin brew(4)",
+            "amount": 40
+          },
+          {
+            "item": "Super restore(4)",
+            "amount": 60
+          },
+          {
+            "item": "Super combat potion(4)",
+            "amount": 20
+          }
+        ]
+      },
+      "keep": true,
+      "prefix": "CalvPvmer"
+    },
+    {
+      "script": "wilderness_pvm",
+      "count": 1,
+      "params": {
+        "lair": "vetion",
+        "style": "melee",
+        "protect": "melee",
+        "food": "shark",
+        "foodAmount": 14,
+        "reactionDelayTicks": 2,
+        "antiPkChance": 0.3,
+        "chatter": "minimal"
+      },
+      "location": {
+        "x": 3222,
+        "y": 3786,
+        "z": 0
+      },
+      "setup": {
+        "skills": {
+          "attack": 85,
+          "strength": 92,
+          "defence": 75,
+          "hitpoints": 92,
+          "prayer": 77,
+          "ranged": 80,
+          "magic": 80
+        },
+        "equipment": [
+          "Helm of neitiznot",
+          "Amulet of glory(4)",
+          "Sarachnis cudgel",
+          "Dragon defender",
+          "Monk's robe top",
+          "Monk's robe",
+          "Barrows gloves",
+          "Climbing boots",
+          "Ring of recoil"
+        ],
+        "inventory": [
+          {
+            "item": "Coins",
+            "amount": 50000
+          },
+          "Royal seed pod",
+          "Dragon dagger(p++)",
+          "Super combat potion(4)",
+          "Saradomin brew(4)",
+          "Saradomin brew(4)",
+          "Super restore(4)",
+          "Super restore(4)",
+          "Super restore(4)",
+          {
+            "item": "Cooked karambwan",
+            "amount": 3
+          },
+          {
+            "item": "Shark",
+            "amount": 14
+          }
+        ],
+        "bank": [
+          {
+            "item": "Coins",
+            "amount": 250000
+          },
+          {
+            "item": "Shark",
+            "amount": 200
+          },
+          {
+            "item": "Cooked karambwan",
+            "amount": 50
+          },
+          {
+            "item": "Saradomin brew(4)",
+            "amount": 40
+          },
+          {
+            "item": "Super restore(4)",
+            "amount": 60
+          },
+          {
+            "item": "Super combat potion(4)",
+            "amount": 20
+          }
+        ]
+      },
+      "keep": true,
+      "prefix": "VetionPvmer"
+    },
+    {
+      "script": "wilderness_pvm",
+      "count": 1,
+      "params": {
+        "lair": "spindel",
+        "style": "melee",
+        "protect": "ranged",
+        "food": "shark",
+        "foodAmount": 14,
+        "reactionDelayTicks": 2,
+        "antiPkChance": 0.15,
+        "chatter": "minimal"
+      },
+      "location": {
+        "x": 3182,
+        "y": 3745,
+        "z": 0
+      },
+      "setup": {
+        "skills": {
+          "attack": 85,
+          "strength": 92,
+          "defence": 75,
+          "hitpoints": 92,
+          "prayer": 77,
+          "ranged": 80,
+          "magic": 80
+        },
+        "equipment": [
+          "Helm of neitiznot",
+          "Amulet of glory(4)",
+          "Dragon mace",
+          "Dragon defender",
+          "Black d'hide body",
+          "Black d'hide chaps",
+          "Barrows gloves",
+          "Climbing boots",
+          "Ring of recoil"
+        ],
+        "inventory": [
+          {
+            "item": "Coins",
+            "amount": 50000
+          },
+          "Royal seed pod",
+          "Dragon dagger(p++)",
+          "Super combat potion(4)",
+          "Saradomin brew(4)",
+          "Saradomin brew(4)",
+          "Super restore(4)",
+          "Super restore(4)",
+          "Super restore(4)",
+          {
+            "item": "Cooked karambwan",
+            "amount": 3
+          },
+          {
+            "item": "Shark",
+            "amount": 14
+          }
+        ],
+        "bank": [
+          {
+            "item": "Coins",
+            "amount": 250000
+          },
+          {
+            "item": "Shark",
+            "amount": 200
+          },
+          {
+            "item": "Cooked karambwan",
+            "amount": 50
+          },
+          {
+            "item": "Saradomin brew(4)",
+            "amount": 40
+          },
+          {
+            "item": "Super restore(4)",
+            "amount": 60
+          },
+          {
+            "item": "Super combat potion(4)",
+            "amount": 20
+          }
+        ]
+      },
+      "keep": true,
+      "prefix": "SpindelPvmer"
+    },
+    {
+      "script": "wilderness_pvm",
+      "count": 1,
+      "params": {
+        "lair": "venenatis",
+        "style": "melee",
+        "protect": "ranged",
+        "food": "shark",
+        "foodAmount": 14,
+        "reactionDelayTicks": 2,
+        "antiPkChance": 0.25,
+        "chatter": "minimal"
+      },
+      "location": {
+        "x": 3320,
+        "y": 3796,
+        "z": 0
+      },
+      "setup": {
+        "skills": {
+          "attack": 85,
+          "strength": 92,
+          "defence": 75,
+          "hitpoints": 92,
+          "prayer": 77,
+          "ranged": 80,
+          "magic": 80
+        },
+        "equipment": [
+          "Helm of neitiznot",
+          "Amulet of glory(4)",
+          "Sarachnis cudgel",
+          "Dragon defender",
+          "Black d'hide body",
+          "Black d'hide chaps",
+          "Barrows gloves",
+          "Climbing boots",
+          "Ring of recoil"
+        ],
+        "inventory": [
+          {
+            "item": "Coins",
+            "amount": 50000
+          },
+          "Royal seed pod",
+          "Dragon dagger(p++)",
+          "Super combat potion(4)",
+          "Saradomin brew(4)",
+          "Saradomin brew(4)",
+          "Super restore(4)",
+          "Super restore(4)",
+          "Super restore(4)",
+          {
+            "item": "Cooked karambwan",
+            "amount": 3
+          },
+          {
+            "item": "Shark",
+            "amount": 14
+          }
+        ],
+        "bank": [
+          {
+            "item": "Coins",
+            "amount": 250000
+          },
+          {
+            "item": "Shark",
+            "amount": 200
+          },
+          {
+            "item": "Cooked karambwan",
+            "amount": 50
+          },
+          {
+            "item": "Saradomin brew(4)",
+            "amount": 40
+          },
+          {
+            "item": "Super restore(4)",
+            "amount": 60
+          },
+          {
+            "item": "Super combat potion(4)",
+            "amount": 20
+          }
+        ]
+      },
+      "keep": true,
+      "prefix": "VenePvmer"
+    }
+  ]
+}

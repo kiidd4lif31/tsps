@@ -240,6 +240,32 @@ class PvpFreezeAndKiteNode {
       PvpEffects.stand(player);
       return true;
     }
+    // Authentic OSRS step-under / death-dot (DD) play: when the opponent is frozen and our attack
+    // timer is recharging, step onto their tile so they cannot attack back, then step out to hit.
+    const stepUnderChance = Number(profile?.stepUnderChance ?? 0);
+    if (!pvp.retreat && stepUnderChance > 0 && S.frozen(target) && !S.frozen(player)) {
+      if (distance === 0 && delay <= 1) {
+        // Attack is ready — step 1 tile out to land an off-pray hit.
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const outTile = { x: location.x + dx, y: location.y + dy, z: location.z };
+          if (!S.tileBlocked(player, outTile) && !S.water(outTile) && S.wildernessTile(outTile)) {
+            if (this.moveCombatStep(player, outTile.x, outTile.y)) {
+              pvp.nextStepUnderCycle = cycle + 4;
+              return true;
+            }
+          }
+        }
+      } else if (delay >= 2 && distance >= 1 && distance <= 2 &&
+          cycle >= Number(pvp.nextStepUnderCycle ?? 0) &&
+          !S.tileBlocked(player, targetLocation) && !S.water(targetLocation)) {
+        pvp.nextStepUnderCycle = cycle + 6 + Math.floor(Math.random() * 5);
+        if (Math.random() < stepUnderChance) {
+          if (this.moveCombatStep(player, targetLocation.x, targetLocation.y)) {
+            return true;
+          }
+        }
+      }
+    }
     if (pvp.retreat || delay < 3 || distance !== 1 ||
         !S.runToggled(player) || S.specialActive(player) ||
         cycle < (pvp.nextBackstepCycle ?? 0) ||

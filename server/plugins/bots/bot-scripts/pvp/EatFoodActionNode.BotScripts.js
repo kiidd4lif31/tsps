@@ -19,6 +19,17 @@ function computeEatThreshold(maxHp, eatAtHpRatio, isF2p) {
     : Math.max(1, Math.ceil(maxHp * eatAtHpRatio));
 }
 
+/** Inventory slot of the first potion whose name matches a pattern (e.g. Saradomin brew, Super restore). */
+function findPotionSlot(items, pattern) {
+  for (let slot = 0; slot < items.length; slot += 1) {
+    const id = items[slot]?.id;
+    if (!Number.isInteger(id) || id <= 0) continue;
+    const name = data().item(id)?.name ?? "";
+    if (pattern.test(name)) return slot;
+  }
+  return -1;
+}
+
 /** The inventory slots that hold food (items as sdk.inventory gives them). */
 function findFoodSlots(items) {
   return items
@@ -171,10 +182,32 @@ class EatFoodActionNode {
     }
 
     let comboEatTriggered = false;
-    if (Number(pvpProfile?.confidenceTier ?? 0) >= 3 && firstSlot !== comboSlot && comboSlot !== undefined &&
-        lowEnough && Math.random() < Number(pvpProfile.comboEatChance ?? 0)) {
-      comboEatTriggered = consume(comboSlot);
-      if (comboEatTriggered) state.pvp.lastComboEatAt = nowMs ?? Date.now();
+    let tripleEatTriggered = false;
+    if (!isF2pPvp && lowEnough && firstSlot !== comboSlot) {
+      // Authentic OSRS triple-eat order: hard food -> Saradomin brew -> Karambwan (same tick).
+      const wantsTriple = Number(pvpProfile?.tripleEatChance ?? 0) > 0 &&
+        Math.random() < Number(pvpProfile.tripleEatChance);
+      const brewSlot = wantsTriple ? findPotionSlot(S.inventory(player), /^Saradomin brew\(/i) : -1;
+      if (brewSlot >= 0 && !S.timerActive(player, "potion") && consume(brewSlot)) {
+        tripleEatTriggered = true;
+        if (state?.pvp) {
+          state.pvp.brewDosesSinceRestore = Number(state.pvp.brewDosesSinceRestore ?? 0) + 1;
+        }
+      }
+      if (comboSlot !== undefined && (tripleEatTriggered ||
+          (Number(pvpProfile?.confidenceTier ?? 0) >= 3 &&
+            Math.random() < Number(pvpProfile.comboEatChance ?? 0)))) {
+        comboEatTriggered = consume(comboSlot);
+        if (comboEatTriggered && state?.pvp) state.pvp.lastComboEatAt = nowMs ?? Date.now();
+      }
+      // Recover drained combat stats after 2+ brew sips when potion timer allows.
+      if (!tripleEatTriggered && state?.pvp && Number(state.pvp.brewDosesSinceRestore ?? 0) >= 2 &&
+          !S.timerActive(player, "potion")) {
+        const restoreSlot = findPotionSlot(S.inventory(player), /^Super restore\(/i);
+        if (restoreSlot >= 0 && consume(restoreSlot)) {
+          state.pvp.brewDosesSinceRestore = 0;
+        }
+      }
     }
     // Half a pizza is a one-tick bite, so while the bot is still low the second food is queued for
     // the next tick. It cannot follow in this one: the bite still sets the food timer for 1 tick

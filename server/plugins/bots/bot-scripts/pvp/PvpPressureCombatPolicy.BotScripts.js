@@ -330,7 +330,43 @@ function maybeRunPressureCombatScript(context) {
   }
   if (!isAttackWindowOpen(player)) {
     pvp.pressureAttackReviewed = false;
+    // Authentic OSRS off-tick fake switch (veteran/elite): briefly flash an off-style weapon
+    // while attack timer recharges to bait the opponent's overhead prayer.
+    const fakeChance = Number(profile?.fakeSwitchChance ?? 0);
+    if (fakeChance > 0 && nowMs >= Number(pvp.nextFakeSwitchAt ?? 0) && !pvp.retreat) {
+      pvp.nextFakeSwitchAt = nowMs + randomInRange(3500, 7000);
+      if (Math.random() < fakeChance) {
+        const snapshot = getPvpCombatSnapshot(player, state, nowMs);
+        const currentStyle = snapshot?.currentCombatType;
+        const altCandidates = [...collectAttackCandidates(player, state, nowMs).values()]
+          .filter((c) => c.combatType !== currentStyle && c.slot >= 0);
+        if (altCandidates.length > 0) {
+          const fake = altCandidates[Math.floor(Math.random() * altCandidates.length)];
+          equipInventoryItem(player, fake.slot, fake.weaponId);
+          invalidatePvpCombatSnapshot(state);
+          pvp.lastFakeSwitchAt = nowMs;
+        }
+      }
+    }
     return { handled: false, forcedCombatType: null };
+  }
+  // Mid-fight Teleblock against fleeing / low-HP un-teleblocked targets (especially escaping PvMers).
+  const tbChance = Number(profile?.teleblockFleeingChance ?? 0);
+  if (tbChance > 0 && server().spellbook(player) === "normal" &&
+      !server().teleblocked(target) && nowMs >= Number(pvp.nextTeleblockAttemptAt ?? 0)) {
+    const targetHp = server().healthRatio(target);
+    const loc = server().location(player);
+    const tLoc = server().location(target);
+    const dist = loc && tLoc ? tileDistance(loc, tLoc) : 1;
+    if ((targetHp > 0 && targetHp <= 0.45) || dist >= 3) {
+      pvp.nextTeleblockAttemptAt = nowMs + randomInRange(5500, 9000);
+      if (Math.random() < tbChance && server().canCastSpell?.(player, "Tele Block") !== false) {
+        PvpEffects.castOn(player, target, "Tele Block");
+        pvp.pressureAttackReviewed = true;
+        scheduleCombatAction?.(state, nowMs, profile);
+        return { handled: true, forcedCombatType: "magic" };
+      }
+    }
   }
   // Hold the selected setup until this attack opportunity has passed. This also
   // prevents repeated rolls while chasing or waiting for a clear attack tile.

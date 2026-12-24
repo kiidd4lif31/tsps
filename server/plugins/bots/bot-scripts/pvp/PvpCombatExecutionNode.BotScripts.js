@@ -241,6 +241,17 @@ class PvpCombatExecutionNode {
     }
 
     if (nowMs >= Number(pvp.pendingPrayerTargetCombatTypeAt ?? 0)) {
+      const mistakeChance = Number(profile?.prayerMistakeChance ?? 0);
+      if (mistakeChance > 0 && nowMs >= Number(pvp.prayerMistakeUntil ?? 0) && Math.random() < mistakeChance) {
+        // Humanized prayer mistake (getting fakied): briefly pray an off-style overhead, then correct next review.
+        const wrongStyles = ["melee", "ranged", "magic"].filter((s) => s !== pendingCombatType);
+        const wrongStyle = wrongStyles[Math.floor(Math.random() * wrongStyles.length)];
+        pvp.observedPrayerTargetCombatType = wrongStyle;
+        pvp.prayerMistakeUntil = nowMs + randomInRange(600, 1400);
+        pvp.pendingPrayerTargetCombatType = pendingCombatType;
+        pvp.pendingPrayerTargetCombatTypeAt = pvp.prayerMistakeUntil;
+        return wrongStyle;
+      }
       pvp.observedPrayerTargetCombatType = pendingCombatType;
       pvp.pendingPrayerTargetCombatType = null;
       pvp.pendingPrayerTargetCombatTypeAt = 0;
