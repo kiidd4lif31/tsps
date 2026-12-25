@@ -747,3 +747,76 @@ test("ValShopExpansionsAndBuyback config declaration validates with no problems"
   assert.ok(entries.length >= 1, "declares its switch");
   for (const [key, decl] of entries) assert.deepEqual(validateDeclaration(key, decl), [], key);
 });
+
+// Val (t1073u): "yes" - add the uncharged Toxic staff (12902) to the 12m named price overrides, so freshly
+// uncharged drops sell back for 11,900,000 instead of the cache value (1,000,006) minus 100,000.
+const TOXIC_UNCHARGED = 12902;
+const TOXIC_UNCHARGED_NOTED = 12903;
+const TOXIC_CHARGED = 12904;
+const TOXIC_PRICE = 12000000;
+const Vannaka = require("../plugins/npcs/ValVannakaWeapons.plugin");
+
+test("Toxic staff (uncharged) 12902 and noted 12903 sell back for 11,900,000; charged 12904 stays 11,900,000; no flip (Val t1073u)", () => {
+  withConfig({ [SWITCH]: true, [Vannaka._test.SWITCH]: true }, () => {
+    T.apply();
+    Vannaka._test.addStock(); // Vannaka's Edgeville Melee Shop 40 stocks the charged 12904 at 12,000,000
+    ShopManager.open(player(), 40, true);
+    T.syncEdgevillePrices(true);
+
+    assert.equal(ItemDefinition.forId(TOXIC_UNCHARGED).getName(), "Toxic staff (uncharged)");
+    assert.equal(ItemDefinition.forId(TOXIC_UNCHARGED_NOTED).isNoted(), true, "12903 is the noted form");
+    assert.equal(ItemDefinition.forId(TOXIC_UNCHARGED_NOTED).unNote(), TOXIC_UNCHARGED, "12903 unnotes to 12902");
+    assert.equal(T.NAMED_PRICE_OVERRIDES.get(TOXIC_UNCHARGED), TOXIC_PRICE);
+    assert.equal(T.NAMED_PRICE_OVERRIDES.has(TOXIC_CHARGED), false, "12904 needs no override: shops 7, 13 and 40 stock it at 12m");
+    assert.equal(T.referencePrice(TOXIC_UNCHARGED), TOXIC_PRICE);
+    assert.equal(T.referencePrice(TOXIC_CHARGED), TOXIC_PRICE);
+
+    for (const shopId of [GENERAL, 1005, 40, 41, 42, 43, 44, 45, 46]) {
+      for (const id of [TOXIC_UNCHARGED, TOXIC_UNCHARGED_NOTED, TOXIC_CHARGED]) {
+        const r = sell(shopId, id);
+        assert.equal(r.sold, true, id + " sold to " + shopId + ": " + r.messages.join(" / "));
+        assert.equal(r.paid, 11900000, id + " pays 12m - 100k at " + shopId);
+      }
+    }
+
+    // Every buyback shop that takes them pays the same 11,900,000 (quest/Fremennik-locked stores refuse the probe player).
+    let checked = 0;
+    for (const [shopId] of ShopManager.shopsById) {
+      if (!T.isBuybackShop(shopId)) continue;
+      for (const id of [TOXIC_UNCHARGED, TOXIC_UNCHARGED_NOTED, TOXIC_CHARGED]) {
+        const r = sell(shopId, id);
+        if (!r.sold) continue;
+        assert.equal(r.paid, 11900000, id + " pays 11,900,000 at buyback shop " + shopId);
+        checked++;
+      }
+    }
+    assert.ok(checked >= 3 * 60, "checked most buyback shops: " + checked);
+
+    // Shops 7 and 13 sell the charged 12904 and buy it back for 10,200,000; they refuse the uncharged forms.
+    // Shop 48 (Endgame) refuses all three.
+    for (const shopId of [7, 13]) {
+      assert.equal(sell(shopId, TOXIC_CHARGED).paid, 10200000, "12904 sold to " + shopId);
+      for (const id of [TOXIC_UNCHARGED, TOXIC_UNCHARGED_NOTED]) assert.equal(sell(shopId, id).sold, false, id + " refused by " + shopId);
+    }
+    for (const id of [TOXIC_UNCHARGED, TOXIC_UNCHARGED_NOTED, TOXIC_CHARGED]) {
+      assert.equal(sell(48, id).sold, false, id + " refused by Endgame shop 48");
+    }
+
+    // No flip: only the charged 12904 is sold by shops, and every coin shop charges at least 12,000,000 for it
+    // (Magic Weapon Shop 7 and PK Weapon Shop 13 are synced to Vannaka's 12m), above the 11,900,000 buyback.
+    const sellers = [];
+    for (const [sid, s] of ShopManager.shopsById) {
+      if (String(s.definition.getCurrency()).toUpperCase() !== "COINS") continue;
+      for (const id of [TOXIC_UNCHARGED, TOXIC_UNCHARGED_NOTED]) {
+        assert.ok(!s.originalAmounts?.has(id), "coin shop " + sid + " does not sell uncharged " + id);
+      }
+      for (const id of [TOXIC_CHARGED]) {
+        if (!s.originalAmounts?.has(id)) continue;
+        sellers.push(sid);
+        const charged = Number(s.itemPrices.get(id) ?? 0) || value(id);
+        assert.ok(charged >= TOXIC_PRICE, "coin shop " + sid + " charges " + charged + " for 12904, at least 12m");
+      }
+    }
+    assert.deepEqual(sellers.sort((a, b) => a - b), [7, 13, 40], "12904 is sold by shops 7, 13 and 40");
+  });
+});
