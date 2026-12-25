@@ -623,3 +623,127 @@ test("Confliction gauntlets (31106) is sold at 75m in Edgeville Magic Shop 41 an
     }
   });
 });
+
+// Val (t1060u): Dragonfire shield (11284, uncharged) in Edgeville Melee Shop 40 at 3m, Dragonfire ward (22003,
+// uncharged) in Edgeville Ranged Shop 42 at 11m, unlimited. PK Armor Shop 14 sells the charged forms 11283 / 22002
+// for 2,000,000 coins and Empty turns a charged shield into its uncharged form, so 14 is raised to 3m / 11m.
+const DFS = 11284;
+const DFS_CHARGED = 11283;
+const WARD = 22003;
+const WARD_CHARGED = 22002;
+const DFS_PRICE = 3000000;
+const WARD_PRICE = 11000000;
+const PK_ARMOR = 14;
+
+function removeStock(shopId, id) {
+  const s = shop(shopId);
+  s.originalAmounts.delete(id);
+  s.stock.delete(id);
+  s.itemPrices.delete(id);
+  s.itemRestockTicks?.delete?.(id);
+  const i = s.order.indexOf(id);
+  if (i >= 0) s.order.splice(i, 1);
+}
+
+test("Dragonfire shield (11284) is sold at 3m in Edgeville Melee Shop 40 and Dragonfire ward (22003) at 11m in Edgeville Ranged Shop 42, unlimited (Val t1060u)", () => {
+  on(() => {
+    T.apply();
+    assert.equal(ItemDefinition.forId(DFS).getName(), "Dragonfire shield");
+    assert.equal(ItemDefinition.forId(WARD).getName(), "Dragonfire ward");
+    assert.equal(ItemDefinition.forId(DFS).isPlayerTradeable(), true, "11284 is the tradeable uncharged shield");
+    assert.equal(ItemDefinition.forId(WARD).isPlayerTradeable(), true, "22003 is the tradeable uncharged ward");
+    for (const [shopId, id, price] of [[40, DFS, DFS_PRICE], [42, WARD, WARD_PRICE]]) {
+      ShopManager.open(player(), shopId, true);
+      assert.ok(order(shopId).includes(id), "shop " + shopId + " stocks " + id);
+      assert.equal(shop(shopId).originalAmounts.get(id), UNLIMITED, "unlimited in " + shopId);
+      assert.equal(shop(shopId).itemPrices.get(id), price, "shop " + shopId + " charges " + price);
+      const p = player(price);
+      buy(p, shopId, id);
+      assert.equal(held(p, id).length, 1, "bought from " + shopId + ": " + p.messages.join(" / "));
+      assert.equal(p.getInventory().getAmount(COINS), 0, "paid " + price + " in " + shopId);
+      const poor = player(price - 1);
+      buy(poor, shopId, id);
+      assert.equal(held(poor, id).length, 0, "refused when short");
+    }
+    assert.ok(!order(40).includes(WARD) && !order(42).includes(DFS), "each shield only in its own shop");
+    assert.ok(!order(40).includes(DFS_CHARGED) && !order(42).includes(WARD_CHARGED), "the uncharged forms are stocked, not the charged ones");
+    for (const [sid, s] of ShopManager.shopsById) {
+      if (s.originalAmounts?.has(DFS)) assert.equal(sid, 40, "only shop 40 stocks 11284, not " + sid);
+      if (s.originalAmounts?.has(WARD)) assert.equal(sid, 42, "only shop 42 stocks 22003, not " + sid);
+    }
+  });
+});
+
+test("Dragonfire shield and ward stock is re-added when shop 40 / 42 opens after another plugin removed it", () => {
+  on(() => {
+    T.apply();
+    assert.equal(T.applied, true);
+    removeStock(40, DFS);
+    removeStock(42, WARD);
+    assert.ok(!order(40).includes(DFS) && !order(42).includes(WARD));
+    T.onShopOpened({ shopId: 40 });
+    T.onShopOpened({ shopId: 42 });
+    assert.ok(order(40).includes(DFS), "shop 40 re-stocks 11284 on open");
+    assert.equal(shop(40).originalAmounts.get(DFS), UNLIMITED);
+    assert.equal(shop(40).itemPrices.get(DFS), DFS_PRICE);
+    assert.ok(order(42).includes(WARD), "shop 42 re-stocks 22003 on open");
+    assert.equal(shop(42).originalAmounts.get(WARD), UNLIMITED);
+    assert.equal(shop(42).itemPrices.get(WARD), WARD_PRICE);
+  });
+});
+
+test("Dragonfire shield and ward buyback: 2.9m / 10.9m, PK Armor Shop 14 raised to 3m / 11m, no flip through charging or Empty", () => {
+  on(() => {
+    T.apply();
+    ShopManager.open(player(), 40, true);
+    ShopManager.open(player(), 42, true);
+    // PK Armor Shop 14 (coins at runtime) sold the charged shields for 2,000,000: raised to the Edgeville prices.
+    assert.ok(order(PK_ARMOR).includes(DFS_CHARGED) && order(PK_ARMOR).includes(WARD_CHARGED), "shop 14 keeps its charged shields");
+    assert.equal(String(shop(PK_ARMOR).definition.getCurrency()).toUpperCase(), "COINS");
+    assert.equal(shop(PK_ARMOR).itemPrices.get(DFS_CHARGED), DFS_PRICE, "shop 14 charged Dragonfire shield raised to 3m");
+    assert.equal(shop(PK_ARMOR).itemPrices.get(WARD_CHARGED), WARD_PRICE, "shop 14 charged Dragonfire ward raised to 11m");
+    for (const id of [DFS, DFS_CHARGED]) assert.equal(T.referencePrice(id), DFS_PRICE, "reference " + id);
+    for (const id of [WARD, WARD_CHARGED]) assert.equal(T.referencePrice(id), WARD_PRICE, "reference " + id);
+
+    const shops = [GENERAL, 1005, 40, 41, 42, 43, 44, 45, 46, 47, 48];
+    for (const shopId of shops) {
+      if (!shop(shopId)) continue;
+      for (const [id, buyback, price] of [[DFS, 2900000, DFS_PRICE], [DFS_CHARGED, 2900000, DFS_PRICE], [WARD, 10900000, WARD_PRICE]] ) {
+        const r = sell(shopId, id);
+        if (r.sold) {
+          assert.ok(r.paid < price, id + " sold to " + shopId + " pays " + r.paid + " < " + price);
+          if (shopId !== 47) assert.equal(r.paid, buyback, id + " sells back for " + buyback + " at " + shopId + ": " + r.messages.join(" / "));
+        }
+      }
+      // Charged ward is untradeable and stays refused; it can only become the uncharged 22003 through Empty.
+      const w = sell(shopId, WARD_CHARGED);
+      assert.equal(w.sold, false, "charged ward 22002 not bought by " + shopId);
+    }
+    for (const shopId of [GENERAL, 40, 42]) {
+      assert.equal(sell(shopId, DFS).paid, 2900000, "11284 -> 2.9m at " + shopId);
+      assert.equal(sell(shopId, DFS_CHARGED).paid, 2900000, "11283 -> 2.9m at " + shopId);
+      assert.equal(sell(shopId, WARD).paid, 10900000, "22003 -> 10.9m at " + shopId);
+    }
+    // Every coin shop that sells any of the four forms charges at least the Edgeville price.
+    for (const [sid, s] of ShopManager.shopsById) {
+      if (String(s.definition.getCurrency()).toUpperCase() !== "COINS") continue;
+      for (const [id, price] of [[DFS, DFS_PRICE], [DFS_CHARGED, DFS_PRICE], [WARD, WARD_PRICE], [WARD_CHARGED, WARD_PRICE]]) {
+        if (!s.originalAmounts?.has(id)) continue;
+        const charged = Number(s.itemPrices.get(id) ?? 0) || value(id);
+        assert.ok(charged >= price, "coin shop " + sid + " charges " + charged + " for " + id + ", at least " + price);
+      }
+    }
+    // Selling any form to shop 14 itself never pays more than its raised price.
+    for (const id of [DFS_CHARGED, WARD_CHARGED, DFS, WARD]) {
+      const r = sell(PK_ARMOR, id);
+      if (r.sold) assert.ok(r.paid < (id === WARD || id === WARD_CHARGED ? WARD_PRICE : DFS_PRICE), id + " sold to 14 pays " + r.paid);
+    }
+  });
+});
+
+test("ValShopExpansionsAndBuyback config declaration validates with no problems", () => {
+  const { validateDeclaration } = require("../dist/game/definition/WorldSettingDeclarations");
+  const entries = Object.entries(Plugin.config ?? {});
+  assert.ok(entries.length >= 1, "declares its switch");
+  for (const [key, decl] of entries) assert.deepEqual(validateDeclaration(key, decl), [], key);
+});

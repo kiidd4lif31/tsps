@@ -103,6 +103,25 @@ const ENDGAME_GLOVES_STOCK = [
   [41, [[CONFLICTION_GAUNTLETS, ENDGAME_GLOVES_PRICE]]],
 ];
 
+/**
+ * Val (t1060u): "also lets put dragon fire shield in the game as well as dragon fireward". The uncharged,
+ * tradeable Dragonfire shield (11284) in the Edgeville Melee Shop 40 at 3,000,000 and the uncharged, tradeable
+ * Dragonfire ward (22003) in the Edgeville Ranged Shop 42 at 11,000,000, unlimited. PK Armor Shop 14 already sells
+ * the charged forms (Dragonfire shield 11283, Dragonfire ward 22002) for 2,000,000 coins, and Empty turns a charged
+ * shield into its uncharged form, so all four ids are named price overrides (below): shop 14 is raised to the
+ * Edgeville price and no charged or uncharged shield sells back above it - 100,000.
+ */
+const DRAGONFIRE_SHIELD_UNCHARGED = 11284;
+const DRAGONFIRE_SHIELD_CHARGED = 11283;
+const DRAGONFIRE_WARD_UNCHARGED = 22003;
+const DRAGONFIRE_WARD_CHARGED = 22002;
+const DRAGONFIRE_SHIELD_PRICE = 3_000_000;
+const DRAGONFIRE_WARD_PRICE = 11_000_000;
+const DRAGONFIRE_SHIELD_STOCK = [
+  [40, [[DRAGONFIRE_SHIELD_UNCHARGED, DRAGONFIRE_SHIELD_PRICE]]],
+  [42, [[DRAGONFIRE_WARD_UNCHARGED, DRAGONFIRE_WARD_PRICE]]],
+];
+
 /** Every rune (normal, combination, wrath, sunfire, aether): never bought by general stores or home shops. */
 const RUNES = new Set([
   554, 555, 556, 557, 558, 559, 560, 561, 562, 563, 564, 565, 566,
@@ -283,6 +302,10 @@ const NAMED_PRICE_OVERRIDES = new Map([
   [19544, 14_000_000], // Tormented bracelet (Val t1018u: zenytes 14m) -> buyback 13,900,000
   [26235, 75_000_000], // Zaryte vambraces (Val t1027u: 75m) -> buyback 74,900,000; PK Armor Shop 14 raised from 200,000
   [31106, 75_000_000], // Confliction gauntlets (Val t1027u: 75m) -> buyback 74,900,000
+  [11284, 3_000_000], // Dragonfire shield, uncharged (Val t1060u: 3m) -> buyback 2,900,000
+  [11283, 3_000_000], // Dragonfire shield, charged: PK Armor Shop 14 raised from 2,000,000; Empty gives 11284
+  [22003, 11_000_000], // Dragonfire ward, uncharged (Val t1060u: 11m) -> buyback 10,900,000
+  [22002, 11_000_000], // Dragonfire ward, charged: PK Armor Shop 14 raised from 2,000,000; Empty gives 22003
 ]);
 
 function namedOverride(id) {
@@ -377,6 +400,7 @@ function apply() {
     addStock(UNTRADEABLES_SHOP, UNTRADEABLES_STOCK, (_, fixed) => fixed);
     for (const id of TORMENTED_BRACELET_SHOPS) addStock(id, TORMENTED_BRACELET_STOCK, (_, fixed) => fixed);
     for (const [shopId, rows] of ENDGAME_GLOVES_STOCK) addStock(shopId, rows, (_, fixed) => fixed);
+    for (const [shopId, rows] of DRAGONFIRE_SHIELD_STOCK) addStock(shopId, rows, (_, fixed) => fixed);
     buildChargedBases();
     core.ShopManager.lowestUnlimitedPrices = null;
     applied = true;
@@ -410,6 +434,9 @@ function onShopOpened(event) {
     if (TORMENTED_BRACELET_SHOPS.includes(shopId)) changed = addStock(shopId, TORMENTED_BRACELET_STOCK, (_, fixed) => fixed) || changed;
     for (const [glovesShop, rows] of ENDGAME_GLOVES_STOCK) {
       if (glovesShop === shopId) changed = addStock(shopId, rows, (_, fixed) => fixed) || changed;
+    }
+    for (const [dfsShop, rows] of DRAGONFIRE_SHIELD_STOCK) {
+      if (dfsShop === shopId) changed = addStock(shopId, rows, (_, fixed) => fixed) || changed;
     }
     syncEdgevillePrices(true);
     if (changed) {
@@ -728,7 +755,7 @@ module.exports = {
 
 module.exports._test = {
   SWITCH, isEnabled, apply, onShopOpened, allowDropBuyback, chargedFormPrice, chargeVenatorBow, skillingPrice,
-  SKILLING_STOCK, SKILLING_SHOPS, HOME_SHOPS, ENDGAME_STOCK, UNTRADEABLES_STOCK, TORMENTED_BRACELET, TORMENTED_BRACELET_SHOPS, ZARYTE_VAMBRACES, CONFLICTION_GAUNTLETS, ENDGAME_GLOVES_STOCK, RUNES, chargedBases, venatorCharges,
+  SKILLING_STOCK, SKILLING_SHOPS, HOME_SHOPS, ENDGAME_STOCK, UNTRADEABLES_STOCK, TORMENTED_BRACELET, TORMENTED_BRACELET_SHOPS, ZARYTE_VAMBRACES, CONFLICTION_GAUNTLETS, ENDGAME_GLOVES_STOCK, DRAGONFIRE_SHIELD_STOCK, DRAGONFIRE_SHIELD_UNCHARGED, DRAGONFIRE_SHIELD_CHARGED, DRAGONFIRE_WARD_UNCHARGED, DRAGONFIRE_WARD_CHARGED, DRAGONFIRE_SHIELD_PRICE, DRAGONFIRE_WARD_PRICE, RUNES, chargedBases, venatorCharges,
   ENDGAME_SHOP, UNTRADEABLES_SHOP, VENATOR_BOW, VENATOR_BOW_UNCHARGED, VENATOR_CHARGE_KEY, VENATOR_MAX_CHARGES,
   NOXIOUS_HALBERD, DRAGON_WARHAMMER, ARANEA_BOOTS, BOOK_OF_THE_DEAD, isBuybackShop, buildChargedBases,
   EDGEVILLE_UNTRADEABLE_GEAR, allowEdgevilleGearBuyback, stockedInEdgeville,
