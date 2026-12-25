@@ -199,6 +199,11 @@ function inventorySlotOf(player, slot, itemId) {
 function openBox(event) {
   const { player } = event;
   if (!isPlayer(player)) return false;
+  if (!event._openSingle && api) {
+    const req = { event, handled: false };
+    api.emitCustomEvent("val-open-all:before-open", req);
+    if (req.handled) return true;
+  }
   if (rolling.has(player)) {
     player.sendMessage("You are already opening a Boss mystery box.");
     return true;

@@ -184,6 +184,11 @@ function openContainer(event, isSuperior, rng = Math.random) {
   if (!isEnabled()) return false;
   const player = event?.player;
   if (!isPlayer(player)) return false;
+  if (!event._openSingle && api) {
+    const req = { event, handled: false };
+    api.emitCustomEvent("val-open-all:before-open", req);
+    if (req.handled) return true;
+  }
   const containerId = isSuperior ? SUPERIOR_BOX_ID : SLAYER_CASKET_ID;
   if (!consumeOne(player, event.slot, containerId)) return false;
 
