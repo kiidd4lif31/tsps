@@ -870,3 +870,10 @@ test("MAR-195: the Wilderness spawn is off the mound on flat, open, multi-combat
   assert.ok(heightVariance(heights, w.x, w.y, -1, 5) <= 7, "flat footprint plus melee ring");
   assert.ok(heightVariance(heights, 3206, 3536, -1, 5) >= 20, "old mound spot was steep");
 });
+
+test("Chaos Elemental (50024) uses attack animation 3146 instead of 669-tick death fade animation 3147", () => {
+  const chaosEle = T.ROSTER.find((b) => b.id === 50024);
+  assert.ok(chaosEle, "Chaos Elemental in ROSTER");
+  assert.equal(chaosEle.attackAnim, 3146, "attackAnim is 3146, not death anim 3147");
+  assert.equal(chaosEle.range.anim, 3146, "range.anim is 3146, not death anim 3147");
+});

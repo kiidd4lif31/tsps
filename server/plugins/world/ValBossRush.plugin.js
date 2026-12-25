@@ -187,7 +187,7 @@ const WAVE_ROSTER = Object.freeze([
     wave: 3, id: 50032, baseId: 8713, name: "Boss Rush: Sarachnis", short: "Sarachnis",
     baseHp: 340, baseMaxHit: 27, attackSpeed: 4, reach: 8,
     attacks: [
-      { style: "MELEE", anim: 8318, weight: 6 },
+      { style: "MELEE", anim: 8147, weight: 6 },
       { style: "RANGED", anim: 4410, projectile: 1686, weight: 4 },
     ],
   },
@@ -195,8 +195,8 @@ const WAVE_ROSTER = Object.freeze([
     wave: 4, id: 50033, baseId: 2054, name: "Boss Rush: Chaos Elemental", short: "Chaos Elemental",
     baseHp: 380, baseMaxHit: 28, attackSpeed: 5, reach: 10,
     attacks: [
-      { style: "MAGIC", anim: 3147, projectile: 557, weight: 6 },
-      { style: "RANGED", anim: 3147, projectile: 554, weight: 4 },
+      { style: "MAGIC", anim: 3146, projectile: 557, weight: 6 },
+      { style: "RANGED", anim: 3146, projectile: 554, weight: 4 },
     ],
   },
   {
@@ -1296,6 +1296,9 @@ function unregisterPlayerFromRun(run, player) {
   if (key && activeRunsByUser.get(key) === run) activeRunsByUser.delete(key);
   run.players = run.players.filter((p) => p !== player && userKeyOf(p) !== key);
   run.readyUsers.delete(key);
+  if (run.area) {
+    try { run.area.remove?.(player); } catch { /* mock */ }
+  }
   if (run.leader === player) {
     run.leader = run.players[0] ?? null;
   }
@@ -2175,7 +2178,9 @@ function showOverview(player) {
 
 // ---- Command Handler -----------------------------------------------------------------------------
 
-function handleCommand({ player, parts }) {
+function handleCommand(event) {
+  const { player, parts } = event ?? {};
+  if (event && typeof event === "object") event.handled = true;
   if (!isEnabled()) {
     tell(player, "Boss Rush is currently disabled on this world.");
     return true;
@@ -2203,7 +2208,7 @@ function handleCommand({ player, parts }) {
     continueNextWave(player);
     return true;
   }
-  if (sub === "cashout" || sub === "cash") {
+  if (sub === "cashout" || sub === "cash-out" || sub === "cash_out" || sub === "cash") {
     cashoutRun(player);
     return true;
   }
@@ -2539,6 +2544,12 @@ module.exports = {
 
     api.registerCommand("bossrush", handleCommand, core.PlayerRights.NONE, "Boss Rush Hub & mode: ::bossrush [hub|start|next|cashout|leave|claim|top|invite <name>|accept|decline|leaveparty]");
     api.registerCommand("br", handleCommand, core.PlayerRights.NONE, "Alias for ::bossrush");
+    api.registerCommand("cashout", (event) => {
+      if (!isEnabled()) return false;
+      if (event && typeof event === "object") event.handled = true;
+      cashoutRun(event?.player);
+      return true;
+    }, core.PlayerRights.NONE, "Cash out 100% of your Boss Rush pot during intermission");
 
     api.onCommand(guardBlockedCommands);
     api.onCanTeleport(guardTeleport);

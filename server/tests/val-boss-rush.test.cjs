@@ -825,3 +825,59 @@ test("Spiritual Fairy Tree / ::teleports lists Boss Rush Hub (Minigames) only wh
   }
   assert.equal(listed().length, 0, "removed again when switched off");
 });
+
+test("WAVE_ROSTER attack animations never use death/fade animations (Sarachnis 8147/4410, Chaos Elemental 3146)", () => {
+  const sarachnis = BossRush.WAVE_ROSTER.find((b) => b.id === 50032);
+  const chaosEle = BossRush.WAVE_ROSTER.find((b) => b.id === 50033);
+  assert.ok(sarachnis, "Sarachnis in WAVE_ROSTER");
+  assert.ok(chaosEle, "Chaos Elemental in WAVE_ROSTER");
+  assert.deepEqual(
+    sarachnis.attacks.map((a) => a.anim),
+    [8147, 4410],
+    "Sarachnis uses melee 8147 and ranged 4410 (not death fade anim 8318)"
+  );
+  assert.deepEqual(
+    chaosEle.attacks.map((a) => a.anim),
+    [3146, 3146],
+    "Chaos Elemental uses attack anim 3146 (not 669-tick death fade anim 3147)"
+  );
+  for (const boss of BossRush.WAVE_ROSTER) {
+    for (const atk of boss.attacks) {
+      assert.notEqual(atk.anim, 8318, boss.name + " must not use Sarachnis death anim 8318");
+      assert.notEqual(atk.anim, 3147, boss.name + " must not use Chaos Elemental death anim 3147");
+    }
+  }
+});
+
+test("::bossrush cash-out / cash_out / cashout variants all cash out 100% during intermission and detach player area", () => {
+  PluginManager.getPluginConfig = (k) => (k === BossRush.SWITCH ? true : undefined);
+  for (const sub of ["cashout", "cash-out", "cash_out", "cash"]) {
+    const p = makeFakePlayer("Cash_" + sub, { loc: BossRush.HUB_SPAWN });
+    const removed = [];
+    const fakeApi = makeFakeApi([p]);
+    BossRush._test.attach(fakeApi);
+    let clock = 10_000;
+    BossRush._test.setNow(() => clock);
+    const spawned = [];
+    const baseFactory = makeFakeAreaFactory([]);
+    BossRush._test.setHooks({
+      createArea: (run) => {
+        const a = baseFactory(run);
+        const origRemove = a.remove.bind(a);
+        a.remove = (e) => { removed.push(e); return origRemove(e); };
+        return a;
+      },
+      spawnNpc: makeFakeNpcSpawner(spawned),
+      spawnObject: () => {},
+    });
+    const { run } = BossRush.startRun(p);
+    clock += 5_000;
+    BossRush._test.onBossKilled(run, spawned[0]);
+    const ev = { player: p, parts: ["bossrush", sub], handled: false };
+    BossRush._test.handleCommand(ev);
+    assert.equal(ev.handled, true, "::bossrush " + sub + " sets event.handled");
+    assert.equal(BossRush.isInBossRush(p), false, "::bossrush " + sub + " exits run");
+    assert.equal(p.inv.getAmount(995), 250_000, "::bossrush " + sub + " pays 100% pot");
+    assert.equal(removed.includes(p), true, "detaches player from run.area on exit");
+  }
+});

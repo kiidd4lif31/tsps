@@ -74,8 +74,8 @@ const ROSTER = [
     range: { style: "ranged", anim: 6980, projectile: 1199, delay: 51, startHeight: 172, endHeight: 124 } }, // tornado
   { id: 50023, baseId: 2205, name: "World Boss: Commander Zilyana", short: "Commander Zilyana", size: 2, attackAnim: 6967,
     range: { style: "magic", anim: 6967, projectile: 1183, delay: 35, startHeight: 50, endHeight: 70 } }, // Saradomin magic bolt
-  { id: 50024, baseId: 2054, name: "World Boss: Chaos Elemental", short: "Chaos Elemental", size: 3, attackAnim: 3147,
-    range: { style: "magic", anim: 3147, projectile: 558, delay: 40, startHeight: 31, endHeight: 43 } }, // discord orb
+  { id: 50024, baseId: 2054, name: "World Boss: Chaos Elemental", short: "Chaos Elemental", size: 3, attackAnim: 3146,
+    range: { style: "magic", anim: 3146, projectile: 558, delay: 40, startHeight: 31, endHeight: 43 } }, // discord orb
 ];
 const ROSTER_IDS = new Set(ROSTER.map((boss) => boss.id));
 
