@@ -417,7 +417,7 @@ test("cheaper duplicate listings in older coin shops are raised to the Edgeville
       [27235, "Masori mask (f)", 124900000], [27238, "Masori body (f)", 124900000], [27241, "Masori chaps (f)", 124900000],
       [22978, "Dragon hunter lance", 74900000], [21012, "Dragon hunter crossbow", 74900000], [21006, "Kodai wand", 29900000],
       [26374, "Zaryte crossbow", 299900000], [13576, "Dragon warhammer", 29900000], [2577, "Ranger boots", 4900000],
-      [13652, "Dragon claws", 29900000], [11785, "Armadyl crossbow", 29900000], [19553, "Amulet of torture", 15900000],
+      [13652, "Dragon claws", 29900000], [11785, "Armadyl crossbow", 29900000], [19553, "Amulet of torture", 13900000],
     ];
     for (const [id, name, expected] of cases) {
       const r = sell(GENERAL, id);
@@ -476,7 +476,7 @@ test("named GE buyback: Ring of suffering and its variants (ri untouched), 14m",
     assert.equal(price(14, 19710), 14000000, "PK Armor Shop 14 charges 14m for Ring of suffering (i)");
     const ri = sell(GENERAL, 20657);
     assert.equal(ri.sold, true);
-    assert.ok(ri.paid >= 15900000, "Ring of suffering (ri) keeps its Edgeville 16m - 100k: " + ri.paid);
+    assert.equal(ri.paid, 13900000, "Ring of suffering (ri) aligned to 14m - 100k: " + ri.paid);
   });
 });
 
@@ -490,8 +490,8 @@ test("named price: Tormented bracelet (19544) follows Val's 14m zenyte price", (
       assert.equal(r.sold, true, "Tormented bracelet sold to " + shopId + ": " + r.messages.join(" / "));
       assert.equal(r.paid, 13900000, "Tormented bracelet pays 14m - 100k at " + shopId);
     }
-    // Kept separate: Amulet of torture, Necklace of anguish and Ring of suffering (ri) stay at their 16m Edgeville price.
-    for (const id of [19553, 19547, 20657]) assert.equal(T.referencePrice(id), 16000000, id + " stays 16m");
+    // Aligned with the other Zenytes: Torture, Anguish and Ring of suffering (ri) are all 14m (13.9m buyback).
+    for (const id of [19553, 19547, 20657]) assert.equal(T.referencePrice(id), 14000000, id + " aligned to 14m");
     assert.equal(T.NAMED_PRICE_OVERRIDES.has(20659), false, "20659 Giant Squirrel untouched");
   });
 });
@@ -818,5 +818,61 @@ test("Toxic staff (uncharged) 12902 and noted 12903 sell back for 11,900,000; ch
       }
     }
     assert.deepEqual(sellers.sort((a, b) => a - b), [7, 13, 40], "12904 is sold by shops 7, 13 and 40");
+  });
+});
+
+test("rare boss & raid drop buyback overrides pay fair prices with zero shop flip loops", () => {
+  on(() => {
+    T.apply();
+    for (const sid of [40, 41, 42, 45, 46, 48]) ShopManager.open(player(), sid, true);
+    T.syncEdgevillePrices(true);
+
+    const expected = [
+      [21043, "Kodai insignia", 24_900_000],
+      [21034, "Dexterous prayer scroll", 12_900_000],
+      [21079, "Arcane prayer scroll", 2_900_000],
+      [21000, "Twisted buckler", 7_900_000],
+      [25859, "Enhanced crystal weapon seed", 84_900_000],
+      [23956, "Crystal armour seed", 4_900_000],
+      [20724, "Imbued heart", 49_900_000],
+      [26376, "Torva full helm (damaged)", 149_900_000],
+      [26378, "Torva platebody (damaged)", 129_900_000],
+      [26380, "Torva platelegs (damaged)", 79_900_000],
+      [26372, "Nihil horn", 249_900_000],
+      [31088, "Avernic treads", 139_900_000],
+      [12819, "Elysian sigil", 499_900_000],
+      [12827, "Arcane sigil", 94_900_000],
+      [12823, "Spectral sigil", 14_900_000],
+      [22966, "Hydra's claw", 39_900_000],
+      [13231, "Primordial crystal", 13_900_000],
+      [19529, "Zenyte shard", 12_900_000],
+      [27614, "Venator shard", 15_900_000],
+      [12924, "Toxic blowpipe (empty)", 6_900_000],
+      [12926, "Toxic blowpipe", 6_900_000],
+      [29580, "Tormented synapse", 29_900_000],
+      [27687, "Voidwaker gem", 24_900_000],
+      [28919, "Tonalztics of Ralos (uncharged)", 149_900_000],
+      [6737, "Berserker ring", 2_900_000],
+      [22547, "Craw's bow (u)", 10_900_000],
+      [11335, "Dragon full helm", 39_900_000],
+      [22100, "Dragon metal slice", 49_900_000],
+      [19553, "Amulet of torture", 13_900_000],
+      [19547, "Necklace of anguish", 13_900_000],
+    ];
+    for (const [id, name, expectedPaid] of expected) {
+      assert.equal(ItemDefinition.forId(id)?.getName(), name, `item ${id} name`);
+      const r = sell(GENERAL, id);
+      assert.equal(r.sold, true, `${name} (${id}) sold: ${r.messages.join(" / ")}`);
+      assert.equal(r.paid, expectedPaid, `${name} (${id}) buyback`);
+    }
+
+    // Verify ZERO flip loop across every coin shop for every NAMED_PRICE_OVERRIDES item
+    for (const [id] of T.NAMED_PRICE_OVERRIDES) {
+      const lowest = T.lowestShopBuyPrice(id);
+      if (lowest != null) {
+        const buyback = T.ladderSellPrice(T.referencePrice(id));
+        assert.ok(buyback < lowest, `item ${id}: buyback ${buyback} must be strictly below lowest coin shop buy price ${lowest}`);
+      }
+    }
   });
 });

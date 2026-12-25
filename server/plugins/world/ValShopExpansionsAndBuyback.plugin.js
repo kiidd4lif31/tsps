@@ -296,10 +296,18 @@ function edgevillePriceMap() {
  * so nobody can buy it cheaper and sell it back for more. Add more named items here later.
  */
 const NAMED_PRICE_OVERRIDES = new Map([
-  [19550, 14_000_000], // Ring of suffering (Val t1018u: 14m) -> buyback 13,900,000
+  // Zenyte jewellery (all aligned to 14m -> buyback 13,900,000)
+  [19550, 14_000_000], // Ring of suffering
   [20655, 14_000_000], // Ring of suffering (r)
   [19710, 14_000_000], // Ring of suffering (i), untradeable, sold by PK Armor Shop 14
-  [19544, 14_000_000], // Tormented bracelet (Val t1018u: zenytes 14m) -> buyback 13,900,000
+  [20657, 14_000_000], // Ring of suffering (ri), aligned from 16m to 14m
+  [19544, 14_000_000], // Tormented bracelet
+  [19553, 14_000_000], // Amulet of torture, aligned from 16m to 14m
+  [19547, 14_000_000], // Necklace of anguish, aligned from 16m to 14m
+  [19529, 13_000_000], // Zenyte shard -> buyback 12,900,000
+  [19496, 13_000_000], // Uncut zenyte -> buyback 12,900,000
+  [19493, 13_000_000], // Zenyte -> buyback 12,900,000
+  // Existing named overrides
   [26235, 75_000_000], // Zaryte vambraces (Val t1027u: 75m) -> buyback 74,900,000; PK Armor Shop 14 raised from 200,000
   [31106, 75_000_000], // Confliction gauntlets (Val t1027u: 75m) -> buyback 74,900,000
   [11284, 3_000_000], // Dragonfire shield, uncharged (Val t1060u: 3m) -> buyback 2,900,000
@@ -307,40 +315,94 @@ const NAMED_PRICE_OVERRIDES = new Map([
   [22003, 11_000_000], // Dragonfire ward, uncharged (Val t1060u: 11m) -> buyback 10,900,000
   [22002, 11_000_000], // Dragonfire ward, charged: PK Armor Shop 14 raised from 2,000,000; Empty gives 22003
   [12902, 12_000_000], // Toxic staff (uncharged) (Val t1073u: 12m, Vannaka's 12904 price) -> buyback 11,900,000; noted 12903
+  // Chambers of Xeric rare drops
+  [21043, 25_000_000], // Kodai insignia (Kodai wand is 30m) -> buyback 24,900,000
+  [21034, 13_000_000], // Dexterous prayer scroll -> buyback 12,900,000
+  [21079, 3_000_000],  // Arcane prayer scroll -> buyback 2,900,000
+  [21000, 8_000_000],  // Twisted buckler -> buyback 7,900,000
+  // Gauntlet / Crystal seeds
+  [25859, 85_000_000], // Enhanced crystal weapon seed (Bowfa 120m / Blade 100m) -> buyback 84,900,000
+  [23956, 5_000_000],  // Crystal armour seed -> buyback 4,900,000
+  // Superior slayer
+  [20724, 50_000_000], // Imbued heart -> buyback 49,900,000
+  // Nex rare drops
+  [26376, 150_000_000], // Torva full helm (damaged) -> buyback 149,900,000
+  [26378, 130_000_000], // Torva platebody (damaged) -> buyback 129,900,000
+  [26380, 80_000_000],  // Torva platelegs (damaged) -> buyback 79,900,000
+  [26372, 250_000_000], // Nihil horn (Zaryte crossbow is 300m) -> buyback 249,900,000
+  // Doom / Delve
+  [31088, 140_000_000], // Avernic treads (Avernic treads max is 250m) -> buyback 139,900,000
+  // Corporeal Beast sigils
+  [12819, 500_000_000], // Elysian sigil -> buyback 499,900,000
+  [12827, 95_000_000],  // Arcane sigil -> buyback 94,900,000
+  [12823, 15_000_000],  // Spectral sigil -> buyback 14,900,000
+  // Hydra & Cerberus
+  [22966, 40_000_000], // Hydra's claw (DHL is 75m) -> buyback 39,900,000
+  [13231, 14_000_000], // Primordial crystal (Primordial boots are 15m) -> buyback 13,900,000
+  [13229, 100_000],    // Pegasian crystal -> buyback 90,000
+  [13227, 2_300_000],  // Eternal crystal -> buyback 2,200,000
+  // Muspah, Zulrah, Tormented Demons, Wilderness, Colosseum, Dagannoth Kings, Revenants, Dragons
+  [27614, 16_000_000], // Venator shard (Venator bow is 100m for 5 shards) -> buyback 15,900,000
+  [12924, 7_000_000],  // Toxic blowpipe (empty) -> buyback 6,900,000
+  [12926, 7_000_000],  // Toxic blowpipe (charged; PK Weapon Shop 13 raised to 7m) -> buyback 6,900,000
+  [12922, 7_000_000],  // Tanzanite fang -> buyback 6,900,000
+  [12932, 2_400_000],  // Magic fang -> buyback 2,300,000
+  [12927, 2_400_000],  // Serpentine visage -> buyback 2,300,000
+  [29580, 30_000_000], // Tormented synapse (Emberlight/Scorching/Purging are 50m) -> buyback 29,900,000
+  [27687, 25_000_000], // Voidwaker gem -> buyback 24,900,000
+  [27684, 1_000_000],  // Voidwaker blade -> buyback 900,000
+  [27681, 1_000_000],  // Voidwaker hilt -> buyback 900,000
+  [28919, 150_000_000], // Tonalztics of Ralos (uncharged) -> buyback 149,900,000
+  [28922, 150_000_000], // Tonalztics of Ralos (charged) -> buyback 149,900,000
+  [6737, 3_000_000],   // Berserker ring (Ring Shop 16 raised from 10k) -> buyback 2,900,000
+  [6733, 2_000_000],   // Archers ring (Ring Shop 16 raised from 10k) -> buyback 1,900,000
+  [6731, 600_000],     // Seers ring (Ring Shop 16 raised from 10k) -> buyback 500,000
+  [6735, 50_000],      // Warrior ring (Ring Shop 16 raised from 10k) -> buyback 40,000
+  [22547, 11_000_000], // Craw's bow (u) -> buyback 10,900,000
+  [22542, 3_000_000],  // Viggora's chainmace (u) -> buyback 2,900,000
+  [22552, 1_600_000],  // Thammaron's sceptre (u) -> buyback 1,500,000
+  [11335, 40_000_000], // Dragon full helm -> buyback 39,900,000
+  [22100, 50_000_000], // Dragon metal slice -> buyback 49,900,000
 ]);
+
+/** Items in NAMED_PRICE_OVERRIDES whose coin-shop listings should be set to the exact target (even if higher). */
+const EXACT_PRICE_OVERRIDES = new Set([19553, 19547, 20657]);
 
 function namedOverride(id) {
   const t = NAMED_PRICE_OVERRIDES.get(id);
   return t > 0 ? t : null;
 }
 
-/** Raise coin-shop listings of named items to their target price. */
+/** Raise (or, for EXACT_PRICE_OVERRIDES, align) coin-shop listings of named items to their target price. */
 function applyNamedOverrides() {
   const shops = core?.ShopManager?.shopsById;
   if (!shops || NAMED_PRICE_OVERRIDES.size === 0) return 0;
-  let raised = 0;
+  let changed = 0;
   for (const s of shops.values()) {
     if (!s?.originalAmounts || !s.itemPrices || !isCoinShop(s)) continue;
     for (const raw of s.originalAmounts.keys()) {
       const id = Number(raw);
-      const target = namedOverride(unNote(id));
+      const base = unNote(id);
+      const target = namedOverride(base);
       if (target == null) continue;
       const current = effectivePrice(s, id);
-      if (current > 0 && current < target) {
+      const shouldSet = EXACT_PRICE_OVERRIDES.has(base) ? current !== target : (current > 0 && current < target);
+      if (shouldSet) {
         let saved = raisedPrices.get(s);
         if (!saved) { saved = new Map(); raisedPrices.set(s, saved); }
         if (!saved.has(id)) saved.set(id, s.itemPrices.has(id) ? s.itemPrices.get(id) : undefined);
         s.itemPrices.set(id, target);
-        raised++;
+        changed++;
       }
     }
   }
-  if (raised > 0) core.ShopManager.lowestUnlimitedPrices = null;
-  return raised;
+  if (changed > 0) core.ShopManager.lowestUnlimitedPrices = null;
+  return changed;
 }
 
 function syncEdgevillePrices(force = false) {
   if (!applied || !isEnabled()) return 0;
+  applyNamedOverrides();
   const map = edgevillePriceMap();
   // Skip when nothing relevant changed since the last sync.
   const shops = core?.ShopManager?.shopsById;
