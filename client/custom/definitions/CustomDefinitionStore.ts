@@ -35,12 +35,17 @@ export function replaceCustomDefinitions(input: unknown): void {
 }
 
 export function appendCustomDefinitions(input: unknown[]): void {
-    if (!Array.isArray(input)) throw new Error("Custom definitions must be a list");
-    replaceCustomDefinitions([...rows, ...input]);
+    const added = parseCustomDefinitions(input);
+    const merged = new Map<string, CustomDefinitionRow>(
+        rows.map(row => [`${row.kind}:${row.id}`, row]),
+    );
+    for (const row of added) merged.set(`${row.kind}:${row.id}`, row);
+    replaceCustomDefinitions([...merged.values()]);
 }
 
 export const getCustomDefinitions = (): CustomDefinitionRow[] => JSON.parse(JSON.stringify(rows));
 export const getCustomDefinitionKey = (): string => key;
+export const getCustomDefinitionRevision = (): number => revision;
 
 /** Apply decoded fields over the same base definition in the main client and rendering workers. */
 export class CustomDefinitionLoader<T extends Type> implements TypeLoader<T> {
