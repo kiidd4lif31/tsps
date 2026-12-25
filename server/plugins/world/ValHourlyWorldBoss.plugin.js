@@ -202,6 +202,24 @@ function customRows() {
   return ROSTER.map((boss) => ({ kind: "npc", id: boss.id, baseId: boss.baseId, fields: { name: boss.name } }));
 }
 
+function copyBaseNpcCombatAnims(customId, baseId) {
+  const NpcDefinition = core()?.NpcDefinition;
+  if (!NpcDefinition?.forId) return false;
+  const baseDef = NpcDefinition.forId(baseId);
+  const customDef = NpcDefinition.forId(customId);
+  if (!baseDef || !customDef || baseDef === NpcDefinition.DEFAULT || customDef === NpcDefinition.DEFAULT) return false;
+  if (typeof baseDef.getDeathAnim === "function") customDef.deathAnim = baseDef.getDeathAnim();
+  if (typeof baseDef.getDefenceAnim === "function") customDef.defenceAnim = baseDef.getDefenceAnim();
+  if (typeof baseDef.getDeathTicks === "function") customDef.deathTicks = baseDef.getDeathTicks();
+  if (typeof baseDef.getDeathSound === "function") customDef.deathSound = baseDef.getDeathSound();
+  if (typeof baseDef.getHitSound === "function") customDef.hitSound = baseDef.getHitSound();
+  return true;
+}
+
+function syncBossCombatAnimations() {
+  for (const boss of ROSTER) copyBaseNpcCombatAnims(boss.id, boss.baseId);
+}
+
 function registerDefinitions() {
   const CD = core()?.CacheDefinitions;
   if (!CD?.registerCustomDefinitions) return false;
@@ -210,10 +228,11 @@ function registerDefinitions() {
       const owner = CD.getCustomDefinitionOwner?.("npc", row.id);
       return owner !== DEFINITION_SOURCE;
     });
-    if (missing.length === 0) return true;
-    if (missing.length !== ROSTER.length) return true;
-    CD.registerCustomDefinitions(customRows(), DEFINITION_SOURCE);
-    for (const boss of ROSTER) core()?.NpcDefinition?.invalidateCache?.(boss.id);
+    if (missing.length === ROSTER.length) {
+      CD.registerCustomDefinitions(customRows(), DEFINITION_SOURCE);
+      for (const boss of ROSTER) core()?.NpcDefinition?.invalidateCache?.(boss.id);
+    }
+    syncBossCombatAnimations();
     return true;
   } catch (error) {
     console.error("[ValHourlyWorldBoss] could not register world boss definitions:", error?.message ?? error);
@@ -606,14 +625,23 @@ function rotateTarget(spawn, pool) {
 
 function sendRangeProjectile(spawn, target) {
   const range = spawn.boss.range;
+  const delay = range?.delay ?? 40;
+  const Projectile = core()?.Projectile;
+  let end = delay + 30;
+  let delayTicks = Math.max(1, Math.ceil(end / 30));
   try {
-    if (hooks.projectile) { hooks.projectile(spawn.npc, target, range); return; }
-    const Projectile = core()?.Projectile;
-    if (!Projectile?.createProjectile || !range) return;
-    const end = Projectile.arrivalCycles(spawn.npc, target);
-    Projectile.createProjectile(spawn.npc, target, range.projectile, range.delay, end, range.startHeight, range.endHeight)
+    if (Projectile?.arrivalCycles) {
+      end = Projectile.arrivalCycles(spawn.npc, target, delay);
+      delayTicks = Projectile.ticksToLand ? Projectile.ticksToLand(end) : Math.max(1, Math.ceil(end / 30));
+    }
+  } catch { /* mock entity without full Location */ }
+  try {
+    if (hooks.projectile) { hooks.projectile(spawn.npc, target, range, { end, delayTicks }); return delayTicks; }
+    if (!Projectile?.createProjectile || !range) return delayTicks;
+    Projectile.createProjectile(spawn.npc, target, range.projectile, delay, end, range.startHeight, range.endHeight)
       .sendProjectile();
   } catch { /* visuals only */ }
+  return delayTicks;
 }
 
 function attack(spawn) {
@@ -631,15 +659,29 @@ function attack(spawn) {
     const anim = melee ? spawn.boss.attackAnim : (spawn.boss.range?.anim ?? spawn.boss.attackAnim);
     if (Animation && anim > 0) npc.performAnimation?.(new Animation(anim));
   } catch { /* mock */ }
-  if (!melee) sendRangeProjectile(spawn, target);
+  const delayTicks = melee ? 0 : sendRangeProjectile(spawn, target);
   // Same 0-18 roll as before for melee and ranged/magic alike (direct hit, no protection-prayer stage).
   const damage = randInt(0, ATTACK_MAX_HIT);
   try {
-    const { HitDamage, HitMask } = core() ?? {};
-    if (hooks.hit) hooks.hit(target, damage);
-    else if (HitDamage && HitMask) target.getCombat?.()?.getHitQueue?.()?.addPendingDamage?.([new HitDamage(damage, damage > 0 ? HitMask.RED : HitMask.BLUE)]);
+    const { HitDamage, HitMask, PendingHit, CombatType, CombatFactory } = core() ?? {};
+    if (hooks.hit) {
+      hooks.hit(target, damage, delayTicks);
+    } else if (!melee && PendingHit && CombatType && CombatFactory?.addPendingHit) {
+      const method = spawn.boss.range?.style === "magic" ? CombatFactory.MAGIC_COMBAT : CombatFactory.RANGED_COMBAT;
+      const pending = new PendingHit(npc, target, method, {
+        damage,
+        delay: delayTicks,
+        rollAccuracy: false,
+        experience: false,
+        bypassProtectionPrayer: true,
+        handleAfterHitEffects: false,
+      });
+      CombatFactory.addPendingHit(pending);
+    } else if (HitDamage && HitMask) {
+      target.getCombat?.()?.getHitQueue?.()?.addPendingDamage?.([new HitDamage(damage, damage > 0 ? HitMask.RED : HitMask.BLUE)]);
+    }
   } catch { /* mock */ }
-  return { target, damage, style: melee ? "melee" : (spawn.boss.range?.style ?? "ranged"), distance: pick.dist };
+  return { target, damage, style: melee ? "melee" : (spawn.boss.range?.style ?? "ranged"), distance: pick.dist, delayTicks };
 }
 
 // ---- Ticking & schedule --------------------------------------------------------------------------

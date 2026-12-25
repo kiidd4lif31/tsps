@@ -777,18 +777,38 @@ function customDefinitionRows() {
   return [...npcRows, ...locRows];
 }
 
+function copyBaseNpcCombatAnims(customId, baseId) {
+  const NpcDefinition = getCore()?.NpcDefinition;
+  if (!NpcDefinition?.forId) return false;
+  const baseDef = NpcDefinition.forId(baseId);
+  const customDef = NpcDefinition.forId(customId);
+  if (!baseDef || !customDef || baseDef === NpcDefinition.DEFAULT || customDef === NpcDefinition.DEFAULT) return false;
+  if (typeof baseDef.getDeathAnim === "function") customDef.deathAnim = baseDef.getDeathAnim();
+  if (typeof baseDef.getDefenceAnim === "function") customDef.defenceAnim = baseDef.getDefenceAnim();
+  if (typeof baseDef.getDeathTicks === "function") customDef.deathTicks = baseDef.getDeathTicks();
+  if (typeof baseDef.getDeathSound === "function") customDef.deathSound = baseDef.getDeathSound();
+  if (typeof baseDef.getHitSound === "function") customDef.hitSound = baseDef.getHitSound();
+  return true;
+}
+
+function syncBossCombatAnimations() {
+  for (const boss of WAVE_ROSTER) copyBaseNpcCombatAnims(boss.id, boss.baseId);
+}
+
 function registerDefinitions() {
   const CD = getCore()?.CacheDefinitions;
   if (!CD?.registerCustomDefinitions) return false;
   try {
     const rows = customDefinitionRows();
     const missing = rows.filter((row) => CD.getCustomDefinitionOwner?.(row.kind, row.id) !== DEFINITION_SOURCE);
-    if (missing.length === 0) return true;
-    CD.registerCustomDefinitions(rows, DEFINITION_SOURCE);
-    for (const boss of WAVE_ROSTER) getCore()?.NpcDefinition?.invalidateCache?.(boss.id);
-    for (const id of [HUB_ENTRY_PORTAL_ID, HUB_LEADERBOARD_ID, HUB_EXIT_PORTAL_ID, ARENA_ESCAPE_ROPE_ID]) {
-      getCore()?.ObjectDefinition?.invalidateCache?.(id);
+    if (missing.length > 0) {
+      CD.registerCustomDefinitions(rows, DEFINITION_SOURCE);
+      for (const boss of WAVE_ROSTER) getCore()?.NpcDefinition?.invalidateCache?.(boss.id);
+      for (const id of [HUB_ENTRY_PORTAL_ID, HUB_LEADERBOARD_ID, HUB_EXIT_PORTAL_ID, ARENA_ESCAPE_ROPE_ID]) {
+        getCore()?.ObjectDefinition?.invalidateCache?.(id);
+      }
     }
+    syncBossCombatAnimations();
     return true;
   } catch (error) {
     console.error("[ValBossRush] could not register custom definitions:", error?.message ?? error);

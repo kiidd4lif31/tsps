@@ -91,16 +91,29 @@ function customRows() {
   return rows;
 }
 
+function copyBaseNpcCombatAnims(NpcDefinition, customId, baseId) {
+  if (!NpcDefinition?.forId) return;
+  const baseDef = NpcDefinition.forId(baseId);
+  const customDef = NpcDefinition.forId(customId);
+  if (!baseDef || !customDef || baseDef === NpcDefinition.DEFAULT || customDef === NpcDefinition.DEFAULT) return;
+  if (typeof baseDef.getDeathAnim === "function") customDef.deathAnim = baseDef.getDeathAnim();
+  if (typeof baseDef.getDefenceAnim === "function") customDef.defenceAnim = baseDef.getDefenceAnim();
+  if (typeof baseDef.getDeathTicks === "function") customDef.deathTicks = baseDef.getDeathTicks();
+}
+
 function registerDefinitions() {
   const c = core();
   const CD = c?.CacheDefinitions;
   if (!CD?.registerCustomDefinitions) return false;
   try {
     const rows = customRows();
-    if (rows.every((row) => CD.getCustomDefinitionOwner?.(row.kind, row.id) === DEFINITION_SOURCE)) return true;
-    CD.registerCustomDefinitions(rows, DEFINITION_SOURCE);
-    c.ItemDefinition?.invalidateCache?.(PET_ITEM);
-    for (const id of [SLIME_NPC, ...BROTHER_NPCS]) c.NpcDefinition?.invalidateCache?.(id);
+    if (!rows.every((row) => CD.getCustomDefinitionOwner?.(row.kind, row.id) === DEFINITION_SOURCE)) {
+      CD.registerCustomDefinitions(rows, DEFINITION_SOURCE);
+      c.ItemDefinition?.invalidateCache?.(PET_ITEM);
+      for (const id of [SLIME_NPC, ...BROTHER_NPCS]) c.NpcDefinition?.invalidateCache?.(id);
+    }
+    copyBaseNpcCombatAnims(c.NpcDefinition, SLIME_NPC, 480);
+    for (const b of BROTHERS) copyBaseNpcCombatAnims(c.NpcDefinition, b.npc, b.base);
     return true;
   } catch (error) {
     console.error("[ValBarrowsPets] could not register custom definitions:", error?.message ?? error);
@@ -562,6 +575,7 @@ module.exports = {
     registerDefinitions();
     api.persistAttribute(ATTRIBUTE, { slime: false, brothers: [], form: "slime" });
     api.onCustomEvent("pets:extensions", onPetExtensions);
+    api.onServerStartup?.(() => registerDefinitions());
     api.onCustomEvent("barrows:chest-looted", rollChest);
     api.onCustomEvent("pets:interact", slimeMetamorphosis);
     api.onCustomEvent("pets:interact", slimeTalk);
