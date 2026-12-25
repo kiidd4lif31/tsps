@@ -1,7 +1,7 @@
 import type { SampledAnimationDataset } from "../../common/gamemode/GamemodeContentStore";
 import { SampledAnimationRegistry } from "../../custom/animations/SampledAnimationRegistry";
 import { CustomAnimationRegistry } from "../../custom/animations/CustomAnimationRegistry";
-import { getCustomDefinitions } from "../../custom/definitions/CustomDefinitionStore";
+import { getCustomDefinitionRevision, getCustomDefinitions } from "../../custom/definitions/CustomDefinitionStore";
 import { ModuleThread, Pool, spawn } from "threads";
 import { QueuedTask } from "threads/dist/master/pool";
 import { WorkerDescriptor } from "threads/dist/master/pool-types";
@@ -112,6 +112,23 @@ export class RenderDataWorkerPool {
         await Promise.all(this.workers.map((desc) => desc.init.then(task)));
     }
 
+    private ensureCustomContentSynced(): Promise<void> {
+        const contentRevision = `${CustomItemRegistry.revision}:${CustomModelRegistry.revision}:${getCustomDefinitionRevision()}:${CustomAnimationRegistry.revision}`;
+        if (this.npcPoseModelsRevision !== contentRevision) {
+            this.npcPoseModelsRevision = contentRevision;
+            const payload = { gamemodeId: "custom-items", datasets: [
+                { key: "customItems", rows: Array.from(CustomItemRegistry.getAll(), item => item.definition) },
+                { key: "customModels", rows: CustomModelRegistry.getAll() },
+                { key: "customDefinitions", rows: getCustomDefinitions() },
+                { key: "customAnimations", rows: CustomAnimationRegistry.rows() },
+            ] };
+            this.npcPoseContentReady = this.runAll(worker =>
+                typeof worker.setCustomContent === "function" ? worker.setCustomContent(payload) : undefined)
+                .catch(error => { this.npcPoseModelsRevision = -1; throw error; });
+        }
+        return this.npcPoseContentReady;
+    }
+
     setSampledAnimationContent(changes?: SampledAnimationDataset[]): Promise<void> {
         const revision = SampledAnimationRegistry.revision;
         if (this.sampledRevision === revision) return this.sampledContentReady;
@@ -147,6 +164,10 @@ export class RenderDataWorkerPool {
         const id = ++this.nextMapBuildId;
         const run = async (worker: RenderDataWorkerThread) => {
             signal?.throwIfAborted();
+            if (loader?.__type === "sdMapDataLoader") {
+                await this.ensureCustomContentSynced();
+                signal?.throwIfAborted();
+            }
             const cancel = () => { void worker.cancelLoad(id).catch(() => {}); };
             signal?.addEventListener("abort", cancel, { once: true });
             try { return await worker.load(loader, input, id) as D; }
@@ -237,18 +258,7 @@ export class RenderDataWorkerPool {
         this.npcPoseWorkers.set(descriptor, reservation);
         (descriptor.runningTasks ??= []).push(reservation.task);
         const generation = this.npcPoseGeneration;
-        const contentRevision = `${CustomModelRegistry.revision}:${CustomAnimationRegistry.revision}`;
-        if (this.npcPoseModelsRevision !== contentRevision) {
-            this.npcPoseModelsRevision = contentRevision;
-            const payload = { gamemodeId: "custom-items", datasets: [
-                { key: "customItems", rows: Array.from(CustomItemRegistry.getAll(), item => item.definition) },
-                { key: "customModels", rows: CustomModelRegistry.getAll() },
-                { key: "customDefinitions", rows: getCustomDefinitions() },
-                { key: "customAnimations", rows: CustomAnimationRegistry.rows() },
-            ] };
-            this.npcPoseContentReady = this.runAll(worker => worker.setCustomContent(payload))
-                .catch(error => { this.npcPoseModelsRevision = -1; throw error; });
-        }
+        const contentReady = this.ensureCustomContentSynced();
         return new Promise((resolve, reject) => {
             let settled = false, dispatched = false;
             const finish = (geometry?: NpcPoseResult) => { if (settled) return; settled = true; cleanup(); resolve(geometry); };
@@ -258,7 +268,7 @@ export class RenderDataWorkerPool {
                 if (!dispatched) this.releasePoseWorker(reservation); };
             this.npcPoseRequests.add(cancel);
             signal?.addEventListener("abort", cancel, { once: true });
-            void Promise.all([this.npcPoseContentReady, this.setSampledAnimationContent()])
+            void Promise.all([contentReady, this.setSampledAnimationContent()])
                 .then(() => descriptor.init).then(async worker => {
                 if (settled || this.disposed || signal?.aborted || generation !== this.npcPoseGeneration) return undefined;
                 dispatched = true;
