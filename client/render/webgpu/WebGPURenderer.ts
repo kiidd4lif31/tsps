@@ -1,4 +1,5 @@
 import { LoginSceneHold } from "../render/loginSceneHold";
+import { GameState } from "../../game/login";
 import { LocAnimated, type LocFrameSoundHandler } from "../loc/LocAnimated";
 import { GearVisualRegistry } from "../../custom/items/GearVisualRegistry";
 import type { MultiLocReloadGroup } from "../loc/MultiLocVarps";
@@ -811,6 +812,17 @@ export class WebGPURenderer extends GameRenderer<WebGPUMapSquare> {
     private applyReadyMaps(frameCount: number): void {
         const world = this.world;
         if (!world) return;
+        // Fresh login: keep finished squares queued until the login loc updates have landed, so
+        // Edgeville is drawn once, already with its custom objects (see loginSceneHold.ts).
+        if (
+            this.loginSceneHold.shouldHold(
+                performance.now(),
+                this.osrsClient?.gameState === GameState.LOADING_GAME,
+                this.mapManager.mapSquares.size > 0,
+            )
+        ) {
+            return;
+        }
         const startedAt = performance.now();
         while (this.mapsToLoad.length > 0) {
             if (performance.now() - startedAt > MAP_APPLY_BUDGET_MS) break;
