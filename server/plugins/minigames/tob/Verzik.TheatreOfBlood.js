@@ -110,7 +110,7 @@ const PROJECTILE = {
   DOT_BLAST: { delay: 261, duration: 144, perTile: 0, startHeight: 250, endHeight: 30, angle: 50, progress: 0 },
   GREEN_BALL: { delay: 62, duration: 180, perTile: 0, startHeight: 100, endHeight: 30, angle: 20, progress: 100 },
   GREEN_PASSED: { delay: 9, duration: 180, perTile: 0, startHeight: 30, endHeight: 30, angle: 20, progress: 100 },
-  RUBBLE: { delay: 0, duration: 120, perTile: 0, startHeight: 200, endHeight: 0, angle: 0, progress: 0 },
+  RUBBLE: { delay: 0, duration: 90, perTile: 0, startHeight: 200, endHeight: 0, angle: 0, progress: 0 },
 };
 /** The Athanatos' globules leave 0-5 cycles in and all land 22 cycles in. */
 const GLOBULE = { lands: 22, maxDelay: 5, startHeight: 5, endHeight: 70, angle: 2, progress: 0 };

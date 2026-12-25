@@ -1477,7 +1477,7 @@ class OlmRoom extends Raid.Room {
     const centre = new Location(this.x(T.CENTRE[0]), this.y(T.CENTRE[1]), 0);
     const fall = (tile) => {
       const from = new Location(tile.getX() + Shared.randomOf([-1, 0, 1]), tile.getY() + Shared.randomOf([-1, 1]), 0);
-      new Projectile(from, tile, null, 1357, 0, 120, 250, 0, this.map).withAngle(10).withProgress(64).sendProjectile();
+      new Projectile(from, tile, null, 1357, 0, 90, 250, 0, this.map).withAngle(10).withProgress(64).sendProjectile();
       Shared.graphicAt(this.viewers(), 1447, tile);
       Shared.later(this.raid, 3, () => {
         if (this.raid.destroyed || this.dead) return;

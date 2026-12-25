@@ -405,7 +405,7 @@ class VasaRoom extends Raid.Room {
         .withAngle(5)
         .withProgress(30)
         .sendProjectile();
-      Shared.later(this.raid, 2, () => {
+      Shared.later(this.raid, 3, () => {
         if (!this.alive()) return;
         Shared.graphicAt(this.raiders(), GFX.BOULDER_HIT, tile);
         Shared.areaSound(this.raiders(), SOUND.BOULDER_HIT, tile, { range: 8 });
