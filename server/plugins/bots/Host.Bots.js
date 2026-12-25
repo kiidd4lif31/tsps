@@ -88,6 +88,11 @@ function directLoadout(playerHandle, state) {
   return true;
 }
 
+/** Whether the direct kit is this world's way to gear a bot (PvpMode off, so there is no ::presets). */
+directLoadout.available = () => {
+  try { return require("../modes/pvp/Presets.PvpMode").isEnabled() !== true; } catch { return true; }
+};
+
 /** Starts the host: the object index the bots search, the PvP engine, the bots' tick. */
 function startHost(api, { pvpConfig = {}, eatOptions = {} } = {}) {
   host.api = api;

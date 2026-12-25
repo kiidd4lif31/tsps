@@ -428,6 +428,11 @@ function setDirectLoadoutHandler(handler) {
   directLoadoutHandler = typeof handler === "function" ? handler : null;
 }
 
+/** True on a world where scripted bots gear directly because ::presets does not exist (PvpMode off). */
+function directLoadoutActive() {
+  return typeof directLoadoutHandler === "function" && directLoadoutHandler.available?.() === true;
+}
+
 function applyGeneratedPvpLoadout(player, state) {
   const S = server();
   recordKit(state);
@@ -464,6 +469,7 @@ function applyGeneratedPvpLoadout(player, state) {
 module.exports = {
   applyGeneratedPvpLoadout,
   setDirectLoadoutHandler,
+  directLoadoutActive,
   kitAccountSetup,
   stateKitSetup,
   recordKit,

@@ -4,6 +4,7 @@ const { server } = require("./Game.BotScripts");
 const { speakTurn, handleEvent } = require("./PvpChatter.BotScripts");
 const FightObserver = require("./FightObserver.BotScripts");
 const { runOwnTurn } = require("../BotState.BotScripts");
+const { directLoadoutActive } = require("./PvpLoadoutPolicy.BotScripts");
 
 /**
  * One PvP turn for a bot: re-gear after death, fight a live target, otherwise seek one (and wander
@@ -30,6 +31,9 @@ function pvpTurn({ player, state, controller, nowMs, exitWhenIdle = false }) {
   }
   // Its own upkeep first (boosts, a retreat, eating when hit): the turn goes to that when it acts.
   if (controller.tickSupport?.({ player, state, nowMs })?.skip === true) {
+    // A retreat (after a death too) takes every turn until the bot is home, and only then re-gears it.
+    // With no ::presets on this world, a bot that lost its kit re-gears directly now, unless it is fighting.
+    if (directLoadoutActive()) controller.ensureLoadout(player, state);
     return "running";
   }
   controller.ensureLoadout(player, state);

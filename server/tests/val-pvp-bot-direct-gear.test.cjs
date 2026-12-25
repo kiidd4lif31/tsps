@@ -89,6 +89,18 @@ test("PvP bot gears directly on spawn, re-gear, and defence setup with PvpMode d
     assert.equal(invIds().length, 28, "bot re-geared full inventory directly without ::presets");
     assert.equal(botState.pvp.loadoutPending, false);
 
+    // 2b. A real death: the bot respawns having kept only a few items and retreats, which takes every
+    // turn until it is home; it still re-gears directly, without ::presets.
+    bot.setHitpoints(0);
+    let regeared = false;
+    for (let t = 0; t < 40 && !regeared; t++) {
+      await step(1);
+      regeared = bot.getHitpoints() > 0 && eqIds().length >= 8 && invIds().length === 28;
+    }
+    assert.ok(regeared, "bot re-geared directly after dying and respawning (eq " + eqIds().length + ", inv " + invIds().length + ")");
+    assert.ok(!invIds().includes(995), "no stray coins after re-gear");
+    assert.equal(botState.pvp.loadoutPending, false);
+
     // 3. Defence 94 (combat 124) via ::bot setup keeps gear and does not revert Defence to 99
     const setupEv = { action: "setup", username: botName, setup: { skills: { defence: 94 } } };
     PM.emitCustomEvent("bots:control", setupEv);
