@@ -419,3 +419,28 @@ test("MAR-124 barbarian fishing: Spirit angler double never adds a leaping fish,
     setSwitch(undefined);
   }
 });
+
+test("skilling outfit XP bonus never slows down Skilling token progress", () => {
+  setSwitch(true);
+  try {
+    const bare = new Player(null);
+    const dressed = new Player(null);
+    const outfit = V.OUTFITS.find((o) => o.skill === "MINING");
+    assert.ok(outfit, "mining outfit present");
+    const { Equipment } = core;
+    const slots = [Equipment.HEAD_SLOT, Equipment.BODY_SLOT, Equipment.LEG_SLOT, Equipment.FEET_SLOT];
+    outfit.pieces.forEach(([id], i) => dressed.getEquipment().setItem(slots[i], new Item(id, 1)));
+    const bonus = V.xpBonus(dressed, outfit);
+    assert.ok(bonus > 0, "outfit grants XP bonus");
+
+    const baseXp = 100;
+    const worldRate = 15;
+    V.onExperienceGained({ player: bare, skill: core.Skill.MINING, experience: baseXp * worldRate, multiplied: true, rate: worldRate });
+    V.onExperienceGained({ player: dressed, skill: core.Skill.MINING, experience: baseXp * worldRate * (1 + bonus), multiplied: true, rate: worldRate * (1 + bonus) });
+    const bareProg = Number(bare.getAttribute(V.PROGRESS_ATTRIBUTE));
+    const dressedProg = Number(dressed.getAttribute(V.PROGRESS_ATTRIBUTE));
+    assert.ok(dressedProg >= bareProg, `dressed progress (${dressedProg}) must not be below bare progress (${bareProg})`);
+  } finally {
+    setSwitch(undefined);
+  }
+});

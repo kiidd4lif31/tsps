@@ -201,3 +201,23 @@ test('growth speed: after server startup the live 15x is applied (Farming read i
     }
 });
 
+
+test('bank fallback: pulls protection coins from bank when inventory is short', (t) => {
+    enabled = true;
+    const patch = patchOf('TREE');
+    const f = fixture(t, patch, []);
+    const bank = new core.Bank(f.player);
+    f.player.setBank(0, bank);
+    bank.add(new core.Item(COINS, 500_000), false);
+    const crop = Data.CROPS.get('MAGIC');
+    const cost = Val._test.protectionCost(crop);
+    assert.ok(cost > 0);
+    const state = f.state();
+    state.crop = crop.key;
+    state.protected = false;
+    assert.equal(Val._test.onPlanted({ player: f.player, patch, crop: crop.key }), true);
+    assert.equal(state.protected, true);
+    assert.equal(bank.getAmount(COINS), 500_000 - cost);
+    assert.ok(f.said.some((m) => /from your bank/i.test(m)), 'mentions bank payment: ' + f.said.join(' | '));
+    enabled = false;
+});

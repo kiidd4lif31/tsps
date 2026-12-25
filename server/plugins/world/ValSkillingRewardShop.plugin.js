@@ -208,9 +208,13 @@ function giveTokens(player, amount) {
 function onExperienceGained(event) {
   if (!event?.player || !isEnabled() || !core?.Skill) return 0;
   if (!isSkillingSkill(event.skill)) return 0;
-  // `experience` is the gain as added, after the world's rate: count base XP so the 15x rate doesn't speed tokens up.
+  // `experience` is the gain as added, after the world's rate and any skilling outfit bonus.
+  // Divide only by the base world rate (excluding the outfit bonus) so wearing a skilling outfit never slows tokens down.
+  const outfit = outfitForSkill(event.skill);
+  const outfitFactor = outfit ? 1 + xpBonus(event.player, outfit) : 1;
   const rate = Number(event.rate);
-  const xp = Number(event.experience) / (event.multiplied !== false && Number.isFinite(rate) && rate > 0 ? rate : 1);
+  const worldRate = event.multiplied !== false && Number.isFinite(rate) && rate > 0 ? rate / outfitFactor : 1;
+  const xp = Number(event.experience) / (worldRate > 0 ? worldRate : 1);
   if (!Number.isFinite(xp) || xp <= 0) return 0;
   const player = event.player;
   let progress = Number(player.getAttribute?.(PROGRESS_ATTRIBUTE)) || 0;

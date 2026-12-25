@@ -197,17 +197,38 @@ function onPlanted(event) {
   const cost = protectionCost(crop);
   if (!(cost > 0)) return false;
   const inventory = player.getInventory();
-  const coins = inventory.getAmount(COINS);
-  if (coins < cost) {
-    player.sendMessage("You need " + format(cost) + " coins in your inventory for automatic farmer protection, but you have "
-      + format(coins) + ". Your crop is planted unprotected.");
+  const invCoins = inventory.getAmount(COINS);
+  const banks = typeof player.getBanks === "function"
+    ? (player.getBanks() ?? []).filter((b, tab) => b && tab !== api?.core?.Bank?.BANK_SEARCH_TAB_INDEX)
+    : [];
+  const bankCoins = banks.reduce((sum, b) => sum + (b.getAmount?.(COINS) ?? 0), 0);
+  let paidFrom = "inventory";
+  if (invCoins >= cost) {
+    inventory.deleteNumber(COINS, cost);
+    inventory.refreshItems?.();
+  } else if (bankCoins >= cost) {
+    let left = cost;
+    for (const bank of banks) {
+      if (left <= 0) break;
+      const take = Math.min(left, bank.getAmount?.(COINS) ?? 0);
+      if (take <= 0) continue;
+      bank.deleteNumber(COINS, take);
+      bank.refreshItems?.();
+      left -= take;
+    }
+    paidFrom = "bank";
+  } else {
+    const haveText = bankCoins > 0
+      ? format(invCoins) + " in your inventory and " + format(bankCoins) + " in your bank"
+      : format(invCoins);
+    player.sendMessage("You need " + format(cost) + " coins in your inventory or bank for automatic farmer protection, but you have "
+      + haveText + ". Your crop is planted unprotected.");
     return false;
   }
-  inventory.deleteNumber(COINS, cost);
-  inventory.refreshItems?.();
   state.protected = true;
   const basis = crop.payment?.length ? " (the value of " + paymentDescription(crop, Data) + ")" : "";
-  player.sendMessage("You pay " + format(cost) + " coins" + basis + " and a farmer automatically protects your crop.");
+  const sourceNote = paidFrom === "bank" ? " from your bank" : "";
+  player.sendMessage("You pay " + format(cost) + " coins" + sourceNote + basis + " and a farmer automatically protects your crop.");
   Patches.syncPatch?.(player, patch);
   api.core.PluginManager.emitCustomEvent("farming:protected", { player, npc: null, patch, crop: crop.key });
   return true;
