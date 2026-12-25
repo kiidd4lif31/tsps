@@ -214,6 +214,7 @@ export function clearSessionCaches(host: WebGLOsrsRendererHost, ): void {
         }
         host.locAnimTimers.clear();
         host.locSpawns.clear();
+        host.loginSceneHold?.reset();
         host.terrainOverrides.clear();
         host.mapRegionReplacements.clear();
         host.gamemodeWorldLocOverrideKeys.clear();

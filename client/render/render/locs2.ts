@@ -426,6 +426,7 @@ export function scheduleLocReload(host: WebGLOsrsRendererHost, mapX: number, map
 
         const id = getMapSquareId(mapX, mapY);
         host.locReloadVersions.set(id, (host.locReloadVersions.get(id) ?? 0) + 1);
+        host.loginSceneHold?.noteLocUpdate(performance.now());
         // Completed builds can still be waiting for upload. Their version check
         // has already passed, so discard them before they restore stale locs.
         let discarded = false;

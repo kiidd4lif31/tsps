@@ -382,6 +382,7 @@ export class LocUpdates {
     scheduleReload(mapX: number, mapY: number, group: LocReloadGroup = "full"): void {
         const id = getMapSquareId(mapX, mapY);
         this.versions.set(id, (this.versions.get(id) ?? 0) + 1);
+        this.r.loginSceneHold?.noteLocUpdate(performance.now());
         // A build in flight for another group is now stale, so this one must cover both.
         this.dirty.set(id, mergeGroups(this.dirty.get(id), group));
         // Not loaded or loading: its next load reads the current state anyway.

@@ -1,3 +1,4 @@
+import { LoginSceneHold } from "../render/loginSceneHold";
 import { LocAnimated, type LocFrameSoundHandler } from "../loc/LocAnimated";
 import { GearVisualRegistry } from "../../custom/items/GearVisualRegistry";
 import type { MultiLocReloadGroup } from "../loc/MultiLocVarps";
@@ -113,6 +114,8 @@ const SCENE_PIPELINE_WAIT_MS = 15_000;
  * screen are not ported yet; see docs/webgpu-renderer.md.
  */
 export class WebGPURenderer extends GameRenderer<WebGPUMapSquare> {
+    /** Fresh-login hold so the first draw already includes the login loc updates. */
+    public loginSceneHold = new LoginSceneHold();
     /** Animated scenery's frame sounds (windmills, machinery), as the WebGL tick plays them. */
     private readonly locFrameSound: LocFrameSoundHandler = (seqType, frame, at) =>
         this.osrsClient.handleSeqFrameSounds(seqType, frame, { position: { x: at.x, y: at.y, z: at.level * 128 } });

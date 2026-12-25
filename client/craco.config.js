@@ -210,6 +210,46 @@ module.exports = {
                     ),
             ];
 
+            // Start downloading the big lazy game chunk (GamePage and its shared chunks) in
+            // parallel with main.js, instead of only after main.js has run. The hashed file names
+            // come from this compilation, so the hint always matches the emitted chunk. No chunk
+            // splitting changes. Only in production builds (dev has no hashed async chunks).
+            if (webpackConfig.mode === "production") {
+                const HtmlWebpackPlugin = require("html-webpack-plugin");
+                webpackConfig.plugins.push({
+                    apply(compiler) {
+                        compiler.hooks.compilation.tap("PreloadMainGameChunk", (compilation) => {
+                            HtmlWebpackPlugin.getHooks(compilation).alterAssetTagGroups.tap(
+                                "PreloadMainGameChunk",
+                                (data) => {
+                                    let best;
+                                    for (const chunk of compilation.chunks) {
+                                        if (chunk.canBeInitial()) continue;
+                                        for (const file of chunk.files) {
+                                            if (!file.endsWith(".chunk.js")) continue;
+                                            const size = compilation.getAsset(file)?.source.size() ?? 0;
+                                            if (!best || size > best.size) best = { file, size };
+                                        }
+                                    }
+                                    if (!best) return data;
+                                    const publicPath = data.publicPath ?? "";
+                                    const href = publicPath + best.file;
+                                    if (!data.headTags.some((tag) => tag.attributes?.rel === "preload" && tag.attributes?.href === href)) {
+                                        data.headTags.push({
+                                            tagName: "link",
+                                            voidTag: true,
+                                            meta: { plugin: "preload-main-game-chunk" },
+                                            attributes: { rel: "preload", href, as: "script" },
+                                        });
+                                    }
+                                    return data;
+                                },
+                            );
+                        });
+                    },
+                });
+            }
+
             return webpackConfig;
         },
     },

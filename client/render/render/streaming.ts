@@ -299,6 +299,18 @@ export function queueStreamMapData(host: WebGLOsrsRendererHost, mapData: SdMapDa
 
 export function applyReadyStreamGenerationBatch(host: WebGLOsrsRendererHost): number {
 
+        // Fresh login: keep finished squares queued until the login loc updates have landed, so
+        // Edgeville is drawn once, already with its custom objects (see loginSceneHold.ts).
+        if (
+            host.loginSceneHold.shouldHold(
+                performance.now(),
+                host.osrsClient?.gameState === GameState.LOADING_GAME,
+                host.mapManager.mapSquares.size > 0,
+            )
+        ) {
+            return 0;
+        }
+
         const generation = host.activeStreamGeneration | 0;
         const expected = host.activeStreamExpectedMapIds;
         const pending = host.pendingStreamMapsByGeneration.get(generation);
