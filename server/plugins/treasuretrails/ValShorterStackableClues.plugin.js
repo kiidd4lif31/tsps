@@ -96,6 +96,8 @@ module.exports = {
   config: {
     [SWITCH]: {
       type: "boolean",
+      label: "Shorter, stackable clues",
+      defaultText: "On for Val's live server when unset; off under node --test",
       help: "Enable Val's shorter, uncapped stackable clues + 2x clue drop rate + 2x casket unique odds (default: on live, off under node --test).",
     },
   },
