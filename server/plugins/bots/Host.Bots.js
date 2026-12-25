@@ -70,6 +70,24 @@ function createSdk(options) {
   return require("../player-sdk/PlayerSdk.plugin").createSdk(options);
 }
 
+/**
+ * Bot-only fallback for worlds with PvpMode disabled (::presets unavailable): applies the
+ * bot's assigned kit directly through AccountSetup without exposing ::presets to players.
+ */
+function directLoadout(playerHandle, state) {
+  if (!host.api?.core || state?.pvp?.ownGear) return false;
+  let Presets = null;
+  try { Presets = require("../modes/pvp/Presets.PvpMode"); } catch { Presets = null; }
+  if (Presets?.isEnabled?.() === true) return false;
+  const name = require("./bot-scripts/pvp/Game.BotScripts").server().name(playerHandle);
+  const entry = name ? host.entries.get(name) : null;
+  if (!entry || entry.state !== state || !isScriptedBot(entry.player)) return false;
+  const setup = stateKitSetup(entry.state, entry.script?.adjustKit);
+  if (!Object.keys(setup).length) return false;
+  applySetup(entry.player, planSetup(setup, host.api.core), host.api.core);
+  return true;
+}
+
 /** Starts the host: the object index the bots search, the PvP engine, the bots' tick. */
 function startHost(api, { pvpConfig = {}, eatOptions = {} } = {}) {
   host.api = api;
@@ -80,6 +98,7 @@ function startHost(api, { pvpConfig = {}, eatOptions = {} } = {}) {
     behaviorMode: BEHAVIOR_MODE,
     config: pvpConfig,
     eatOptions,
+    directLoadout,
   });
 }
 

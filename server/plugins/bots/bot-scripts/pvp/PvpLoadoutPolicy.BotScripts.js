@@ -385,9 +385,11 @@ function stateKitSetup(state, adjustKit) {
   const { kit } = generated;
   return {
     skills: Object.fromEntries(names.map((name, i) => [name, kit.stats[i]])),
+    replace: ["equipment", "inventory"],
     equipment: items(kit.equipment),
     inventory: items(kit.inventory),
     spellbook: kit.spellbook,
+    heal: true,
   };
 }
 
@@ -416,6 +418,16 @@ function recordKit(state) {
  * rules apply as for any player: not in the Wilderness, not in a fight. Returns true when the preset was loaded,
  * false when it could not be yet (the caller asks again on a later tick).
  */
+let directLoadoutHandler = null;
+
+/**
+ * Registers a server-side loadout applicator for scripted bots when PvP presets (::presets)
+ * are disabled. Kept injected by the host so bot scripts never touch account setup or presets.
+ */
+function setDirectLoadoutHandler(handler) {
+  directLoadoutHandler = typeof handler === "function" ? handler : null;
+}
+
 function applyGeneratedPvpLoadout(player, state) {
   const S = server();
   recordKit(state);
@@ -425,6 +437,14 @@ function applyGeneratedPvpLoadout(player, state) {
   if (S.target(player) || S.attacker(player) || S.combatFollowing(player)) {
     if (state?.pvp) state.pvp.loadoutPending = true;
     return false;
+  }
+  if (typeof directLoadoutHandler === "function" && directLoadoutHandler(player, state) === true) {
+    if (state?.pvp) {
+      state.pvp.loadoutPending = false;
+      state.pvp.nextVengeanceAttemptAt = 0;
+    }
+    S.log("bot_pvp_loadout_applied", { username: S.name(player), kitId: state?.pvp?.kitId ?? null, mode: "direct" });
+    return true;
   }
   const client = S.client(player);
   if (!S.presetsOpen(player)) {
@@ -443,6 +463,7 @@ function applyGeneratedPvpLoadout(player, state) {
 
 module.exports = {
   applyGeneratedPvpLoadout,
+  setDirectLoadoutHandler,
   kitAccountSetup,
   stateKitSetup,
   recordKit,

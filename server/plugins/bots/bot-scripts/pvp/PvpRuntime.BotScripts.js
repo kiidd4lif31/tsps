@@ -10,6 +10,7 @@ const { AvengeOpponentPolicy } = require("./AvengeOpponentPolicy.BotScripts");
 const { PvpJumpOnKillPolicy } = require("./PvpJumpOnKillPolicy.BotScripts");
 const Briefing = require("../Briefing.BotScripts");
 const { bindPvpRuntime, pvpRuntime } = require("./PvpFight.BotScripts");
+const { setDirectLoadoutHandler } = require("./PvpLoadoutPolicy.BotScripts");
 
 // The bots plugin's entries, as the engine sees them: the player is a handle. A view reads every
 // other field from the entry itself.
@@ -32,7 +33,8 @@ function entryView(entry) {
  * @param {object} [options.config] the "pvp" section of the bot config
  * @param {object} [options.eatOptions] the eat node's thresholds
  */
-function createPvpRuntime({ statesByName, entrySource, behaviorMode, config = {}, eatOptions = {} }) {
+function createPvpRuntime({ statesByName, entrySource, behaviorMode, config = {}, eatOptions = {}, directLoadout = null }) {
+  setDirectLoadoutHandler(directLoadout);
   const controller = new PvpController(statesByName, null, { behaviorMode, ...eatOptions });
   controller.setEntrySource(() => entrySource().map(entryView));
   const policyOptions = { botStatesByName: statesByName, behaviorMode, config };
