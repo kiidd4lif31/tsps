@@ -207,7 +207,7 @@ test('Crazy archaeologist: the six combat lines are the transcript', () => {
  */
 function fakeCore(fixed = null) {
   let roll = 0;
-  const sent = { projectiles: [], graphics: [], damage: [], tasks: [], anims: [], chats: [], delays: [] };
+  const sent = { projectiles: [], graphics: [], damage: [], tasks: [], anims: [], chats: [], delays: [], cycle: 77, players: [] };
   class Location {
     constructor(x, y, z) { this.x = x; this.y = y; this.z = z ?? 0; }
     getX() { return this.x; }
@@ -243,9 +243,9 @@ function fakeCore(fixed = null) {
       static ticksToLand() { return 2; }
       static createProjectile() { return { sendProjectile() {} }; }
     },
-    Task: class { constructor(delay) { this.delay = delay; } stop() {} },
+    Task: class { constructor(delay, key) { this.delay = delay; this.key = key; } stop() {} },
     TaskManager: { submit: (task) => sent.tasks.push(task) },
-    World: { getProcessCycle: () => 77 },
+    World: { getProcessCycle: () => sent.cycle, getPlayers: () => sent.players },
   };
   return { core, sent };
 }
@@ -269,11 +269,14 @@ function fakeSides(core, npcTile, playerTile, sent) {
     isPlayer: () => true,
     getAsPlayer: () => player,
     getLocation: () => new core.Location(playerTile[0], playerTile[1], 0),
+    getPrivateArea: () => null,
     getPacketSender: () => ({
       sendGlobalGraphic: (graphic, location) => sent.graphics.push([graphic.id, location.getX(), location.getY()]),
+      sendGraphic: (graphic, location) => sent.graphics.push([graphic.id, location.getX(), location.getY()]),
     }),
     getCombat: () => ({ getHitQueue: () => ({ addPendingDamage: (hits) => sent.damage.push(...hits) }) }),
   };
+  sent.players.push(player);
   return { npc, player };
 }
 
@@ -284,7 +287,12 @@ test('Chaos Fanatic: the explosion sends three books and hits the player for up 
   const { npc, player } = fakeSides(core, [2975, 3846], [2979, 3846], sent);
   method.start(npc, player);
   assert.equal(method.attack, Fanatic._test.Attack.EXPLOSION);
-  assert.equal(sent.projectiles.filter((p) => p[3] === 551).length, 3, 'three green books');
+  const bombs = sent.projectiles.filter((p) => p[3] === 551);
+  assert.equal(bombs.length, 3, 'three green books');
+  for (const bomb of bombs) {
+    assert.equal(bomb[4], 0, 'bombs are visible as soon as they are thrown');
+    assert.equal(bomb[5], 120, 'bombs land 4 ticks after the cast, when they explode');
+  }
   assert.deepEqual(sent.delays, [5], 'the explosion takes the next attack slot');
   const impact = sent.tasks.find((t) => t.delay === 4);
   assert.ok(impact, 'the impact is queued four ticks out');
@@ -305,7 +313,10 @@ test('Chaos Fanatic: the disarm is its own special, and a full inventory has not
   player.getInventory = () => ({ isFull: () => inventoryFull });
   method.start(npc, player);
   assert.equal(method.attack, Fanatic._test.Attack.DISARM);
-  assert.equal(sent.projectiles.filter((p) => p[3] === 551).length, 1, 'one green projectile');
+  const disarmShots = sent.projectiles.filter((p) => p[3] === 551);
+  assert.equal(disarmShots.length, 1, 'one green projectile');
+  assert.equal(disarmShots[0][4], 0, 'the disarm projectile is visible as soon as it is thrown');
+  assert.equal(disarmShots[0][5], 120, 'the disarm projectile lands 4 ticks after the cast, when it disarms');
   const impact = sent.tasks.find((t) => t.delay === 4);
   assert.ok(impact);
   impact.execute();
@@ -350,4 +361,147 @@ test('Crazy archaeologist: the special throws three books, then a 3x3 burst from
   second.execute();
   assert.equal(sent.graphics.length, 5);
   assert.deepEqual(method.hits(npc, player), [], 'a special deals no direct hit');
+});
+
+test('Chaos Fanatic: the special projectiles are not rewritten by the legacy magic timing', () => {
+  const { Projectile } = require('../dist/game/model/Projectile.js');
+  const { Location } = require('../dist/game/model/Location.js');
+  const shot = new Projectile(new Location(2975, 3846, 0), new Location(2979, 3846, 0), null, 551, 0, 120, 31, 43, null);
+  const timing = shot.getTiming();
+  assert.equal(timing.legacyMagic, false);
+  assert.equal(timing.startCycleOffset, 0);
+  assert.equal(timing.endCycleOffset, 120);
+});
+
+// --- Crazy archaeologist cleanup
+
+/** A second player beside the target, recording its own graphics and damage. */
+function extraPlayer(core, tile, sent, options = {}) {
+  const record = { graphics: [], damage: [] };
+  const other = {
+    isPlayer: () => true,
+    isRegistered: () => options.registered ?? true,
+    getHitpoints: () => options.hitpoints ?? 50,
+    getPrivateArea: () => options.area ?? null,
+    getLocation: () => new core.Location(tile[0], tile[1], 0),
+    getPacketSender: () => ({ sendGraphic: (graphic, location) => record.graphics.push([graphic.id, location.getX(), location.getY()]) }),
+    getCombat: () => ({ getHitQueue: () => ({ addPendingDamage: (hits) => record.damage.push(...hits) }) }),
+  };
+  sent.players.push(other);
+  return { other, record };
+}
+
+function crazySpecial(fixed = null) {
+  const { core, sent } = fakeCore(fixed);
+  const Method = Crazy._test.combatClass({ core, getTaskManager: () => core.TaskManager });
+  const sides = fakeSides(core, [2973, 3702], [2977, 3702], sent);
+  return { core, sent, Method, ...sides };
+}
+
+test('Crazy archaeologist: the rain tasks are keyed to him, not the targeted player', () => {
+  const { sent, Method, npc, player } = crazySpecial();
+  new Method().start(npc, player);
+  const impact = sent.tasks.find((t) => t.delay === 4);
+  assert.equal(impact.key, npc, 'a logout cancels tasks keyed to the player, so the books must not be');
+  impact.execute();
+  const second = sent.tasks.find((t) => t.delay === 2);
+  assert.equal(second.key, npc);
+});
+
+test('Crazy archaeologist: if the target logs out, the books still explode for nearby players', () => {
+  const { core, sent, Method, npc, player } = crazySpecial();
+  const { record } = extraPlayer(core, [2978, 3702], sent);
+  npc.getPlayersWithinDistance = () => [player, sent.players[1]];
+  new Method().start(npc, player);
+  // The target logs out: gone from the world, and its sender no longer usable.
+  sent.players.splice(sent.players.indexOf(player), 1);
+  player.isRegistered = () => false;
+  player.getPacketSender = () => { throw new Error('logged out'); };
+  npc.getPlayersWithinDistance = () => [sent.players[0]];
+  const impact = sent.tasks.find((t) => t.delay === 4);
+  impact.execute();
+  assert.equal(record.graphics.length, 3, 'the nearby player still sees the three opening blasts');
+  assert.equal(record.damage.length, 3, 'and still takes the books covering them');
+  const burst = sent.projectiles.filter((p) => p[3] === 1260).slice(3);
+  assert.equal(burst.length, 2, 'the split books are still thrown');
+  sent.tasks.find((t) => t.delay === 2).execute();
+  assert.equal(record.graphics.length, 5, 'and sees the two split blasts');
+});
+
+test('Crazy archaeologist: books never explode after he dies', () => {
+  const { sent, Method, npc, player } = crazySpecial();
+  new Method().start(npc, player);
+  let death;
+  Crazy.register({
+    ...stubApi({ NpcIdentifiers: { CRAZY_ARCHAEOLOGIST: 6618 } }),
+    registerNpcCombatMethodProvider: () => {},
+    onNpcBeforeDeath: (handler) => { death = handler; },
+  });
+  npc.getId = () => 6618;
+  npc.isDyingFunction = () => true;
+  death({ npc });
+  sent.tasks.find((t) => t.delay === 4).execute();
+  assert.equal(sent.graphics.length, 0, 'no opening blast after death');
+  assert.equal(sent.damage.length, 0);
+  assert.equal(sent.projectiles.filter((p) => p[3] === 1260).length, 3, 'no split books thrown after death');
+  assert.equal(sent.tasks.filter((t) => t.delay === 2).length, 0);
+});
+
+test('Crazy archaeologist: split books queued before his death do not explode, even after he respawns', () => {
+  const { sent, Method, npc, player } = crazySpecial();
+  new Method().start(npc, player);
+  sent.tasks.find((t) => t.delay === 4).execute();
+  assert.equal(sent.graphics.length, 3);
+  const second = sent.tasks.find((t) => t.delay === 2);
+  let death;
+  Crazy.register({
+    ...stubApi({ NpcIdentifiers: { CRAZY_ARCHAEOLOGIST: 6618 } }),
+    registerNpcCombatMethodProvider: () => {},
+    onNpcBeforeDeath: (handler) => { death = handler; },
+  });
+  npc.getId = () => 6618;
+  death({ npc });
+  // Respawned: alive and registered again, but a new life.
+  npc.isDyingFunction = () => false;
+  npc.isRegistered = () => true;
+  second.execute();
+  assert.equal(sent.graphics.length, 3, 'the split books from the previous life are dropped');
+  assert.equal(sent.damage.length, 3);
+});
+
+test('Crazy archaeologist: explosion graphics stay in his own instance, and dead or logged-out players are not hit', () => {
+  const { core, sent, Method, npc, player } = crazySpecial();
+  const room = { id: 'private-boss-room' };
+  npc.getPrivateArea = () => room;
+  player.getPrivateArea = () => room;
+  const inside = extraPlayer(core, [2977, 3703], sent, { area: room });
+  const outside = extraPlayer(core, [2977, 3703], sent, { area: null });
+  const dead = extraPlayer(core, [2977, 3702], sent, { area: room, hitpoints: 0 });
+  const gone = extraPlayer(core, [2977, 3702], sent, { area: room, registered: false });
+  npc.getPlayersWithinDistance = () => [player, inside.other, dead.other, gone.other];
+  new Method().start(npc, player);
+  sent.tasks.find((t) => t.delay === 4).execute();
+  assert.equal(sent.graphics.length, 3, 'the target in his instance sees the blasts');
+  assert.equal(inside.record.graphics.length, 3, 'so does another player in his instance');
+  assert.equal(outside.record.graphics.length, 0, 'a player in the main world does not');
+  assert.ok(inside.record.damage.length >= 1, "the other player in his instance is hit by books covering them");
+  assert.equal(dead.record.damage.length, 0, 'a dead player takes no book damage');
+  assert.equal(gone.record.damage.length, 0, 'a logged-out player takes no book damage');
+});
+
+test('Crazy archaeologist: Rain of Knowledge has an 18-tick cooldown, then can roll again', () => {
+  assert.equal(Crazy._test.SPECIAL_COOLDOWN_TICKS, 18);
+  const { sent, Method, npc, player } = crazySpecial(0);
+  const method = new Method();
+  method.start(npc, player);
+  assert.equal(method.attack, Crazy._test.Attack.SPECIAL_ATTACK);
+  assert.equal(npc.getAttribute(Crazy._test.SPECIAL_READY_ATTRIBUTE), 77 + 18);
+  for (const tick of [80, 86, 94]) {
+    sent.cycle = tick;
+    new Method().start(npc, player);
+    assert.notEqual(sent.chats.at(-1), 'Rain of knowledge!', `no special at tick ${tick}`);
+  }
+  sent.cycle = 95;
+  new Method().start(npc, player);
+  assert.equal(sent.chats.at(-1), 'Rain of knowledge!', 'ready again 18 ticks after the last special');
 });

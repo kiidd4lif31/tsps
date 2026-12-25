@@ -38,6 +38,18 @@ const SPECIAL_MAX_HIT = 24;
 const RESPAWN_TICKS = 15;
 /** Client cycles (20ms each) in one 600ms game tick. */
 const CLIENT_CYCLES_PER_TICK = 30;
+/**
+ * A modest cooldown on Rain of Knowledge so it cannot come back-to-back: once thrown, he may not
+ * roll it again for 18 ticks (about 6 attacks at his 3-tick speed). Kept on the NPC like the
+ * Deranged archaeologist's 25-tick cooldown, because the combat method is rebuilt every attack.
+ */
+const SPECIAL_COOLDOWN_TICKS = 18;
+const SPECIAL_READY_ATTRIBUTE = "crazy-archaeologist:special-ready-cycle";
+/**
+ * Bumped each time he dies, so books still in the air from that life never explode afterwards
+ * (even if he has already respawned, which reuses the same NPC).
+ */
+const LIFE_ATTRIBUTE = "crazy-archaeologist:life";
 
 let TaskManager;
 let core;
@@ -126,8 +138,12 @@ function combatClass(api) {
       ) {
         this.attack = Attack.DEFAULT_MELEE_ATTACK;
       }
-      if (Misc.getRandom(10) < 3) {
+      const npc = character.isNpc?.() ? character.getAsNpc() : character;
+      const specialReady =
+        core.World.getProcessCycle() >= (npc.getAttribute?.(SPECIAL_READY_ATTRIBUTE) ?? 0);
+      if (specialReady && Misc.getRandom(10) < 3) {
         this.attack = Attack.SPECIAL_ATTACK;
+        npc.setAttribute?.(SPECIAL_READY_ATTRIBUTE, core.World.getProcessCycle() + SPECIAL_COOLDOWN_TICKS);
       }
       character.forceChat(
         QUOTES[Misc.getRandom(QUOTES.length - 1)]
@@ -178,10 +194,17 @@ function combatClass(api) {
       const z = tile.getZ();
       const opened = initialSpecialTiles(centre, (max) => Misc.getRandom(max));
       this.throwBooks(character, opened, z);
+      // Keyed to him, not the target: if the targeted player logs out, the books still land and
+      // explode for everyone else nearby. Each step checks he is still alive in the same life.
+      const npc = character.getAsNpc();
+      const life = npc.getAttribute?.(LIFE_ATTRIBUTE) ?? 0;
       TaskManager.submit(
         new CrazyTask(
           SPECIAL_IMPACT_TICKS,
           () => {
+            if (!stillFighting(npc, life)) {
+              return;
+            }
             this.explodeBooks(character, target, opened, z);
             const burst = burstSpecialTiles(centre, opened, (max) => Misc.getRandom(max));
             // The split books fly until they explode, BURST_IMPACT_TICKS later, and show from launch.
@@ -196,13 +219,17 @@ function combatClass(api) {
             TaskManager.submit(
               new CrazyTask(
                 BURST_IMPACT_TICKS,
-                () => this.explodeBooks(character, target, burst, z),
-                target,
+                () => {
+                  if (stillFighting(npc, life)) {
+                    this.explodeBooks(character, target, burst, z);
+                  }
+                },
+                npc,
                 false
               )
             );
           },
-          target,
+          npc,
           false
         )
       );
@@ -235,16 +262,35 @@ function combatClass(api) {
     }
 
     /** One roll per book, taken by everyone standing in its 3x3 (the Wiki gives no falloff). */
+    // `target` is kept for callers (the Combat Achievement tests) but no longer used: graphics go
+    // to viewers in his own instance, not through the target's packet sender.
     explodeBooks(character, target, tiles, z) {
       const npc = character.getAsNpc();
-      const players = npc.getPlayersWithinDistance(10);
+      const players = npc.getPlayersWithinDistance(10).filter(isPresent);
+      // Everyone in his own instance who can see the tile, as sendGlobalGraphic did, but keyed
+      // to his private area rather than the (possibly logged-out) target's.
+      const worldPlayers = core.World.getPlayers?.();
+      const area = npc.getPrivateArea?.() ?? null;
+      const viewers = (worldPlayers ? [...worldPlayers] : players).filter(
+        (viewer) => isPresent(viewer) && (viewer.getPrivateArea?.() ?? null) == area
+      );
       for (const book of tiles) {
-        target
-          .getPacketSender()
-          .sendGlobalGraphic(RAIN_START_GFX, new Location(book.x, book.y, z));
+        // Sent to each viewer directly, so the blast still shows for everyone nearby even when
+        // the targeted player has logged out.
+        const at = new Location(book.x, book.y, z);
+        for (const viewer of viewers) {
+          if (typeof at.isViewableFrom !== "function" || at.isViewableFrom(viewer.getLocation())) {
+            const sender = viewer.getPacketSender();
+            if (typeof sender.sendGraphic === "function") {
+              sender.sendGraphic(RAIN_START_GFX, at);
+            } else {
+              sender.sendGlobalGraphic(RAIN_START_GFX, at);
+            }
+          }
+        }
         const damage = Misc.getRandom(SPECIAL_MAX_HIT);
         for (const player of players) {
-          if (coversTile(book, player.getLocation())) {
+          if (canBeHit(player) && coversTile(book, player.getLocation())) {
             npc.setAttribute(RAIN_HIT_ATTRIBUTE, core.World.getProcessCycle());
             player
               .getCombat()
@@ -283,11 +329,35 @@ function combatClass(api) {
   return CrazyArchaeologistCombatMethod;
 }
 
+/** A player still in the world (logged-out players are skipped). */
+function isPresent(player) {
+  return !!player && (typeof player.isRegistered !== "function" || player.isRegistered());
+}
+
+/** A present player who is alive and not dying. */
+function canBeHit(player) {
+  if (!isPresent(player)) return false;
+  if (typeof player.getHitpoints === "function" && player.getHitpoints() <= 0) return false;
+  if (typeof player.isDyingFunction === "function" && player.isDyingFunction()) return false;
+  return true;
+}
+
+/** He is still registered, alive and in the life that threw the books. */
+function stillFighting(npc, life) {
+  if (!npc) return false;
+  if (typeof npc.isRegistered === "function" && !npc.isRegistered()) return false;
+  if (typeof npc.isDyingFunction === "function" && npc.isDyingFunction()) return false;
+  if (typeof npc.getHitpoints === "function" && npc.getHitpoints() <= 0) return false;
+  return (npc.getAttribute?.(LIFE_ATTRIBUTE) ?? 0) === life;
+}
+
 /** His death line (the Wiki's transcript: "Ow!"). */
 function crazyDeath({ npc }) {
   if (!npc || typeof npc.getId !== "function") return;
   if (npc.getId() !== core.NpcIdentifiers.CRAZY_ARCHAEOLOGIST) return;
   npc.forceChat(DEATH_LINE);
+  // Books still in the air from this life must not explode after he dies.
+  npc.setAttribute?.(LIFE_ATTRIBUTE, (npc.getAttribute?.(LIFE_ATTRIBUTE) ?? 0) + 1);
 }
 
 function setRespawn({ NpcDefinition, NpcIdentifiers }) {
@@ -314,7 +384,8 @@ module.exports = {
   },
   _test: {
     Attack, combatClass, scatterTiles, initialSpecialTiles, burstSpecialTiles, coversTile,
-    SPECIAL_MAX_HIT, SPECIAL_SHOUT, DEATH_LINE,
+    SPECIAL_MAX_HIT, SPECIAL_SHOUT, DEATH_LINE, SPECIAL_COOLDOWN_TICKS, SPECIAL_READY_ATTRIBUTE,
+    LIFE_ATTRIBUTE,
   },
   RAIN_HIT_ATTRIBUTE,
 };

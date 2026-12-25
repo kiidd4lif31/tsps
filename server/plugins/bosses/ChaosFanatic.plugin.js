@@ -18,6 +18,8 @@ const EXPLOSION_COOLDOWN_ATTACKS = 12;
 
 /** Both specials are green projectiles that land four ticks after the cast (Wiki; the spell's gfx). */
 const SPECIAL_LANDING_TICKS = 4;
+/** Client cycles (20ms each) in one 600ms game tick. */
+const CLIENT_CYCLES_PER_TICK = 30;
 const SPECIAL_PROJECTILE = 551;
 /** The explosion's max hit is 31 (Wiki infobox: "21 (Magic attack), 31 (Special attack)"). */
 const EXPLOSION_MAX_HIT = 31;
@@ -168,8 +170,10 @@ function combatClass(api) {
           new Location(x, y, target.getLocation().getZ()),
           null,
           SPECIAL_PROJECTILE,
-          40,
-          80,
+          // Shown as soon as it is thrown (delay 0) and landing on the tick it takes effect,
+          // SPECIAL_LANDING_TICKS later (speed 120 is not the legacy magic shape, so no rewrite).
+          0,
+          SPECIAL_LANDING_TICKS * CLIENT_CYCLES_PER_TICK,
           31,
           43,
           character.getPrivateArea()
@@ -208,8 +212,10 @@ function combatClass(api) {
         target.getLocation(),
         target,
         SPECIAL_PROJECTILE,
-        40,
-        80,
+        // Shown as soon as it is thrown (delay 0) and landing on the tick it takes effect,
+        // SPECIAL_LANDING_TICKS later (speed 120 is not the legacy magic shape, so no rewrite).
+        0,
+        SPECIAL_LANDING_TICKS * CLIENT_CYCLES_PER_TICK,
         31,
         43,
         character.getPrivateArea()
