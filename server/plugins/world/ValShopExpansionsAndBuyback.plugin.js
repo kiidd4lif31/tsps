@@ -306,6 +306,7 @@ const NAMED_PRICE_OVERRIDES = new Map([
   [11283, 3_000_000], // Dragonfire shield, charged: PK Armor Shop 14 raised from 2,000,000; Empty gives 11284
   [22003, 11_000_000], // Dragonfire ward, uncharged (Val t1060u: 11m) -> buyback 10,900,000
   [22002, 11_000_000], // Dragonfire ward, charged: PK Armor Shop 14 raised from 2,000,000; Empty gives 22003
+  [12902, 12_000_000], // Toxic staff (uncharged) (Val t1073u: 12m, Vannaka's 12904 price) -> buyback 11,900,000; noted 12903
 ]);
 
 function namedOverride(id) {
