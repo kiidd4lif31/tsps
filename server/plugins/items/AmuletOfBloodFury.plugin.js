@@ -182,10 +182,14 @@ function applyBloodFuryEffect(player, target, hit) {
       continue;
     }
 
-    charges -= 1;
-    chargedHits.set(resolvedHit, amuletItem);
-    if (charges > 0 && charges % BLOOD_FURY_COUNTDOWN_STEP === 0) {
-      player.sendMessage(`Your Amulet of blood fury can perform ${charges.toLocaleString("en-US")} more hits.`);
+    const consume = { player, itemId: amuletItem.getId(), skip: false, extra: 0 };
+    pluginApi?.emitCustomEvent?.("combat:consume-charge", consume);
+    if (!consume.skip) {
+      charges -= 1;
+      chargedHits.set(resolvedHit, amuletItem);
+      if (charges > 0 && charges % BLOOD_FURY_COUNTDOWN_STEP === 0) {
+        player.sendMessage(`Your Amulet of blood fury can perform ${charges.toLocaleString("en-US")} more hits.`);
+      }
     }
     if (Misc.getRandom(4) !== 0) continue;
     // One graphic per attack: a second proc in a multi-hit swing would only replace it.

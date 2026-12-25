@@ -680,6 +680,12 @@ function spendCharge({ attacker, hit }) {
   if (weaponId === I.VENATOR_BOW || weaponId === I.VENATOR_BOW_UNCHARGED_) return;
   if (activeAmmoId(player) <= 0) return;
   if (core().Misc.getRandom(2) !== 0) return;
+  const consume = { player, itemId: quiver.getId(), skip: false, extra: 0 };
+  pluginApi?.emitCustomEvent?.("combat:consume-charge", consume);
+  if (consume.skip) {
+    if (consume.extra > 0) setItemCharges(quiver, Math.min(MAX_CHARGES, itemCharges(quiver) + consume.extra));
+    return;
+  }
   const left = itemCharges(quiver) - 1;
   if (left > 0) {
     setItemCharges(quiver, left);

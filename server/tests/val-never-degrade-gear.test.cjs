@@ -342,39 +342,67 @@ test("crystal shield: this build has no shield charge code, so it is unchanged e
   setSwitch(undefined);
 });
 
-// ---------- unrelated charged gear ----------
+// ---------- charged endgame gear ----------
 
-test("unrelated charged gear still spends charges while the switch is on: Scythe of Vitur and Tumeken's shadow", (t) => {
-  setSwitch(true);
+test("charged endgame gear: Scythe of Vitur keeps charges when ON and spends when OFF", (t) => {
   const Scythe = require("../plugins/items/ScytheOfVitur.plugin");
+  setSwitch(true);
   const p = wp(t);
   const scythe = new core.Item(I.SCYTHE_OF_VITUR, 1);
   scythe.setMetaValue(Scythe._test.CHARGE_META_KEY, 5);
   p.getEquipment().setItem(E.WEAPON_SLOT, scythe);
   Scythe._test.consumeSwingCharge(p, [{ getTotalDamage: () => 5 }]);
-  assert.equal(Scythe._test.charges(scythe), 4, "the scythe spends a charge");
+  assert.equal(Scythe._test.charges(scythe), 5, "ON: scythe keeps its charge");
 
-  const consume = { player: p, itemId: I.TUMEKENS_SHADOW, skip: false, extra: 0, magic: true };
-  PM.emitCustomEvent("combat:consume-charge", consume);
-  assert.equal(consume.skip, false, "Tumeken's shadow's charge question is not answered skip");
+  setSwitch(false);
+  Scythe._test.consumeSwingCharge(p, [{ getTotalDamage: () => 5 }]);
+  assert.equal(Scythe._test.charges(scythe), 4, "OFF: scythe spends a charge");
   setSwitch(undefined);
 });
 
-test("unrelated charged gear: a non-crystal, non-blade weapon's consume-charge question is untouched", () => {
+test("charged endgame gear: all approved endgame items are spared when ON and unspared when OFF", () => {
+  const sparedEndgameIds = [
+    I.BLADE_OF_SAELDOR,
+    I.CRYSTAL_BOW_FULL,
+    I.SCYTHE_OF_VITUR,
+    I.HOLY_SCYTHE_OF_VITUR,
+    I.SANGUINE_SCYTHE_OF_VITUR,
+    I.TUMEKENS_SHADOW,
+    I.SANGUINESTI_STAFF,
+    I.HOLY_SANGUINESTI_STAFF,
+    I.VENATOR_BOW,
+    I.ECHO_VENATOR_BOW,
+    I.WEBWEAVER_BOW,
+    I.URSINE_CHAINMACE,
+    I.ACCURSED_SCEPTRE,
+    I.ACCURSED_SCEPTRE_A_,
+    I.CRAWS_BOW,
+    I.VIGGORAS_CHAINMACE,
+    I.THAMMARONS_SCEPTRE,
+    I.THAMMARONS_SCEPTRE_A_,
+    I.AMULET_OF_BLOOD_FURY,
+    I.DIZANAS_QUIVER,
+    I.DIZANAS_QUIVER_L_,
+  ];
   setSwitch(true);
-  for (const id of [I.SCYTHE_OF_VITUR, I.TUMEKENS_SHADOW, 12006, I.TOXIC_BLOWPIPE ?? -1, I.VENATOR_BOW ?? -1]) {
+  for (const id of sparedEndgameIds) {
+    assert.ok(Number.isInteger(id), `expected valid item id: ${id}`);
     const consume = { player: null, itemId: id, skip: false, extra: 0 };
     Val._test.keepCharge(consume);
-    assert.equal(consume.skip, false, `${id} not spared`);
+    assert.equal(consume.skip, true, `ON: ${id} should be spared`);
   }
-  for (const id of [I.BLADE_OF_SAELDOR, I.CRYSTAL_BOW_FULL]) {
+
+  for (const id of [12006, I.TOXIC_BLOWPIPE ?? -1]) {
     const consume = { player: null, itemId: id, skip: false, extra: 0 };
     Val._test.keepCharge(consume);
-    assert.equal(consume.skip, true, `${id} spared`);
+    assert.equal(consume.skip, false, `ON: unrelated ${id} not spared`);
   }
+
   setSwitch(false);
-  const off = { player: null, itemId: I.BLADE_OF_SAELDOR, skip: false, extra: 0 };
-  Val._test.keepCharge(off);
-  assert.equal(off.skip, false, "off: blade not spared");
+  for (const id of sparedEndgameIds) {
+    const consume = { player: null, itemId: id, skip: false, extra: 0 };
+    Val._test.keepCharge(consume);
+    assert.equal(consume.skip, false, `OFF: ${id} not spared`);
+  }
   setSwitch(undefined);
 });
