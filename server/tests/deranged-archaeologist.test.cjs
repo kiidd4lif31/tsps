@@ -179,10 +179,11 @@ test('a ranged book flies 5 cycles a tile and its hit lands with it (#1862)', ()
 test("the special's timing as recorded: burst books 4 ticks after the first impact, the next attack 3 ticks on", (t) => {
   // rsprox 227/00080.txt (Leagues V): "Learn to Read!" at 28, impacts at 32 and 36, the next book at 31.
   const tasks = [];
+  const projectiles = [];
   const core = {
     ...Core,
     TaskManager: { submit: (task) => tasks.push(task) },
-    Projectile: class { sendProjectile() {} },
+    Projectile: class { constructor(...args) { this.args = args; } sendProjectile() { projectiles.push(this.args); } },
   };
   t.mock.method(Misc, 'getRandom', () => 0);
   const Method = Plugin._test.combatClass(core);
@@ -200,7 +201,62 @@ test("the special's timing as recorded: burst books 4 ticks after the first impa
   assert.equal(attackDelay, 3, 'the next attack 3 ticks after the shout');
   assert.equal(tasks.length, 1);
   assert.equal(tasks[0].getDelay(), 4, 'the first books explode 4 ticks after the shout');
+  // Shown from launch (delay 0) and landing as they explode, 4 ticks = 120 client cycles later.
+  // Misc.getRandom is stubbed to 0, so the scatter lands one side book beside the centre one.
+  assert.ok(projectiles.length >= 1, 'the opening volley is thrown');
+  const openingCount = projectiles.length;
+  for (const book of projectiles) {
+    assert.equal(book[3], 1260);
+    assert.equal(book[4], 0, 'opening books are visible as soon as they are thrown');
+    assert.equal(book[5], 120, 'opening books land 4 ticks after the shout, when they explode');
+  }
   tasks[0].execute();
   assert.equal(tasks.length, 2);
   assert.equal(tasks[1].getDelay(), 4, 'the burst books 4 ticks after the first impact');
+  for (const book of projectiles.slice(openingCount)) {
+    assert.equal(book[3], 1260);
+    assert.equal(book[4], 0, 'burst books are visible as soon as the first books explode');
+    assert.equal(book[5], 120, 'burst books land 4 ticks after the first impact, when they explode');
+  }
+});
+
+test('the special books show from launch and land when they explode, opening and burst alike', (t) => {
+  const tasks = [];
+  const projectiles = [];
+  const core = {
+    ...Core,
+    TaskManager: { submit: (task) => tasks.push(task) },
+    Projectile: class { constructor(...args) { this.args = args; } sendProjectile() { projectiles.push(this.args); } },
+  };
+  // The first roll picks the special; later rolls vary so the scattered books land on distinct tiles.
+  let rolls = 0;
+  t.mock.method(Misc, 'getRandom', (max) => (rolls++ === 0 ? 0 : rolls % (max + 1)));
+  const Method = Plugin._test.combatClass(core);
+  const method = new Method();
+  const { character, attributes } = fakeSides(3683, 3706);
+  character.getSize = () => 1;
+  character.getCombat = () => ({ setAttackDelay: () => {} });
+  character.getPrivateArea = () => null;
+  character.getPlayersWithinDistance = () => [];
+  attributes.set('deranged-archaeologist:special-ready-cycle', 0);
+  const target = { getLocation: () => new Location(3688, 3706, 0), getSize: () => 1, isRegistered: () => true };
+  method.start(character, target);
+  assert.equal(method.attack, Attack.SPECIAL);
+  assert.equal(projectiles.length, 3, 'three opening books');
+  for (const book of projectiles) {
+    assert.equal(book[3], 1260);
+    assert.equal(book[4], 0, 'opening books are visible as soon as they are thrown');
+    assert.equal(book[5], 120, 'opening books land 4 ticks after the shout, when they explode');
+    assert.equal(book[6], 31);
+    assert.equal(book[7], 43);
+  }
+  tasks[0].execute();
+  assert.equal(projectiles.length, 5, 'the centre book bursts into two more');
+  for (const book of projectiles.slice(3)) {
+    assert.equal(book[3], 1260);
+    assert.equal(book[4], 0, 'burst books are visible as soon as the first books explode');
+    assert.equal(book[5], 120, 'burst books land 4 ticks after the first impact, when they explode');
+    assert.equal(book[6], 31);
+    assert.equal(book[7], 43);
+  }
 });

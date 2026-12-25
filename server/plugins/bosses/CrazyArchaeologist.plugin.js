@@ -36,6 +36,8 @@ const SPECIAL_SCATTER_RADIUS = 1;
 const SPECIAL_MAX_HIT = 24;
 /** The Wiki lists a 15-tick (9-second) respawn. */
 const RESPAWN_TICKS = 15;
+/** Client cycles (20ms each) in one 600ms game tick. */
+const CLIENT_CYCLES_PER_TICK = 30;
 
 let TaskManager;
 let core;
@@ -182,7 +184,15 @@ function combatClass(api) {
           () => {
             this.explodeBooks(character, target, opened, z);
             const burst = burstSpecialTiles(centre, opened, (max) => Misc.getRandom(max));
-            this.throwBooks(character, burst, z, new Location(centre.x, centre.y, z));
+            // The split books fly until they explode, BURST_IMPACT_TICKS later, and show from launch.
+            this.throwBooks(
+              character,
+              burst,
+              z,
+              new Location(centre.x, centre.y, z),
+              0,
+              BURST_IMPACT_TICKS * CLIENT_CYCLES_PER_TICK
+            );
             TaskManager.submit(
               new CrazyTask(
                 BURST_IMPACT_TICKS,
@@ -199,15 +209,24 @@ function combatClass(api) {
       character.getCombat().setAttackDelay(SPECIAL_SEQUENCE_TICKS);
     }
 
-    throwBooks(character, tiles, z, start = character.getLocation()) {
+    // Books show as soon as they are thrown (delay 0) and land on the tick they explode: the
+    // opening volley after SPECIAL_IMPACT_TICKS unless the caller passes the split books' timing.
+    throwBooks(
+      character,
+      tiles,
+      z,
+      start = character.getLocation(),
+      delay = 0,
+      endCycle = SPECIAL_IMPACT_TICKS * CLIENT_CYCLES_PER_TICK
+    ) {
       for (const book of tiles) {
         new Projectile(
           start,
           new Location(book.x, book.y, z),
           null,
           1260,
-          40,
-          80,
+          delay,
+          endCycle,
           31,
           43,
           character.getPrivateArea()

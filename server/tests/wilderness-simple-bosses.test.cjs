@@ -325,6 +325,11 @@ test('Crazy archaeologist: the special throws three books, then a 3x3 burst from
   assert.equal(sent.chats.at(-1), 'Rain of knowledge!');
   const books = sent.projectiles.filter((p) => p[3] === 1260);
   assert.equal(books.length, 3);
+  // Shown from launch (delay 0) and landing as they explode, 4 ticks = 120 client cycles later.
+  for (const book of books) {
+    assert.equal(book[4], 0, 'opening books are visible as soon as they are thrown');
+    assert.equal(book[5], 120, 'opening books land 4 ticks after the shout, when they explode');
+  }
   const impact = sent.tasks.find((t) => t.delay === 4);
   assert.ok(impact);
   impact.execute();
@@ -335,6 +340,11 @@ test('Crazy archaeologist: the special throws three books, then a 3x3 burst from
   assert.equal(npc.getAttribute(Crazy.RAIN_HIT_ATTRIBUTE), 77, 'the hit is stamped for the task');
   const burst = sent.projectiles.filter((p) => p[3] === 1260).slice(3);
   assert.equal(burst.length, 2, 'the centre book splits into two more');
+  // The split books land as they explode, 2 ticks = 60 client cycles after the first impact.
+  for (const book of burst) {
+    assert.equal(book[4], 0, 'split books are visible as soon as the first books explode');
+    assert.equal(book[5], 60, 'split books land 2 ticks after the first impact, when they explode');
+  }
   const second = sent.tasks.find((t) => t.delay === 2);
   assert.ok(second);
   second.execute();

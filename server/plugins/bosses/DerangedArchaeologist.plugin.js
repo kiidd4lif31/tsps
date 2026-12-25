@@ -49,6 +49,8 @@ const SPECIAL_DIRECT_MAX = 56;
 const SPECIAL_SPLASH_MAX = 18;
 /** Side books land in the 5x5 around the target tile (Wiki; the rare 9x9 outliers aren't modeled). */
 const SPECIAL_SCATTER_RADIUS = 2;
+/** Client cycles (20ms each) in one 600ms game tick. */
+const CLIENT_CYCLES_PER_TICK = 30;
 
 /** Ready-cycle of the special, kept on the NPC: the combat method is rebuilt every
  * attack, so instance fields do not survive between swings. */
@@ -144,14 +146,16 @@ function combatClass(apiCore) {
     TaskManager.submit(new DelayedTask(ticks, execFunc, target, false));
   }
 
-  function sendTileProjectile(npc, from, tile, z) {
+  // Books show as soon as they are thrown (delay 0) and land on the tick they explode,
+  // `impactTicks` after they are sent.
+  function sendTileProjectile(npc, from, tile, z, impactTicks) {
     new Projectile(
       from,
       new Location(tile.x, tile.y, z),
       null,
       SPECIAL_PROJECTILE,
-      40,
-      80,
+      0,
+      impactTicks * CLIENT_CYCLES_PER_TICK,
       31,
       43,
       npc.getPrivateArea(),
@@ -185,13 +189,13 @@ function combatClass(apiCore) {
     const centre = { x: targetTile.getX(), y: targetTile.getY() };
     const opened = initialSpecialTiles(centre, (n) => Misc.getRandom(n));
     for (const tile of opened) {
-      sendTileProjectile(npc, npc.getLocation(), tile, targetTile.getZ());
+      sendTileProjectile(npc, npc.getLocation(), tile, targetTile.getZ(), SPECIAL_IMPACT_DELAY_TICKS);
     }
     afterTicks(SPECIAL_IMPACT_DELAY_TICKS, target, () => {
       explodeTiles(npc, opened);
       const burst = burstSpecialTiles(centre, opened, (n) => Misc.getRandom(n));
       for (const tile of burst) {
-        sendTileProjectile(npc, new Location(centre.x, centre.y, targetTile.getZ()), tile, targetTile.getZ());
+        sendTileProjectile(npc, new Location(centre.x, centre.y, targetTile.getZ()), tile, targetTile.getZ(), SPECIAL_BURST_DELAY_TICKS);
       }
       afterTicks(SPECIAL_BURST_DELAY_TICKS, target, () => explodeTiles(npc, burst));
     });
