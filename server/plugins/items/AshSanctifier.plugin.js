@@ -31,6 +31,8 @@ const TYSS_NPC_ID = 7050;
 let api = null;
 let core = null;
 
+const { unlimited } = require("./ValUnlimitedBoneCrusherAndAshSanctifier.plugin");
+
 const charges = (player) => Number(player.getAttribute(CHARGES_ATTRIBUTE)) || 0;
 const active = (player) => !player.getAttribute(INACTIVE_ATTRIBUTE);
 const format = (count) => count.toLocaleString("en-GB");
@@ -48,6 +50,11 @@ function diaryComplete(player, tier) {
 }
 
 function status(player) {
+  if (unlimited()) {
+    return active(player)
+      ? "The ash sanctifier has unlimited charges. It is active and ready to scatter ashes."
+      : "The ash sanctifier has unlimited charges. It has been deactivated, and will not scatter ashes now.";
+  }
   const count = charges(player);
   if (count <= 0) return "The ash sanctifier has no charges. It can be charged with death runes.";
   return active(player)
@@ -79,6 +86,8 @@ function uncharge({ player }) {
 }
 
 function addRunes(player, wanted) {
+  // Val: unlimited charges, so the death runes are not taken.
+  if (unlimited()) return;
   const inventory = player.getInventory();
   if (!inventory.contains(sanctifierId()) || !Number.isInteger(wanted) || wanted <= 0) return;
   const room = Math.ceil((MAX_CHARGES - charges(player)) / CHARGES_PER_RUNE);
@@ -91,6 +100,11 @@ function addRunes(player, wanted) {
 
 /** Death runes used on it: asks how many to add. */
 function charge({ player }) {
+  // Val: unlimited charges, so no death runes are asked for or taken.
+  if (unlimited()) {
+    player.sendMessage(status(player));
+    return;
+  }
   const most = Math.min(player.getInventory().getAmount(deathRuneId()),
     Math.ceil((MAX_CHARGES - charges(player)) / CHARGES_PER_RUNE));
   if (most <= 0) return;
@@ -142,6 +156,8 @@ function bankItemOp(event) {
 function withdrawn({ player, items }) {
   if (!core.Bank.isOpen(player) || !Array.isArray(items) ||
       !items.some(item => item?.getId() === sanctifierId() && player.getInventory().getItems().includes(item))) return;
+  // Val: unlimited charges, so banked death runes are not taken on withdrawal.
+  if (unlimited()) return;
   const wanted = player.getAttribute(WITHDRAWAL_CHARGES_ATTRIBUTE);
   if (!Number.isInteger(wanted) || wanted <= charges(player) || wanted > MAX_CHARGES) return;
   let needed = Math.ceil((wanted - charges(player)) / CHARGES_PER_RUNE);
@@ -161,19 +177,22 @@ function withdrawn({ player, items }) {
 
 /** "npc-drops:generated": a demon's ashes are scattered before the loot lands. */
 function scatterDrops({ player, npc, drops }) {
-  if (!player || !Array.isArray(drops) || charges(player) <= 0 || !active(player)) return;
+  if (!player || !Array.isArray(drops) || !active(player)) return;
+  // Val: unlimited charges scatter even with 0 stored charges.
+  const free = unlimited();
+  if (!free && charges(player) <= 0) return;
   const definition = npc?.getCurrentDefinition?.();
   if (definition?.hasAttribute?.(DEMON_ATTRIBUTE) !== true || definition.getName?.() === SKOTIZO) return;
   if (!player.getInventory().contains(sanctifierId())) return;
   let scale = null;
   for (const drop of drops) {
     if (drop.noted) continue;
-    while (drop.amount > 0 && charges(player) > 0) {
+    while (drop.amount > 0 && (free || charges(player) > 0)) {
       scale ??= diaryComplete(player, "elite") ? 1 : HALF_EXPERIENCE;
       const request = { player, itemId: drop.itemId, scale, ashes: true, handled: false };
       api.emitCustomEvent("prayer:bury", request);
       if (!request.handled) break;
-      setCharges(player, charges(player) - 1);
+      if (!free) setCharges(player, charges(player) - 1);
       drop.amount--;
     }
   }

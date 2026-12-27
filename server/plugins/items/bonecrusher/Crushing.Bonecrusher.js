@@ -1,4 +1,5 @@
 const { charges, active, setCharges, format } = require("./Charges.Bonecrusher");
+const { unlimited } = require("../ValUnlimitedBoneCrusherAndAshSanctifier.plugin");
 const CHARGES_MESSAGE_EVERY = 100;
 const HALF_EXPERIENCE = 0.5;
 let api;
@@ -20,10 +21,12 @@ function carriesCrusher(player) {
 }
 
 /** Crushes one bone; false when it isn't one the bonecrusher takes. */
-function crush(player, itemId, scale) {
+function crush(player, itemId, scale, free) {
   const request = { player, itemId, scale, crushed: true, handled: false };
   api.emitCustomEvent("prayer:bury", request);
   if (!request.handled) return false;
+  // Val: unlimited charges never spend one.
+  if (free) return true;
   const left = charges(player) - 1;
   setCharges(player, left);
   if (left % CHARGES_MESSAGE_EVERY === 0) player.sendMessage(`Your bonecrusher has ${format(left)} charges left.`);
@@ -32,14 +35,17 @@ function crush(player, itemId, scale) {
 
 /** "npc-drops:generated": the killer's bonecrusher takes the bones before the loot lands. */
 function crushDrops({ player, drops }) {
-  if (!player || !Array.isArray(drops) || charges(player) <= 0 || !active(player)) return;
+  if (!player || !Array.isArray(drops) || !active(player)) return;
+  // Val: unlimited charges crush even with 0 stored charges.
+  const free = unlimited();
+  if (!free && charges(player) <= 0) return;
   if (!carriesCrusher(player)) return;
   let scale = null;
   for (const drop of drops) {
     if (drop.noted) continue;
-    while (drop.amount > 0 && charges(player) > 0) {
+    while (drop.amount > 0 && (free || charges(player) > 0)) {
       scale ??= experienceScale(player);
-      if (!crush(player, drop.itemId, scale)) break;
+      if (!crush(player, drop.itemId, scale, free)) break;
       drop.amount--;
     }
   }

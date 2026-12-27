@@ -31,6 +31,8 @@ const ACTIVATE_SOUND = 975;
 
 let core = null;
 
+const { unlimited } = require("../ValUnlimitedBoneCrusherAndAshSanctifier.plugin");
+
 const charges = (player) => Number(player.getAttribute(CHARGES_ATTRIBUTE)) || 0;
 const active = (player) => !player.getAttribute(INACTIVE_ATTRIBUTE);
 const format = (count) => count.toLocaleString("en-GB");
@@ -40,6 +42,11 @@ function setCharges(player, count) {
 }
 
 function status(player) {
+  if (unlimited()) {
+    return active(player)
+      ? "The bonecrusher has unlimited charges. It is active and ready to crush bones."
+      : "The bonecrusher has unlimited charges. It has been deactivated, and will not crush bones now.";
+  }
   const count = charges(player);
   if (count <= 0) return "The bonecrusher has no charges. It can be charged with ectotokens.";
   return active(player)
@@ -71,6 +78,11 @@ function uncharge({ player }) {
 }
 
 function charge({ player }) {
+  // Val: unlimited charges, so the ectotokens are not taken.
+  if (unlimited()) {
+    player.sendMessage(status(player));
+    return;
+  }
   const inventory = player.getInventory();
   const room = Math.ceil((MAX_CHARGES - charges(player)) / CHARGES_PER_TOKEN);
   const tokens = Math.min(inventory.getAmount(core.ItemIdentifiers.ECTO_TOKEN), room);
@@ -137,6 +149,8 @@ function withdrawn({ player, items }) {
   if (!core.Bank.isOpen(player) || !Array.isArray(items) ||
       !items.some(item => item?.getId() === core.ItemIdentifiers.BONECRUSHER &&
         player.getInventory().getItems().includes(item))) return;
+  // Val: unlimited charges, so banked ectotokens are not taken on withdrawal.
+  if (unlimited()) return;
   const wanted = player.getAttribute(WITHDRAWAL_CHARGES_ATTRIBUTE);
   if (!Number.isInteger(wanted) || wanted <= charges(player) || wanted > MAX_CHARGES) return;
   let needed = Math.ceil((wanted - charges(player)) / CHARGES_PER_TOKEN);
