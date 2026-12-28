@@ -1039,6 +1039,12 @@ class PvpController {
             this.getProfile(resolved.state)
           );
         }
+        // v2: a brew-only or restore-only sip adds no hard-food attack delay, so the combat turn
+        // (style switches, specs, attacks, movement) still runs this tick.
+        if (resolved.state?.pvp?.supportPotionOnly === true) {
+          resolved.state.pvp.supportPotionOnly = false;
+          return { skip: false };
+        }
       }
       return { skip: true };
     }

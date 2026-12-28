@@ -203,8 +203,32 @@ function canSpecTarget(player, target, special) {
   return !S.prayerActive(target, protection) && S.specialEnergy(player) >= special.drain;
 }
 
+/**
+ * v2 spec discipline: a KO spec thrown while brewed down (the spec style's stats below base)
+ * hits far weaker, so Medium / Hard / Elite hold the spec until a Super restore brings them back.
+ */
+function isBrewedDownForSpec(player, special) {
+  const S = server();
+  const style = special?.style ?? "melee";
+  const stats = style === "ranged" ? ["ranged"] : style === "magic" ? ["magic"] : ["attack", "strength"];
+  for (const stat of stats) {
+    const max = S.maxLevel(player, stat);
+    if (max > 1 && S.level(player, stat) < max) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function shouldUseSpecNow(player, target, state, profile, special, weaponId, nowMs = Date.now()) {
   if (!canSpecTarget(player, target, special)) return false;
+  if (
+    Number(profile?.confidenceTier ?? 0) >= 2 &&
+    Number(state?.pvp?.brewsSinceRestore ?? 0) > 0 &&
+    isBrewedDownForSpec(player, special)
+  ) {
+    return false;
+  }
   const finisher = isSpecFinisher(player, target, state, special, weaponId, profile);
   const reliability = Number(profile?.specUseChance ?? 0.3);
   const chance = finisher ? Math.min(0.995, reliability + 0.08) :
@@ -358,6 +382,13 @@ function tryGmaulFollowUpStack(player, state, target, profile, nowMs, combatSnap
   }
   const gmaulSpecial = getSpecialForWeaponId(gmaulId);
   if (!canSpecTarget(player, target, gmaulSpecial)) {
+    return false;
+  }
+  if (
+    Number(profile?.confidenceTier ?? 0) >= 2 &&
+    Number(pvp.brewsSinceRestore ?? 0) > 0 &&
+    isBrewedDownForSpec(player, gmaulSpecial)
+  ) {
     return false;
   }
   const gmaul = resolveInventoryWeapon(player, gmaulId, combatSnapshot);

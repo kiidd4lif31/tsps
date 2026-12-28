@@ -588,3 +588,316 @@ test('FreezeMemory tracks exact OSRS freeze durations (8 / 16 / 24 / 32 ticks) a
     assert.equal(FreezeMemory.freezeImmune(target, 20_000 + 5 * 600), false);
   });
 });
+
+// ---------------------------------------------------------------------------
+// v2 polish (YouTube PKing study): brew-first healing, raised safe HP, close-in
+// melee prayer read, brewed-down spec hold, Granite mauls on elite NH kits,
+// sharper Vengeance timing.
+// ---------------------------------------------------------------------------
+
+const { PvpVengeanceNode } = require('../plugins/bots/bot-scripts/pvp/PvpVengeanceNode.BotScripts');
+const { maybeUseSpecialAttack } = require('../plugins/bots/bot-scripts/pvp/PvpSpecialAttackPolicy.BotScripts');
+const { getKit } = require('../plugins/bots/bot-scripts/pvp/PvpKits.BotScripts');
+
+function kitInventorySlots(kit) {
+  let slots = 0;
+  for (const spec of kit.inventory) {
+    slots += spec && typeof spec === 'object' && !Array.isArray(spec) ? Number(spec.repeat ?? 1) : 1;
+  }
+  return slots;
+}
+
+test('v2: Hard/Elite safe HP is raised and tiers stay monotonic', () => {
+  const [easy, medium, hard, elite] = ['novice', 'standard', 'veteran', 'elite'].map(getPvpProfile);
+  assert.equal(hard.safeHpRatio, 0.7);
+  assert.equal(hard.specThreatSafeHpRatio, 0.8);
+  assert.equal(elite.safeHpRatio, 0.75);
+  assert.equal(elite.specThreatSafeHpRatio, 0.85);
+  for (const key of ['safeHpRatio', 'specThreatSafeHpRatio', 'eatAtHpRatio']) {
+    assert.ok(easy[key] < medium[key] && medium[key] < hard[key] && hard[key] < elite[key], key + ' monotonic');
+  }
+});
+
+test('v2: elite NH kits carry a Granite maul and stay within 28 inventory slots', () => {
+  const D = Game.data();
+  for (const kitId of ['elite_nh_ags', 'elite_nh_claws', 'tribrid_main']) {
+    const kit = getKit(kitId);
+    assert.ok(kit, kitId + ' exists');
+    assert.ok(kit.inventory.includes('GRANITE_MAUL'), kitId + ' carries a Granite maul');
+    assert.ok(kitInventorySlots(kit) <= 28, kitId + ' inventory <= 28');
+  }
+  assert.equal(D.items.GRANITE_MAUL, 4153);
+});
+
+test('v2: Elite brew-first routine heal sips a brew (not hard food) and does not skip the combat turn', (t) => {
+  const D = Game.data();
+  const sharkId = D.items.SHARK;
+  const brewId = D.items.SARADOMIN_BREW_4_;
+  const bot = { id: 'bot', name: 'Bot_Brew' };
+  const opp = { id: 'opp', name: 'Opp' };
+  let botHp = 68; // 68.7%: below Elite safe 75%, above combo line 52%
+  let cycle = 40;
+  const inv = [
+    { id: sharkId, amount: 1 },
+    { id: brewId, amount: 1 },
+  ];
+  const consumed = [];
+  const mock = {
+    self: () => bot,
+    name: (p) => p.name,
+    online: () => true,
+    busy: () => false,
+    dying: () => false,
+    worldCycle: () => cycle,
+    level: (_p, stat) => (stat === 'hitpoints' ? botHp : 99),
+    maxLevel: () => 99,
+    hitpoints: () => botHp,
+    inventory: () => inv,
+    equipment: () => new Array(14).fill(null),
+    attacker: () => opp,
+    target: () => opp,
+    timerActive: () => false,
+    log: () => {},
+  };
+  t.mock.method(PvpEffects, 'itemAction', (_p, itemId, slot) => {
+    consumed.push(itemId);
+    inv[slot] = null;
+    if (itemId === brewId) botHp += 16;
+    if (itemId === sharkId) botHp += 20;
+    return true;
+  });
+  t.mock.method(Math, 'random', () => 0.01);
+
+  const state = { mode: 'pvp', pvp: { profileId: 'elite', kitId: 'tribrid_main', targetPlayer: opp } };
+  const statesByName = new Map([['Bot_Brew', state]]);
+  const eatNode = new EatFoodActionNode(statesByName, {}, {});
+  const dataOverrides = {
+    isFood: (id) => id === sharkId,
+    isComboFood: () => false,
+    foodBite: (id) => (id === sharkId ? { food: { heal: 20 }, bite: 0 } : null),
+    eatDelay: () => 3,
+    potionName: (id) => (id === brewId ? 'Saradomin brew' : null),
+  };
+
+  withMockEnv({ server: mock, dataOverrides }, () => {
+    assert.equal(eatNode.tick({ player: bot, state, nowMs: 1000 }), 'success');
+    assert.deepEqual(consumed, [brewId], 'routine heal sips the brew, saving the shark');
+    assert.equal(state.pvp.supportPotionOnly, true, 'brew-only sip is marked potion-only');
+    assert.equal(state.pvp.brewsSinceRestore, 1);
+
+    // Easy keeps hard food for routine healing.
+    botHp = 40; // below Easy safe 45%, above its combo line 30%
+    inv[0] = { id: sharkId, amount: 1 };
+    inv[1] = { id: brewId, amount: 1 };
+    consumed.length = 0;
+    const easyState = { mode: 'pvp', pvp: { profileId: 'novice', kitId: 'tribrid_main', targetPlayer: opp } };
+    const easyNode = new EatFoodActionNode(new Map([['Bot_Brew', easyState]]), {}, {});
+    easyNode.tick({ player: bot, state: easyState, nowMs: 2000 }); // Easy reacts 1-3 ticks late
+    cycle = 45;
+    assert.equal(easyNode.tick({ player: bot, state: easyState, nowMs: 5000 }), 'success');
+    assert.deepEqual(consumed, [sharkId], 'Easy eats hard food');
+    assert.equal(easyState.pvp.supportPotionOnly, false);
+  });
+
+  // Controller: potion-only support does not skip the combat turn; a hard-food eat still does.
+  const controller = new PvpController(statesByName, {}, { behaviorMode: { PVP: 'pvp', ROAMING: 'roaming' } });
+  t.mock.method(controller.defensiveActionNode, 'tick', () => ({ handled: false }));
+  t.mock.method(controller.validateEngagementNode, 'retaliate', () => {});
+  t.mock.method(controller.combatExecutionNode, 'reviewPrayers', () => true);
+  const ctrlMock = { ...mock, healthRatio: () => 1 };
+  withMockEnv({ server: ctrlMock }, () => {
+    t.mock.method(controller.eatFoodActionNode, 'tick', () => { state.pvp.supportPotionOnly = true; return 'success'; });
+    assert.equal(controller.tickSupport({ player: bot, state, nowMs: 3000 }).skip, false, 'brew sip keeps the combat turn');
+    t.mock.method(controller.eatFoodActionNode, 'tick', () => { state.pvp.supportPotionOnly = false; return 'success'; });
+    assert.equal(controller.tickSupport({ player: bot, state, nowMs: 3600 }).skip, true, 'hard-food eat still takes the turn');
+  });
+});
+
+test('v2: close-in melee opponent gets Protect from Melee, Edgeville melee/veng kits stay Smite-only', (t) => {
+  const D = Game.data();
+  const prayers = D.prayers;
+  const bot = { id: 'bot', name: 'Bot_Read' };
+  const target = { id: 'target', name: 'Rusher' };
+  const active = new Set();
+  let targetIface = 'SHORTBOW';
+  let distance = 1;
+  const mock = {
+    self: () => bot,
+    name: (p) => p.name,
+    worldCycle: () => 7,
+    location: (p) => (p === bot ? { x: 3090, y: 3525, z: 0 } : { x: 3090 + distance, y: 3525, z: 0 }),
+    equipment: (p) => {
+      const eq = new Array(14).fill(null);
+      if (p === target) eq[D.slots.weapon] = { id: targetIface === 'WHIP' ? D.items.ABYSSAL_WHIP : D.items.MAGIC_SHORTBOW, amount: 1 };
+      return eq;
+    },
+    inventory: () => [],
+    healthRatio: () => 1,
+    specialActive: () => false,
+    specialQueued: () => false,
+    attackReadyIn: () => true,
+    weaponInterface: (p) => (p === target ? targetIface : 'CROSSBOW'),
+    castingSpell: () => null,
+    autocastSpell: () => null,
+    staffEquipped: () => false,
+    spellbook: () => 'ancient',
+    target: () => target,
+    attacker: () => target,
+    canPray: () => true,
+    prayerActive: (p, id) => {
+      if (p === target) throw new Error('of another player a client sees only the overhead prayer icon');
+      return active.has(id);
+    },
+    prayersOn: () => {
+      const arr = [];
+      for (const id of active) arr[id] = true;
+      return arr;
+    },
+    wildernessHotspots: () => [],
+    membersWorld: () => true,
+    membersArea: () => false,
+  };
+  t.mock.method(PvpEffects, 'prayerOn', (_p, id) => active.add(id));
+  t.mock.method(PvpEffects, 'prayerOff', (_p, id) => active.delete(id));
+  t.mock.method(Math, 'random', () => 0.5);
+
+  const node = new PvpCombatExecutionNode({ getProfile: (s) => getPvpProfile(s.pvp.profileId) });
+  withMockEnv({ server: mock }, () => {
+    // Opponent showing a bow at range: ranged prayer.
+    distance = 5;
+    const far = { pvp: { profileId: 'elite', hotspotId: null, kitId: 'tribrid_main' } };
+    node.reviewPrayers(bot, far, target, 1000, getPvpProfile('elite'));
+    assert.equal(active.has(prayers.PROTECT_FROM_MISSILES), true);
+
+    // Opponent closes to 1 tile and pulls a whip: lean to Protect from Melee.
+    distance = 1;
+    targetIface = 'WHIP';
+    node.reviewPrayers(bot, far, target, 1600, getPvpProfile('elite'));
+    assert.equal(active.has(prayers.PROTECT_FROM_MELEE), true, 'close-in melee read');
+    assert.equal(active.has(prayers.PROTECT_FROM_MISSILES), false);
+
+  });
+
+  // Edgeville melee / veng kit: Smite-only preserved (real hotspot registry, no mock server).
+  const edge = { pvp: { profileId: 'elite', hotspotId: 'edge_mains', kitId: 'zerker_venge_ags' } };
+  assert.equal(usesSmiteOnlyPrayers(null, edge), true, 'Edgeville melee/veng kit stays Smite-only');
+  const edgeNh = { pvp: { profileId: 'elite', hotspotId: 'edge_mains', kitId: 'tribrid_main' } };
+  assert.equal(usesSmiteOnlyPrayers(null, edgeNh), false, 'Edgeville tribrid kit keeps overheads');
+  withMockEnv({ server: mock }, () => {
+    active.clear();
+    node.reviewPrayers(bot, edgeNh, target, 2200, getPvpProfile('elite'));
+    assert.equal(active.has(prayers.PROTECT_FROM_MELEE), true, 'Edgeville tribrid still reads close-in melee');
+  });
+});
+
+test('v2: KO specs are held while brewed down until a restore', (t) => {
+  const D = Game.data();
+  const agsId = D.items.ARMADYL_GODSWORD;
+  const bot = { id: 'bot', name: 'Bot_Spec' };
+  const target = { id: 'target', name: 'Opp' };
+  const eq = new Array(14).fill(null);
+  eq[D.slots.weapon] = { id: agsId, amount: 1 };
+  let strength = 80; // brewed down
+  let specActive = false;
+  const specClicks = [];
+  const agsSpec = { style: 'melee', drain: 50, strengthMultiplier: 1.375, finisherDamageMultiplier: 1 };
+  const mock = {
+    self: () => bot,
+    name: (p) => p.name,
+    equipment: () => eq,
+    inventory: () => [],
+    canWear: () => true,
+    healthRatio: () => 0.3,
+    hitpoints: () => 99,
+    level: (_p, stat) => (stat === 'strength' ? strength : 99),
+    maxLevel: () => 99,
+    specialEnergy: () => 100,
+    specialActive: () => specActive,
+    specialQueued: () => false,
+    special: () => agsSpec,
+    prayerActive: () => false,
+    weaponInterface: () => 'GODSWORD',
+    castingSpell: () => null,
+    autocastSpell: () => null,
+    staffEquipped: () => false,
+    spellbook: () => 'ancient',
+    attackReadyIn: () => true,
+    attackDelay: () => 0,
+    strengthBonus: () => 100,
+    maxHit: () => 40,
+    location: (p) => (p === bot ? { x: 3090, y: 3525, z: 0 } : { x: 3091, y: 3525, z: 0 }),
+    client: () => ({ sendSetAutocast: () => {}, sendSpecialAttack: () => {} }),
+  };
+  t.mock.method(PvpEffects, 'specialAttack', () => { specClicks.push(1); specActive = true; });
+  t.mock.method(Math, 'random', () => 0.01);
+  const state = { pvp: { profileId: 'elite', brewsSinceRestore: 1, generatedPrimaryWeaponId: agsId } };
+
+  withMockEnv({
+    server: mock,
+    dataOverrides: {
+      special: () => agsSpec,
+      item: (id) => ({ id, equipSlot: D.slots.weapon, twoHanded: true, bonuses: [] }),
+    },
+  }, () => {
+    maybeUseSpecialAttack({ player: bot, state, target, nowMs: 10_000, profile: getPvpProfile('elite') });
+    assert.equal(specClicks.length, 0, 'no spec while brewed down');
+
+    strength = 99; // restored
+    state.pvp.brewsSinceRestore = 0;
+    state.pvp.nextSpecReviewAt = 0;
+    state.pvp.nextOneTickCheckAt = 0;
+    state.pvp.lastOneTickAt = 0;
+    maybeUseSpecialAttack({ player: bot, state, target, nowMs: 20_000, profile: getPvpProfile('elite') });
+    assert.ok(specClicks.length >= 1, 'spec fires once restored');
+  });
+});
+
+test('v2: Vengeance timing ignores idle attackReadyIn and keys on close melee spec threats', (t) => {
+  const D = Game.data();
+  const bot = { id: 'bot', name: 'Bot_Veng' };
+  const target = { id: 'target', name: 'Opp' };
+  let targetWeapon = D.items.ABYSSAL_WHIP;
+  let distance = 6;
+  const casts = [];
+  const mock = {
+    self: () => bot,
+    name: (p) => p.name,
+    online: () => true,
+    spellbook: () => 'lunar',
+    healthRatio: () => 1,
+    hasVengeance: () => false,
+    vengeanceReady: () => true,
+    specialActive: () => false,
+    specialEnergy: () => 0,
+    attackReadyIn: () => true, // noisy: true on idle ticks
+    location: (p) => (p === bot ? { x: 3090, y: 3525, z: 0 } : { x: 3090 + distance, y: 3525, z: 0 }),
+    equipment: (p) => {
+      const eq = new Array(14).fill(null);
+      eq[D.slots.weapon] = { id: p === target ? targetWeapon : D.items.ABYSSAL_WHIP, amount: 1 };
+      return eq;
+    },
+    target: (p) => (p === bot ? target : bot),
+    attacker: () => null,
+    combatFollowing: () => null,
+    following: () => null,
+  };
+  t.mock.method(PvpEffects, 'castSelf', (_p, spell) => casts.push(spell));
+  const node = new PvpVengeanceNode({ getProfile: (s) => getPvpProfile(s.pvp.profileId) });
+
+  withMockEnv({ server: mock, dataOverrides: { special: (id) => (id === D.items.ARMADYL_GODSWORD ? { style: 'melee', drain: 50 } : null) } }, () => {
+    // Far opponent with a whip, attackReadyIn true: Hard waits (timing) instead of casting on the noisy signal.
+    t.mock.method(Math, 'random', () => 0.5);
+    const idle = { pvp: { profileId: 'veteran', kitId: 'zerker_venge_ags' } };
+    const out = node.tick({ player: bot, state: idle, nowMs: 1000, target });
+    assert.equal(out.handled, false);
+    assert.equal(casts.length, 0, 'idle attackReadyIn is not a spec threat');
+
+    // Opponent pulls an AGS and closes to 1 tile: threat -> cast.
+    targetWeapon = D.items.ARMADYL_GODSWORD;
+    distance = 1;
+    t.mock.method(Math, 'random', () => 0.01);
+    const threat = { pvp: { profileId: 'veteran', kitId: 'zerker_venge_ags' } };
+    node.tick({ player: bot, state: threat, nowMs: 5000, target });
+    assert.deepEqual(casts, ['Vengeance']);
+  });
+});

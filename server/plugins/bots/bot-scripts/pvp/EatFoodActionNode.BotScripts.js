@@ -77,6 +77,23 @@ function currentWorldCycle() {
   return typeof S.worldCycle === "function" ? Number(S.worldCycle() ?? 0) : null;
 }
 
+/**
+ * v2 brew-first routine healing: Medium / Hard / Elite members PvP bots that carry Saradomin
+ * brews sip a brew for routine healing (HP below the safe line but above the combo / triple-eat
+ * lines) and save hard food and combo / triple eats for big drops and low HP. Easy keeps hard food.
+ * Brews and restores add no hard-food attack delay, so a brew-only or restore-only sip marks
+ * pvp.supportPotionOnly and PvpController lets the combat turn continue.
+ */
+const BREW_FIRST_CHANCE = Object.freeze({ 2: 0.6, 3: 0.9, 4: 1 });
+
+function brewFirstChance(profile) {
+  return BREW_FIRST_CHANCE[Number(profile?.confidenceTier ?? 0)] ?? 0;
+}
+
+function markPotionOnly(state) {
+  if (state?.pvp) state.pvp.supportPotionOnly = true;
+}
+
 class EatFoodActionNode {
   constructor(botStatesByName, api, options = {}) {
     this.botStatesByName = botStatesByName;
@@ -179,6 +196,7 @@ class EatFoodActionNode {
     }
 
     if (state?.pvp) {
+      state.pvp.supportPotionOnly = false;
       if (typeof state.pvp.lastObservedOwnHp === "number" && currentHp < state.pvp.lastObservedOwnHp) {
         state.pvp.lastDamageTakenAt = nowMs ?? Date.now();
       }
@@ -232,6 +250,7 @@ class EatFoodActionNode {
       }
       // Brew recovery still runs when HP is safe so drained stats get restored!
       if (!isF2pPvp && state?.mode === "pvp" && this.maybeRecoverFromBrews(player, state, pvpProfile)) {
+        markPotionOnly(state);
         return "success";
       }
       return "failure";
@@ -298,6 +317,7 @@ class EatFoodActionNode {
           state.pvp.needsCombatRepot = true;
           state.pvp.lastFoodAt = nowMs ?? Date.now();
         }
+        markPotionOnly(state);
         return "success";
       }
       return "failure";
@@ -321,9 +341,42 @@ class EatFoodActionNode {
       let comboEatTriggered = false;
       let tripleEatTriggered = false;
 
+      // v2 brew-first: routine healing (above the combo line, not a spec-threat emergency) sips a
+      // brew instead of hard food, so the attack is not delayed and hard food stays for big drops.
+      const brewFirst = brewFirstChance(pvpProfile);
+      if (
+        brewFirst > 0 &&
+        !wantTriple &&
+        !lowEnough &&
+        !(specThreat && tickEat) &&
+        brewSlot >= 0 &&
+        !S.timerActive(player, "potion") &&
+        Math.random() < brewFirst &&
+        this.consumeSlot(player, brewSlot)
+      ) {
+        state.pvp.brewsSinceRestore = Number(state.pvp.brewsSinceRestore ?? 0) + 1;
+        state.pvp.needsCombatRepot = true;
+        state.pvp.lastFoodAt = nowMs ?? Date.now();
+        state.pvp.lastBrewFirstAt = nowMs ?? Date.now();
+        markPotionOnly(state);
+        const afterBrew = S.inventory(player);
+        state.virtualFoodChargesRemaining =
+          findFoodSlots(afterBrew).length + (findBrewSlot(afterBrew) >= 0 ? 1 : 0);
+        S.log("bot_brew_first", {
+          username: S.name(player),
+          currentHp,
+          nextHp: S.level(player, "hitpoints"),
+          specThreat,
+          threshold: lowHpThreshold,
+        });
+        return "success";
+      }
+
       // 1. Primary hard food (if available)
+      let consumedHardFood = false;
       if (largest !== undefined && this.consumeSlot(player, largest)) {
         ateAnything = true;
+        consumedHardFood = true;
       }
 
       // 2. Brew step: in triple eat, or as fallback when no hard food is left
@@ -359,7 +412,15 @@ class EatFoodActionNode {
 
       if (!ateAnything) {
         // If we couldn't eat (e.g. food timer active), still try brew recovery if due.
-        return this.maybeRecoverFromBrews(player, state, pvpProfile) ? "success" : "failure";
+        if (this.maybeRecoverFromBrews(player, state, pvpProfile)) {
+          markPotionOnly(state);
+          return "success";
+        }
+        return "failure";
+      }
+      // A lone brew (no hard food left) is potion-only too; anything with hard food is an eat.
+      if (drankBrew && !consumedHardFood && !comboEatTriggered) {
+        markPotionOnly(state);
       }
 
       const afterItems = S.inventory(player);

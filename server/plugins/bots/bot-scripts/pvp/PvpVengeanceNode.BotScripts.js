@@ -1,9 +1,9 @@
 "use strict";
 
 const PvpEffects = require("./PvpEffects.BotScripts");
-const { getWeaponId, SUPPORTED_KO_WEAPONS } = require("./PvpCombatRuntimeCache.BotScripts");
+const { getWeaponId, SUPPORTED_KO_WEAPONS, SUPPORTED_SPEC_WEAPONS } = require("./PvpCombatRuntimeCache.BotScripts");
 const { isF2pKit } = require("./PvpKits.BotScripts");
-const { server, tileDistance } = require("./Game.BotScripts");
+const { server, data, tileDistance } = require("./Game.BotScripts");
 
 const PROFILE_VENGEANCE_USE_CHANCE = Object.freeze({
   novice: 0.34,
@@ -40,6 +40,59 @@ function resolvePrecastDistance(profile) {
     return 7;
   }
   return Math.max(6, Math.min(10, Math.floor(chaseDistance)));
+}
+
+const MELEE_SPEC_RANGE_TILES = 2;
+const OWN_SPEC_STACK_WINDOW_MS = 1800;
+
+function specialStyleOf(weaponId) {
+  try {
+    return weaponId > 0 ? data().special(weaponId)?.style ?? null : null;
+  } catch (_error) {
+    return null;
+  }
+}
+
+/**
+ * v2 real incoming-threat signal (attackReadyIn(target) alone is true on idle ticks, so it is not used):
+ * - the opponent holds a melee spec / KO weapon and is within close range (or just closed in), or
+ * - the opponent's special is switched on (visible spec bar), or
+ * - Hard / Elite are about to launch their own KO spec (stack Vengeance with it).
+ */
+function readIncomingThreat(player, target, state, profile, nowMs) {
+  const S = server();
+  const pvp = state?.pvp ?? {};
+  const here = S.location(player);
+  const there = S.location(target);
+  const distance = here && there && here.z === there.z ? tileDistance(here, there) : 99;
+  const previous = Number(pvp.vengLastTargetDistance ?? 99);
+  pvp.vengLastTargetDistance = distance;
+  const closedIn = distance <= 1 && previous > distance;
+
+  const targetWeaponId = getWeaponId(target);
+  const targetMeleeSpec =
+    targetWeaponId > 0 &&
+    SUPPORTED_KO_WEAPONS.includes(targetWeaponId) &&
+    (specialStyleOf(targetWeaponId) ?? "melee") === "melee";
+  const opponentSpecOn = typeof S.specialActive === "function" && S.specialActive(target) === true;
+
+  const tier = Number(profile?.confidenceTier ?? 0);
+  const ownWeaponId = getWeaponId(player);
+  const ownSpecSoon =
+    tier >= 3 &&
+    S.specialEnergy(player) >= 50 &&
+    ((ownWeaponId > 0 && SUPPORTED_SPEC_WEAPONS.includes(ownWeaponId)) ||
+      (Number(pvp.lastSpecAt ?? 0) > 0 && nowMs - Number(pvp.lastSpecAt) <= OWN_SPEC_STACK_WINDOW_MS)) &&
+    S.healthRatio(target) <= Number(profile?.specKoHpRatio ?? 0.5);
+
+  return {
+    distance,
+    incoming:
+      (targetMeleeSpec && (distance <= MELEE_SPEC_RANGE_TILES || closedIn)) ||
+      (opponentSpecOn && distance <= MELEE_SPEC_RANGE_TILES + 6),
+    ownSpecSoon,
+    closedIn,
+  };
 }
 
 class PvpVengeanceNode {
@@ -87,10 +140,8 @@ class PvpVengeanceNode {
       PROFILE_VENGEANCE_USE_CHANCE[profile?.id ?? ""] ??
       PROFILE_VENGEANCE_USE_CHANCE.standard;
     const timingChance = Number(profile?.vengeanceTimingChance ?? 0);
-    const targetWeaponId = getWeaponId(target);
-    const incomingSpecThreat =
-      (targetWeaponId > 0 && SUPPORTED_KO_WEAPONS.includes(targetWeaponId)) ||
-      (typeof S.attackReadyIn === "function" && S.attackReadyIn(target, 1));
+    const threat = readIncomingThreat(player, target, state, profile, nowMs);
+    const incomingSpecThreat = threat.incoming || threat.ownSpecSoon;
     // Hard & Elite time Vengeance against incoming spec / hit windows rather than casting blind.
     if (Number(profile?.confidenceTier ?? 0) >= 3 && !incomingSpecThreat && Math.random() < timingChance) {
       pvp.nextVengeanceAttemptAt = nowMs + 600;

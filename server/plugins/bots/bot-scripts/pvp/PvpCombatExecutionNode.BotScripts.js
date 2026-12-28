@@ -5,11 +5,14 @@ const PvpEffects = require("./PvpEffects.BotScripts");
 const { usesSmiteOnlyPrayers } = require("./WildernessHotspotRegistry.BotScripts");
 const { randomInRange, server, data, lazy } = require("./Game.BotScripts");
 const {
+  classifyWeaponInterface,
   getPvpCombatSnapshot,
   getWeaponId,
   resolveCurrentCombatType,
   START_COMBAT_POTION_NAMES,
+  SUPPORTED_KO_WEAPONS,
 } = require("./PvpCombatRuntimeCache.BotScripts");
+const { tileDistance } = require("./Game.BotScripts");
 
 // The prayer ids come from the game data on first use (Game.BotScripts lazy).
 const PRAYERS = lazy(() => data().prayers);
@@ -47,6 +50,9 @@ const MANAGED_OFFENSIVE_PRAYERS = lazy(() => Object.freeze([
 ]));
 const STYLES = new Set(["melee", "ranged", "magic"]);
 
+/** v2: chance per tier to read a close-in melee threat (opponent within 1 tile / under the bot). */
+const CLOSE_MELEE_PRAYER_CHANCE = Object.freeze({ 1: 0.25, 2: 0.5, 3: 0.8, 4: 0.98 });
+
 /** Gear value that makes Smite or item protection worth considering. */
 const VALUABLE_GEAR_VALUE = 3_000_000;
 
@@ -61,8 +67,13 @@ function equipmentGrandExchangeValue(player) {
   return total;
 }
 
+// data() lists (e.g. OVERHEAD_PRAYERS) arrive as lazy proxies, which are iterable but not arrays.
+function isPrayerList(prayerIds) {
+  return Array.isArray(prayerIds) || (prayerIds != null && typeof prayerIds[Symbol.iterator] === 'function');
+}
+
 function deactivatePrayerSet(player, prayerIds, exceptPrayerId = null) {
-  if (!player || !Array.isArray(prayerIds)) {
+  if (!player || !isPrayerList(prayerIds)) {
     return;
   }
   for (const prayerId of prayerIds) {
@@ -76,7 +87,7 @@ function deactivatePrayerSet(player, prayerIds, exceptPrayerId = null) {
 }
 
 function activateFirstAvailablePrayer(player, prayerIds) {
-  if (!player || !Array.isArray(prayerIds)) {
+  if (!player || !isPrayerList(prayerIds)) {
     return null;
   }
   const S = server();
@@ -98,7 +109,7 @@ function isPrayerActive(player, prayerId) {
 }
 
 function hasOtherActivePrayer(player, prayerIds, exceptPrayerId = null) {
-  if (!player || !Array.isArray(prayerIds)) {
+  if (!player || !isPrayerList(prayerIds)) {
     return false;
   }
   const activePrayers = server().prayersOn(player);
@@ -393,6 +404,23 @@ class PvpCombatExecutionNode {
       : smiteOnly
         ? null
         : this.resolveProtectionPrayer(player, target, confidenceTier, targetCombatType);
+    // v2 close-in melee read: an opponent within 1 tile (or standing under the bot) holding a
+    // melee weapon or melee KO weapon is about to hit with melee, so lean to Protect from Melee.
+    // Smite-only fights (Edgeville melee / veng kits) keep their Smite-only behaviour.
+    if (!smiting && !smiteOnly && this.isCloseMeleeThreat(player, target)) {
+      const meleePrayer = data().protectingPrayer("melee");
+      if (desiredProtectionPrayer !== meleePrayer) {
+        const cycle = currentWorldCycle() ?? Math.floor(nowMs / Number(data().tickMs ?? 600));
+        if (pvp.closeMeleeReadCycle !== cycle) {
+          pvp.closeMeleeReadCycle = cycle;
+          const chance = CLOSE_MELEE_PRAYER_CHANCE[confidenceTier] ?? 0.5;
+          pvp.closeMeleeReadHit = Math.random() < chance;
+        }
+        if (pvp.closeMeleeReadHit) {
+          desiredProtectionPrayer = meleePrayer;
+        }
+      }
+    }
     if (!smiting && !smiteOnly && desiredProtectionPrayer != null) {
       desiredProtectionPrayer = this.applyPrayerMistake(
         state,
@@ -528,6 +556,29 @@ class PvpCombatExecutionNode {
       pvp.smiteActive = Math.random() <= smiteChance;
     }
     return pvp.smiteActive === true;
+  }
+
+  /** Opponent within 1 tile or under the bot, holding a melee weapon or a melee KO / spec weapon. */
+  isCloseMeleeThreat(player, target) {
+    const S = server();
+    if (typeof S.location !== "function") {
+      return false;
+    }
+    const here = S.location(player);
+    const there = S.location(target);
+    if (!here || !there || here.z !== there.z || tileDistance(here, there) > 1) {
+      return false;
+    }
+    const weaponId = getWeaponId(target);
+    const style = classifyWeaponInterface(S.weaponInterface(target));
+    if (style === "melee") {
+      return true;
+    }
+    if (weaponId > 0 && SUPPORTED_KO_WEAPONS.includes(weaponId)) {
+      const special = data().special(weaponId);
+      return !special || special.style === "melee";
+    }
+    return false;
   }
 
   resolveProtectionPrayer(player, target, confidenceTier, targetMethodType = null) {
