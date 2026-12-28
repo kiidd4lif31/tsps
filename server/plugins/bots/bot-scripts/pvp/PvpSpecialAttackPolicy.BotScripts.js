@@ -22,6 +22,8 @@ const POST_SPEC_SWITCHBACK_DELAY_MAX_MS = 1300;
 const ONE_TICK_ATTACK_WINDOW_TICKS = 2;
 const ONE_TICK_FAST_CHECK_COOLDOWN_MS = 450;
 const SWITCHBACK_RETRY_COOLDOWN_MS = 450;
+const PRESSURE_DAMAGE_WINDOW_MS = 6000;
+const GMAUL_STACK_WINDOW_MS = 1200;
 // A bot that pulls its KO weapon out keeps it only while a KO looks possible; after
 // this long without the fight ending it stows the weapon and goes back to the main
 // DPS weapon (issue #441).
@@ -70,11 +72,20 @@ function getOwnHpRatio(player) {
   return current / max;
 }
 
-function isSpecFinisher(player, target, state, special, weaponId) {
+function isSpecFinisher(player, target, state, special, weaponId, profile = null) {
   if (!special || !target) return false;
   const S = server();
+  const targetRatio = S.healthRatio(target);
+  if (targetRatio <= 0) return false;
+
+  const resolvedProfile = profile ?? (state?.pvp ? getPvpProfile(state.pvp.profileId) : null);
+  const koRatio = Number(resolvedProfile?.specKoHpRatio ?? 0);
+  if (koRatio > 0 && targetRatio <= koRatio) {
+    return true;
+  }
+
   // The target's hitpoints as a player judges them: its health bar times a hitpoints level like its own.
-  const hp = Math.ceil(S.healthRatio(target) * Math.max(1, S.maxLevel(player, "hitpoints")));
+  const hp = Math.ceil(targetRatio * Math.max(1, S.maxLevel(player, "hitpoints")));
   if (hp === 0) return false;
   const type = special.style;
   const bonusIndex = type === "melee" ? 0 : type === "ranged" ? 1 : 2;
@@ -96,18 +107,15 @@ function isSpecFinisher(player, target, state, special, weaponId) {
     maxHit = S.maxHit(player, "volatile") * (1 + projectedBonus / 100);
   } else {
     const base = S.maxHit(player, type);
-    // ponytail: approximate switched gear from the existing max hit; set effects and
-    // rounding can differ. Use a full equipment projection if exact prediction is needed.
     maxHit = Math.max(0, (base - 0.5) * Math.max(0, projectedBonus + 64) /
       Math.max(1, currentBonus + 64) + 0.5) * special.strengthMultiplier;
   }
   maxHit *= special.finisherDamageMultiplier;
-  // A plausible high roll, not a guaranteed maximum; delayed godsword damage is excluded.
   return hp <= Math.floor(maxHit * 0.75);
 }
 
-function isVeteranOrEliteProfile(profile) {
-  return profile?.id === "veteran" || profile?.id === "elite";
+function canUseOneTickProfile(profile) {
+  return Number(profile?.oneTickUseChance ?? 0) > 0;
 }
 
 function isWithinMeleeRange(player, target) {
@@ -178,13 +186,13 @@ function resolveInventorySpecWeapon(player, state, snapshot = null) {
   return null;
 }
 
-function shouldPressureSpec(player, state, profile) {
+function shouldPressureSpec(player, state, profile, nowMs = Date.now()) {
   const ownHpRatio = getOwnHpRatio(player);
   if (ownHpRatio > Number(profile?.specPressureHpRatio ?? 0.3)) {
     return false;
   }
   const lastTaken = Number(state?.pvp?.lastDamageTakenAt ?? 0);
-  return lastTaken > 0;
+  return lastTaken > 0 && nowMs - lastTaken <= PRESSURE_DAMAGE_WINDOW_MS;
 }
 
 function canSpecTarget(player, target, special) {
@@ -195,12 +203,12 @@ function canSpecTarget(player, target, special) {
   return !S.prayerActive(target, protection) && S.specialEnergy(player) >= special.drain;
 }
 
-function shouldUseSpecNow(player, target, state, profile, special, weaponId) {
+function shouldUseSpecNow(player, target, state, profile, special, weaponId, nowMs = Date.now()) {
   if (!canSpecTarget(player, target, special)) return false;
-  const finisher = isSpecFinisher(player, target, state, special, weaponId);
+  const finisher = isSpecFinisher(player, target, state, special, weaponId, profile);
   const reliability = Number(profile?.specUseChance ?? 0.3);
   const chance = finisher ? Math.min(0.995, reliability + 0.08) :
-    reliability * (shouldPressureSpec(player, state, profile) ? 0.3 : 0.15);
+    reliability * (shouldPressureSpec(player, state, profile, nowMs) ? 0.35 : 0.15);
   return Math.random() <= chance;
 }
 
@@ -304,7 +312,7 @@ function maybeSwitchBackToPrimaryWeapon(context) {
   return switched;
 }
 
-function tryActivateSpecial(player, target) {
+function tryActivateSpecial(player, target, profile = null) {
   const S = server();
   const special = S.special(player);
   if (!canSpecTarget(player, target, special)) {
@@ -313,7 +321,10 @@ function tryActivateSpecial(player, target) {
   if (S.specialActive(player)) {
     return true;
   }
-  equipStyleGear(player, special.style);
+  equipStyleGear(player, special.style, {
+    maxSwitches: profile?.maxGearSwitches,
+    alreadySwitched: 1,
+  });
   S.client(player).sendSetAutocast(null);
   const before = S.specialActive(player);
   const beforePercentage = S.specialEnergy(player);
@@ -330,14 +341,56 @@ function tryActivateSpecial(player, target) {
   );
 }
 
+/**
+ * Granite Maul instant follow-up stack (AGS / Claws / Voidwaker / DDS -> Gmaul):
+ * if the bot carries a Granite Maul, has >= 50% spec energy remaining, and target is in melee range,
+ * switch to the Gmaul and fire its instant special attack.
+ */
+function tryGmaulFollowUpStack(player, state, target, profile, nowMs, combatSnapshot = null) {
+  const pvp = state?.pvp;
+  const stackChance = Number(profile?.gmaulStackChance ?? 0);
+  if (!player || !pvp || !target || stackChance <= 0) {
+    return false;
+  }
+  const gmaulId = COMBAT_ITEM_IDS.oneTickWeapon;
+  if (!gmaulId || getWeaponId(player) === gmaulId) {
+    return false;
+  }
+  const gmaulSpecial = getSpecialForWeaponId(gmaulId);
+  if (!canSpecTarget(player, target, gmaulSpecial)) {
+    return false;
+  }
+  const gmaul = resolveInventoryWeapon(player, gmaulId, combatSnapshot);
+  if (!gmaul) {
+    return false;
+  }
+  if (!isWithinMeleeRange(player, target)) {
+    pvp.pendingGmaulStackUntil = nowMs + GMAUL_STACK_WINDOW_MS;
+    return false;
+  }
+  if (Math.random() > stackChance) {
+    return false;
+  }
+  if (!equipWeaponFromInventory(player, state, gmaul.slot, gmaul.weaponId)) {
+    return false;
+  }
+  if (tryActivateSpecial(player, target, profile)) {
+    pvp.pendingGmaulStackUntil = 0;
+    pvp.lastGmaulStackAt = nowMs;
+    markSpecUsed(pvp, nowMs);
+    return true;
+  }
+  return false;
+}
+
 function maybeUseOneTickAttack(context, profile) {
   const { player, state, target, nowMs, scheduleSpecReview } = context ?? {};
   const pvp = state?.pvp;
-  if (!player || !pvp || !target || !isVeteranOrEliteProfile(profile)) {
+  if (!player || !pvp || !target || !canUseOneTickProfile(profile)) {
     return false;
   }
 
-  const cooldownMs = Math.max(600, Number(profile?.oneTickCooldownMs ?? 3000));
+  const cooldownMs = Math.max(600, Number(profile?.oneTickCooldownMs ?? 2400));
   if (nowMs < Number(pvp.lastOneTickAt ?? 0) + cooldownMs) {
     return false;
   }
@@ -368,9 +421,40 @@ function maybeUseOneTickAttack(context, profile) {
         }
       : resolveInventoryWeapon(player, COMBAT_ITEM_IDS.oneTickWeapon, combatSnapshot);
 
+  // Prefer primary KO spec weapon + Gmaul follow-up stack when both are carried and energy allows,
+  // otherwise use standalone 1-tick Gmaul.
+  const inventorySpec = resolveInventorySpecWeapon(player, state, combatSnapshot);
+  if (
+    inventorySpec &&
+    inventorySpec.weaponId !== COMBAT_ITEM_IDS.oneTickWeapon &&
+    shouldUseSpecNow(player, target, state, profile, inventorySpec.special, inventorySpec.weaponId, nowMs) &&
+    server().specialEnergy(player) >= Number(inventorySpec.special?.drain ?? 101)
+  ) {
+    let switchChance = Number(profile?.oneTickSwitchChance ?? 0);
+    if (isSpecFinisher(player, target, state, inventorySpec.special, inventorySpec.weaponId, profile)) {
+      switchChance += 0.12;
+    }
+    if (Math.random() <= Math.max(0.05, Math.min(0.98, switchChance))) {
+      if (equipWeaponFromInventory(player, state, inventorySpec.slot, inventorySpec.weaponId)) {
+        const specAmmoId = Number(pvp.generatedSpecAmmoId ?? -1);
+        if (specAmmoId > 0) {
+          equipAmmoFromInventory(player, state, specAmmoId, combatSnapshot);
+        }
+        if (tryActivateSpecial(player, target, profile)) {
+          pvp.lastOneTickAt = nowMs;
+          markSpecUsed(pvp, nowMs);
+          // Chain instant Granite Maul stack on the same tick if carried and energy permits
+          tryGmaulFollowUpStack(player, state, target, profile, nowMs, combatSnapshot);
+          scheduleSpecReview?.(state, nowMs);
+          return true;
+        }
+      }
+    }
+  }
+
   if (
     gmaulCandidate &&
-    shouldUseSpecNow(player, target, state, profile, gmaulCandidate.special, gmaulCandidate.weaponId) &&
+    shouldUseSpecNow(player, target, state, profile, gmaulCandidate.special, gmaulCandidate.weaponId, nowMs) &&
     isWithinMeleeRange(player, target) &&
     Math.random() <= Math.max(0.05, gmaulChance)
   ) {
@@ -380,7 +464,7 @@ function maybeUseOneTickAttack(context, profile) {
     ) {
       return false;
     }
-    if (tryActivateSpecial(player, target)) {
+    if (tryActivateSpecial(player, target, profile)) {
       pvp.lastOneTickAt = nowMs;
       markSpecUsed(pvp, nowMs);
       scheduleSpecReview?.(state, nowMs);
@@ -388,36 +472,6 @@ function maybeUseOneTickAttack(context, profile) {
     }
   }
 
-  const inventorySpec = resolveInventorySpecWeapon(player, state, combatSnapshot);
-  if (!inventorySpec || inventorySpec.weaponId === COMBAT_ITEM_IDS.oneTickWeapon) {
-    return false;
-  }
-  if (!shouldUseSpecNow(player, target, state, profile, inventorySpec.special, inventorySpec.weaponId)) return false;
-  if (server().specialEnergy(player) < Number(inventorySpec.special?.drain ?? 101)) {
-    return false;
-  }
-
-  let switchChance = Number(profile?.oneTickSwitchChance ?? 0);
-  if (isSpecFinisher(player, target, state, inventorySpec.special, inventorySpec.weaponId)) {
-    switchChance += 0.12;
-  }
-  if (Math.random() > Math.max(0.05, Math.min(0.98, switchChance))) {
-    return false;
-  }
-
-  if (!equipWeaponFromInventory(player, state, inventorySpec.slot, inventorySpec.weaponId)) {
-    return false;
-  }
-  const specAmmoId = Number(pvp.generatedSpecAmmoId ?? -1);
-  if (specAmmoId > 0) {
-    equipAmmoFromInventory(player, state, specAmmoId, combatSnapshot);
-  }
-  if (tryActivateSpecial(player, target)) {
-    pvp.lastOneTickAt = nowMs;
-    markSpecUsed(pvp, nowMs);
-    scheduleSpecReview?.(state, nowMs);
-    return true;
-  }
   return false;
 }
 
@@ -428,8 +482,20 @@ function maybeUseSpecialAttack(context) {
     return false;
   }
 
-  // Recheck queued specials even while the review timer is cooling down.
   const S = server();
+  const profile = context?.profile ?? getPvpProfile(pvp.profileId);
+
+  // Execute a pending Granite Maul follow-up stack if queued from the previous tick's spec.
+  if (Number(pvp.pendingGmaulStackUntil ?? 0) >= nowMs) {
+    if (tryGmaulFollowUpStack(player, state, target, profile, nowMs)) {
+      scheduleSpecReview?.(state, nowMs);
+      return true;
+    }
+  } else {
+    pvp.pendingGmaulStackUntil = 0;
+  }
+
+  // Recheck queued specials even while the review timer is cooling down.
   if (!canSpecTarget(player, target, S.special(player)) &&
       (S.specialActive(player) || S.specialQueued(player))) {
     S.client(player).sendSpecialAttack();
@@ -453,10 +519,9 @@ function maybeUseSpecialAttack(context) {
   if (pvp.backstep && S.attackDelay(player) > 1) return false;
   if (pvp.backstep) pvp.nextSpecReviewAt = 0;
 
-  const profile = context?.profile ?? getPvpProfile(pvp.profileId);
   const canCheckOneTick =
-    isVeteranOrEliteProfile(profile) &&
-    nowMs >= Number(pvp.lastOneTickAt ?? 0) + Math.max(600, Number(profile?.oneTickCooldownMs ?? 3000)) &&
+    canUseOneTickProfile(profile) &&
+    nowMs >= Number(pvp.lastOneTickAt ?? 0) + Math.max(600, Number(profile?.oneTickCooldownMs ?? 2400)) &&
     nowMs >= Number(pvp.nextOneTickCheckAt ?? 0);
   if (canCheckOneTick && maybeUseOneTickAttack(context, profile)) {
     return true;
@@ -468,10 +533,11 @@ function maybeUseSpecialAttack(context) {
   const currentWeaponId = getWeaponId(player);
   const currentSpecial = S.special(player) ?? getSpecialForWeaponId(currentWeaponId);
 
-  if (shouldUseSpecNow(player, target, state, profile, currentSpecial, currentWeaponId)) {
-    const activated = tryActivateSpecial(player, target);
+  if (shouldUseSpecNow(player, target, state, profile, currentSpecial, currentWeaponId, nowMs)) {
+    const activated = tryActivateSpecial(player, target, profile);
     if (activated) {
       markSpecUsed(pvp, nowMs);
+      tryGmaulFollowUpStack(player, state, target, profile, nowMs);
       scheduleSpecReview?.(state, nowMs);
       return true;
     }
@@ -481,21 +547,22 @@ function maybeUseSpecialAttack(context) {
   const inventorySpec = resolveInventorySpecWeapon(player, state, combatSnapshot);
   const switchChance = Number(profile?.specSwitchChance ?? 0.4);
   const finisher =
-    inventorySpec && isSpecFinisher(player, target, state, inventorySpec.special, inventorySpec.weaponId);
+    inventorySpec && isSpecFinisher(player, target, state, inventorySpec.special, inventorySpec.weaponId, profile);
   if (
     inventorySpec &&
     SUPPORTED_SPEC_WEAPONS.includes(inventorySpec.weaponId) &&
     (finisher || Math.random() <= switchChance) &&
-    shouldUseSpecNow(player, target, state, profile, inventorySpec.special, inventorySpec.weaponId)
+    shouldUseSpecNow(player, target, state, profile, inventorySpec.special, inventorySpec.weaponId, nowMs)
   ) {
     if (equipWeaponFromInventory(player, state, inventorySpec.slot, inventorySpec.weaponId)) {
       const specAmmoId = Number(pvp.generatedSpecAmmoId ?? -1);
       if (specAmmoId > 0) {
         equipAmmoFromInventory(player, state, specAmmoId, combatSnapshot);
       }
-      const activated = tryActivateSpecial(player, target);
+      const activated = tryActivateSpecial(player, target, profile);
       if (activated) {
         markSpecUsed(pvp, nowMs);
+        tryGmaulFollowUpStack(player, state, target, profile, nowMs, combatSnapshot);
       }
       scheduleSpecReview?.(state, nowMs);
       return true;
@@ -519,7 +586,9 @@ module.exports = {
   canSpecTarget,
   isSpecFinisher,
   resolveInventorySpecWeapon,
+  shouldPressureSpec,
   trackSpecWeaponHold,
+  tryGmaulFollowUpStack,
   maybeSwitchBackToPrimaryWeapon,
   maybeUseSpecialAttack,
 };

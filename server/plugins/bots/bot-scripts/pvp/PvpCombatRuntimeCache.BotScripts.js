@@ -18,11 +18,33 @@ function resolveOffensiveSpell(player) {
   return spells.find((spell) => S.canCast(player, spell)) ?? null;
 }
 
-function equipStyleGear(player, combatType) {
+function orderedGearSlots(slots) {
+  return [
+    slots.body,
+    slots.legs,
+    slots.shield,
+    slots.head,
+    slots.cape,
+    slots.amulet,
+    slots.hands,
+    slots.feet,
+    slots.ring,
+  ].filter((slot) => Number.isInteger(slot) && slot >= 0);
+}
+
+function equipStyleGear(player, combatType, options = {}) {
   const S = server();
   const slots = data().slots;
   const equipment = S.equipment(player);
   const twoHanded = data().item(equipment[slots.weapon]?.id)?.twoHanded === true;
+  const rawMaxSwitches = Number(options?.maxSwitches);
+  const alreadySwitched = Math.max(0, Math.floor(Number(options?.alreadySwitched ?? 0)));
+  const maxArmorEquips = Number.isFinite(rawMaxSwitches) && rawMaxSwitches > 0
+    ? Math.max(0, Math.floor(rawMaxSwitches) - alreadySwitched)
+    : Infinity;
+  if (maxArmorEquips <= 0) {
+    return false;
+  }
   // ponytail: individual bonuses approximate switch sets; explicit sets are needed
   // if future loadouts carry competing armour with full-set effects.
   const score = (item) => {
@@ -45,15 +67,74 @@ function equipStyleGear(player, combatType) {
     const best = bestBySlot.get(slot);
     if (!best || score(item) > score(best)) bestBySlot.set(slot, item);
   }
+  const priorityOrder = orderedGearSlots(slots);
+  const orderedEntries = [...bestBySlot.entries()].sort(([slotA], [slotB]) => {
+    const idxA = priorityOrder.indexOf(slotA);
+    const idxB = priorityOrder.indexOf(slotB);
+    return (idxA < 0 ? 99 : idxA) - (idxB < 0 ? 99 : idxB);
+  });
   let changed = false;
-  for (const [slot, item] of bestBySlot) {
+  let equippedCount = 0;
+  for (const [slot, item] of orderedEntries) {
+    if (equippedCount >= maxArmorEquips) break;
     const id = item.id;
     if (S.equipment(player)[slot]?.id === id) continue;
     // Every equip can move inventory entries; resolve the live slot each time.
     const inventorySlot = resolveInventorySlotByItemId(player, id);
     if (inventorySlot >= 0) {
       PvpEffects.equip(player, id, inventorySlot);
-      changed ||= S.equipment(player)[slot]?.id === id;
+      if (S.equipment(player)[slot]?.id === id) {
+        changed = true;
+        equippedCount += 1;
+      }
+    }
+  }
+  return changed;
+}
+
+/**
+ * Between attacks, high-tier NH bots camp tank gear (best defensive body, legs, shield, helm)
+ * and switch into robes / d'hide only for the attack tick.
+ */
+function equipTankGear(player, options = {}) {
+  const S = server();
+  const slots = data().slots;
+  const equipment = S.equipment(player);
+  const twoHanded = data().item(equipment[slots.weapon]?.id)?.twoHanded === true;
+  const tankSlots = new Set([slots.body, slots.legs, slots.shield, slots.head].filter((s) => Number.isInteger(s) && s >= 0));
+  const maxEquips = Math.max(1, Math.floor(Number(options?.maxSwitches ?? 3)));
+
+  const defenceScore = (item) => {
+    const b = item.bonuses ?? [];
+    // Sum stab, slash, crush, magic, ranged defence bonuses
+    return (b[5] ?? 0) + (b[6] ?? 0) + (b[7] ?? 0) + (b[8] ?? 0) + (b[9] ?? 0);
+  };
+
+  const bestBySlot = new Map();
+  for (const entry of [...equipment, ...S.inventory(player)]) {
+    if (!entry || entry.id <= 0) continue;
+    const item = data().item(entry.id);
+    const slot = item?.equipSlot ?? -1;
+    if (!tankSlots.has(slot) || (slot === slots.shield && twoHanded)) continue;
+    if (!S.canWear(player, entry.id)) continue;
+    const best = bestBySlot.get(slot);
+    if (!best || defenceScore(item) > defenceScore(best)) bestBySlot.set(slot, item);
+  }
+
+  let changed = false;
+  let equippedCount = 0;
+  for (const slot of [slots.body, slots.legs, slots.shield, slots.head]) {
+    if (equippedCount >= maxEquips) break;
+    const item = bestBySlot.get(slot);
+    if (!item) continue;
+    if (S.equipment(player)[slot]?.id === item.id) continue;
+    const inventorySlot = resolveInventorySlotByItemId(player, item.id);
+    if (inventorySlot >= 0) {
+      PvpEffects.equip(player, item.id, inventorySlot);
+      if (S.equipment(player)[slot]?.id === item.id) {
+        changed = true;
+        equippedCount += 1;
+      }
     }
   }
   return changed;
@@ -357,6 +438,7 @@ function invalidatePvpCombatSnapshot(state) {
 
 module.exports = {
   equipStyleGear,
+  equipTankGear,
   resolveOffensiveSpell,
   ARROW_IDS,
   BOLT_IDS,

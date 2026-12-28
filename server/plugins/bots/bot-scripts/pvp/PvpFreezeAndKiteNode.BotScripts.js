@@ -85,6 +85,7 @@ class PvpFreezeAndKiteNode {
 
 
     PvpEffects.castOn(player, target, freezeSpell);
+    FreezeMemory.recordFreeze(target, freezeSpell, nowMs);
     pvp.lastFreezeAt = nowMs;
     this.scheduleCombatAction?.(state, nowMs);
     this.setPhase?.(state, this.pvpPhase?.COMBAT ?? "combat");
@@ -133,7 +134,7 @@ class PvpFreezeAndKiteNode {
     if (lastStep) lastStep.holding = false;
 
     const steppingOut = distance === 0;
-    const canDeathDot = Number(profile?.confidenceTier ?? 0) >= 3 &&
+    const canDeathDot = Number(profile?.stepUnderChance ?? 0) > 0 &&
       state.pvp.preferredCombatStyle === "hybrid" && distance <= 1 && freezeTicks > 1;
     let reason;
     if (canDeathDot && delay > 1) {
@@ -197,7 +198,10 @@ class PvpFreezeAndKiteNode {
       const review = state.pvp.movementReview;
       if (review?.target === target && review.attackCycle === attackCycle) return false;
       state.pvp.movementReview = { target, attackCycle };
-      if (Math.random() > Number(profile?.combatMoveChance ?? 0)) return false;
+      const moveChance = reason === "pvp_death_dot"
+        ? Number(profile?.stepUnderChance ?? profile?.combatMoveChance ?? 0)
+        : Number(profile?.combatMoveChance ?? 0);
+      if (Math.random() > moveChance) return false;
     }
     while (candidates.length > 0) {
       const [{ tile }] = candidates.splice(Math.floor(Math.random() * candidates.length), 1);

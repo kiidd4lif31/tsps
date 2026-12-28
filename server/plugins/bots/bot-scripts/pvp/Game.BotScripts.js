@@ -8,10 +8,16 @@ const { turnView } = require("../../../player-sdk/Handles.PlayerSdk");
 const { gameData } = require("../../../player-sdk/Data.PlayerSdk");
 
 let bound = null;
+let boundData = null;
 
 /** Binds the server the engine asks (tests bind their own). */
 function bindServer(server) {
   bound = server;
+}
+
+/** Binds the static game data (tests bind overrides without loading the full cache). */
+function bindData(dataOverride) {
+  boundData = dataOverride;
 }
 
 /**
@@ -35,7 +41,7 @@ function tileDistance(a, b) {
 
 /** sdk.data: the game's static definitions (prayer ids, slots, item ids). */
 function data() {
-  return gameData();
+  return boundData ?? gameData();
 }
 
 /**
@@ -61,4 +67,4 @@ function lazy(build) {
   });
 }
 
-module.exports = { bindServer, server, data, randomInRange, tileDistance, lazy };
+module.exports = { bindData, bindServer, server, data, randomInRange, tileDistance, lazy };

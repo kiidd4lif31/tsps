@@ -9,6 +9,7 @@ const fs = require("fs");
 const path = require("path");
 const { server } = require("./Game.BotScripts");
 const { listPvpProfiles } = require("./PvpProfileRegistry.BotScripts");
+const { getKit, kitIsF2p, kitStyle } = require("./PvpKits.BotScripts");
 
 const HOTSPOTS_FILE = path.join(__dirname, "data", "hotspots.json");
 
@@ -54,8 +55,39 @@ function getEnabledWildernessHotspots() {
   return [...registry().usable];
 }
 
+const TRIBRID_OR_NH_KIT_PATTERN = /(?:tribrid|_nh|nh_|hybrid)/i;
+
+/**
+ * Whether a bot's kit or active spellbook is a tribrid / NH style setup.
+ * Under Val's Edgeville prayer rule, tribrid / NH kits use full overhead protection
+ * prayers even at Smite-only Edgeville hotspots, while melee / vengeance kits stay Smite-only.
+ */
+function isTribridOrNhKit(player, state) {
+  const kitId = state?.pvp?.kitId;
+  const kit = kitId ? getKit(kitId) : null;
+  if (kit) {
+    if (kitIsF2p(kit)) {
+      return false;
+    }
+    if (kitStyle(kit) === "hybrid") {
+      return true;
+    }
+    if (String(kit.spellbook ?? "").toUpperCase() === "ANCIENT") {
+      return true;
+    }
+    return TRIBRID_OR_NH_KIT_PATTERN.test(kit.id);
+  }
+  if (state?.pvp?.preferredCombatStyle === "hybrid") {
+    return true;
+  }
+  return !!player && server().spellbook(player) === "ancient";
+}
+
 function usesSmiteOnlyPrayers(player, state) {
-  return getWildernessHotspot(state?.pvp?.hotspotId)?.smiteOnly === true;
+  if (getWildernessHotspot(state?.pvp?.hotspotId)?.smiteOnly !== true) {
+    return false;
+  }
+  return !isTribridOrNhKit(player, state);
 }
 
 function hotspotContainsLocation(hotspot, location) {
@@ -83,6 +115,7 @@ module.exports = {
   getWildernessHotspot,
   hotspotContainsLocation,
   isOutsideWildernessHotspots,
+  isTribridOrNhKit,
   listWildernessHotspots,
   usesSmiteOnlyPrayers,
 };

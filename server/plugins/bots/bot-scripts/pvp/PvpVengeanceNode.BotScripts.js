@@ -1,6 +1,7 @@
 "use strict";
 
 const PvpEffects = require("./PvpEffects.BotScripts");
+const { getWeaponId, SUPPORTED_KO_WEAPONS } = require("./PvpCombatRuntimeCache.BotScripts");
 const { isF2pKit } = require("./PvpKits.BotScripts");
 const { server, tileDistance } = require("./Game.BotScripts");
 
@@ -82,9 +83,20 @@ class PvpVengeanceNode {
     }
 
     const profile = this.getProfile?.(state) ?? null;
-    const useChance =
+    const baseUseChance =
       PROFILE_VENGEANCE_USE_CHANCE[profile?.id ?? ""] ??
       PROFILE_VENGEANCE_USE_CHANCE.standard;
+    const timingChance = Number(profile?.vengeanceTimingChance ?? 0);
+    const targetWeaponId = getWeaponId(target);
+    const incomingSpecThreat =
+      (targetWeaponId > 0 && SUPPORTED_KO_WEAPONS.includes(targetWeaponId)) ||
+      (typeof S.attackReadyIn === "function" && S.attackReadyIn(target, 1));
+    // Hard & Elite time Vengeance against incoming spec / hit windows rather than casting blind.
+    if (Number(profile?.confidenceTier ?? 0) >= 3 && !incomingSpecThreat && Math.random() < timingChance) {
+      pvp.nextVengeanceAttemptAt = nowMs + 600;
+      return { handled: false, status: "running" };
+    }
+    const useChance = incomingSpecThreat ? Math.max(baseUseChance, timingChance) : baseUseChance;
     if (Math.random() > useChance) {
       pvp.nextVengeanceAttemptAt = nowMs + randomInRange(1200, 2600);
       return { handled: false, status: "running" };

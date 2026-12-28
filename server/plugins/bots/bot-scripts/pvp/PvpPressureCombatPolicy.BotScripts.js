@@ -6,6 +6,7 @@ const FreezeMemory = require("./FreezeMemory.BotScripts");
 const { server, data, tileDistance } = require("./Game.BotScripts");
 const {
   equipStyleGear,
+  equipTankGear,
   resolveOffensiveSpell,
   BOW_INTERFACES,
   CROSSBOW_INTERFACES,
@@ -24,14 +25,19 @@ const MELEE_DISTANCE_TILES = 1;
 const PRESSURE_RETRY_COOLDOWN_MS = 450;
 const PRESSURE_FAILURE_COOLDOWN_MS = 300;
 const FREEZE_SPELLS = Object.freeze({
+  standard: "Bind",
   veteran: "Snare",
   elite: "Entangle",
 });
-
+const ICE_FREEZE_SPELLS = new Set(["Ice Barrage", "Ice Blitz", "Ice Burst", "Ice Rush"]);
 const STYLES = new Set(["melee", "ranged", "magic"]);
 
-function isVeteranOrEliteProfile(profile) {
-  return profile?.id === "veteran" || profile?.id === "elite";
+function currentWorldCycle(nowMs) {
+  const S = server();
+  if (typeof S.worldCycle === "function") {
+    return Number(S.worldCycle() ?? 0);
+  }
+  return Math.floor(nowMs / Number(data().tickMs ?? 600));
 }
 
 // The bot has no established combat style until it picks one, so callers can
@@ -51,7 +57,6 @@ function getDistance(player, target) {
 
 function getTargetHpRatio(target) {
   const S = server();
-  // The health bar over the target: its fraction of hitpoints left, the only thing a client sees of them.
   return target ? S.healthRatio(target) : 0;
 }
 
@@ -83,7 +88,7 @@ function canUseMagicPressure(player) {
 }
 
 function shouldUseFreeze(player, profile, magicCandidate, pressureContext) {
-  if (!magicCandidate || !isVeteranOrEliteProfile(profile)) {
+  if (!magicCandidate || !FREEZE_SPELLS[profile?.id]) {
     return false;
   }
   if (server().spellbook(player) !== "normal") {
@@ -95,7 +100,32 @@ function shouldUseFreeze(player, profile, magicCandidate, pressureContext) {
   if (pressureContext?.targetFrozen || pressureContext?.targetFreezeImmune) {
     return false;
   }
-  return Math.random() <= Number(profile?.nextHitFreezeChance ?? profile?.freezeUseChance ?? 0);
+  const chance = Number(profile?.refreezeChance ?? profile?.nextHitFreezeChance ?? profile?.freezeUseChance ?? 0);
+  return chance > 0 && Math.random() <= chance;
+}
+
+function tryTeleblockFleeingTarget(player, target, state, profile, pressureContext, nowMs) {
+  const tbChance = Number(profile?.teleblockFleeingChance ?? 0);
+  if (tbChance <= 0) return false;
+  const S = server();
+  if (S.spellbook(player) !== "normal") return false;
+  if (typeof S.canCast === "function" && !S.canCast(player, "Teleblock")) return false;
+  const fleeing = Number(pressureContext?.distance ?? 0) >= 3 || Number(pressureContext?.targetHpRatio ?? 1) <= 0.35;
+  if (!fleeing) return false;
+  const targetName = String(S.name(target) ?? "").toLowerCase();
+  const blockedUntil = Number(state?.pvp?.teleblockedTargets?.[targetName] ?? 0);
+  if (blockedUntil > nowMs) return false;
+  if (Math.random() > tbChance) return false;
+
+  PvpEffects.castOn(player, target, "Teleblock");
+  if (state?.pvp) {
+    state.pvp.lastTeleblockAt = nowMs;
+    state.pvp.teleblockedTargets ??= {};
+    if (targetName) {
+      state.pvp.teleblockedTargets[targetName] = nowMs + 300_000;
+    }
+  }
+  return true;
 }
 
 function buildPressureContext(player, target, state) {
@@ -166,7 +196,7 @@ function scoreCandidate(candidate, state, profile, pressureContext) {
   const targetHpRatio = Number(pressureContext?.targetHpRatio ?? 1);
   const distance = Number(pressureContext?.distance ?? 99);
   const preferredStyle = pressureContext?.preferredStyle ?? state?.pvp?.preferredCombatStyle;
-  let score = candidate.current ? 0.45 : 0.2;
+  let score = candidate.current ? 0.35 : 0.2;
 
   if (candidate.combatType === "magic" && pressureContext?.magicPressureAvailable !== true) {
     return Number.NEGATIVE_INFINITY;
@@ -175,9 +205,9 @@ function scoreCandidate(candidate, state, profile, pressureContext) {
   try {
     const protectingPrayer = data().protectingPrayer(candidate.combatType);
     if (targetPrayers[protectingPrayer] === true) {
-      score -= 1.4;
+      score -= 1.6;
     } else {
-      score += 0.7;
+      score += 0.9;
     }
   } catch (_error) {
     score += 0.2;
@@ -197,7 +227,7 @@ function scoreCandidate(candidate, state, profile, pressureContext) {
     } else {
       score -= 1.1;
     }
-    if (targetHpRatio <= Number(profile?.nextHitMeleeFinisherHpRatio ?? 0.45) &&
+    if (targetHpRatio <= Number(profile?.nextHitMeleeFinisherHpRatio ?? profile?.specKoHpRatio ?? 0.45) &&
         targetPrayers[protectingPrayerFor("melee")] !== true) {
       score += 0.95;
     }
@@ -219,7 +249,8 @@ function scoreCandidate(candidate, state, profile, pressureContext) {
       score += 0.45;
     }
     if (!pressureContext?.targetFrozen && !pressureContext?.targetFreezeImmune) {
-      score += 0.25;
+      const refreezeBonus = Number(profile?.refreezeChance ?? 0) > 0 ? 0.65 : 0.25;
+      score += refreezeBonus;
     }
   }
 
@@ -227,9 +258,26 @@ function scoreCandidate(candidate, state, profile, pressureContext) {
 }
 
 function chooseBestCandidate(candidates, state, profile, pressureContext) {
+  const valid = [...candidates.values()].filter(
+    (c) => scoreCandidate(c, state, profile, pressureContext) > Number.NEGATIVE_INFINITY
+  );
+  if (!valid.length) return null;
+
+  const targetPrayers = pressureContext?.targetPrayers ?? [];
+  const offPrayer = valid.filter((c) => targetPrayers[protectingPrayerFor(c.combatType)] !== true);
+  const accuracy = Number(profile?.offPrayerAccuracy ?? 0.7);
+
+  let pool = valid;
+  if (offPrayer.length > 0 && Math.random() <= accuracy) {
+    pool = offPrayer;
+  } else if (offPrayer.length > 0 && valid.length > 1) {
+    // Missed the off-prayer read: pick randomly among available styles.
+    return valid[Math.floor(Math.random() * valid.length)];
+  }
+
   let bestCandidate = null;
   let bestScore = Number.NEGATIVE_INFINITY;
-  for (const candidate of candidates.values()) {
+  for (const candidate of pool) {
     const score = scoreCandidate(candidate, state, profile, pressureContext);
     if (score > bestScore) {
       bestScore = score;
@@ -239,10 +287,11 @@ function chooseBestCandidate(candidates, state, profile, pressureContext) {
   return bestCandidate;
 }
 
-function maybeEquipCandidate(player, candidate, state) {
+function maybeEquipCandidate(player, candidate, state, profile = null) {
   if (!candidate) {
     return false;
   }
+  let switchedCount = 0;
   const weaponSlot = resolveInventorySlotByItemId(
     player,
     candidate.weaponId,
@@ -252,6 +301,7 @@ function maybeEquipCandidate(player, candidate, state) {
   if (weaponSlot >= 0 && getWeaponId(player) !== candidate.weaponId) {
     equipInventoryItem(player, weaponSlot, candidate.weaponId);
     invalidatePvpCombatSnapshot(state);
+    switchedCount += 1;
   }
   const ammoId = candidate.ammo?.ammoId ?? candidate.ammo?.itemId ?? -1;
   const ammoSlot = resolveInventorySlotByItemId(
@@ -269,8 +319,67 @@ function maybeEquipCandidate(player, candidate, state) {
     invalidatePvpCombatSnapshot(state);
   }
   if (getWeaponId(player) !== candidate.weaponId) return false;
-  if (equipStyleGear(player, candidate.combatType)) invalidatePvpCombatSnapshot(state);
+  const maxSwitches = Number(profile?.maxGearSwitches);
+  const gearChanged = equipStyleGear(player, candidate.combatType, {
+    maxSwitches: Number.isFinite(maxSwitches) && maxSwitches > 0 ? maxSwitches : undefined,
+    alreadySwitched: switchedCount,
+  });
+  if (gearChanged) invalidatePvpCombatSnapshot(state);
   return true;
+}
+
+/**
+ * Between-hit NH techniques:
+ * 1. Tank gear camping (Hard 50%, Elite 90%): swap to defensive body/legs/shield after attacking.
+ * 2. Fake switches (Medium 6%, Hard 20%, Elite 35%): 2-3 ticks before the next attack, equip an
+ *    off-style weapon to bait the opponent's overhead, then switch to the real style on the attack tick.
+ */
+function maybeDoBetweenHitActions(player, state, target, profile, nowMs) {
+  const pvp = state?.pvp;
+  if (!player || !pvp || !target || !profile) return false;
+  const S = server();
+  const delay = typeof S.attackDelay === "function" ? Number(S.attackDelay(player) ?? 0) : 0;
+  if (delay < 2) return false;
+
+  const cycle = currentWorldCycle(nowMs);
+
+  // 1. Fake switch 2-3 ticks before attack is ready
+  const fakeChance = Number(profile?.fakeSwitchChance ?? 0);
+  if (fakeChance > 0 && delay >= 2 && delay <= 3 && pvp.lastFakeSwitchCycle !== cycle) {
+    pvp.lastFakeSwitchCycle = cycle;
+    if (Math.random() < fakeChance) {
+      const snapshot = getPvpCombatSnapshot(player, state, nowMs);
+      const currentWeaponId = getWeaponId(player);
+      const fakeOptions = [...(snapshot?.styleCandidatesByType?.values() ?? [])].filter(
+        (c) => c && c.weaponId > 0 && c.weaponId !== currentWeaponId
+      );
+      if (fakeOptions.length > 0) {
+        const fakeCandidate = fakeOptions[Math.floor(Math.random() * fakeOptions.length)];
+        const slot = resolveInventorySlotByItemId(player, fakeCandidate.weaponId, snapshot, fakeCandidate.slot);
+        if (slot >= 0 && equipInventoryItem(player, slot, fakeCandidate.weaponId)) {
+          invalidatePvpCombatSnapshot(state);
+          pvp.fakeSwitchActive = true;
+          pvp.lastFakeSwitchAt = nowMs;
+          return true;
+        }
+      }
+    }
+  }
+
+  // 2. Tank camping between hits
+  const tankChance = Number(profile?.tankBetweenHitsChance ?? 0);
+  if (tankChance > 0 && pvp.lastTankCampCycle !== cycle) {
+    pvp.lastTankCampCycle = cycle;
+    if (Math.random() < tankChance) {
+      const maxTank = Math.min(3, Math.max(1, Number(profile?.maxGearSwitches ?? 3)));
+      if (equipTankGear(player, { maxSwitches: maxTank })) {
+        invalidatePvpCombatSnapshot(state);
+        return true;
+      }
+    }
+  }
+
+  return false;
 }
 
 function tryQueuedSpecialAttack(player, target) {
@@ -285,11 +394,11 @@ function tryQueuedSpecialAttack(player, target) {
   return true;
 }
 
-function executePressureStyle(player, target, candidate, state) {
+function executePressureStyle(player, target, candidate, state, profile, nowMs) {
   if (!player || !candidate) {
     return false;
   }
-  if (!maybeEquipCandidate(player, candidate, state)) {
+  if (!maybeEquipCandidate(player, candidate, state, profile)) {
     return false;
   }
   if (candidate.combatType === "magic") {
@@ -299,9 +408,15 @@ function executePressureStyle(player, target, candidate, state) {
       PvpEffects.autocast(player, spell);
     }
     PvpEffects.castOn(player, target, spell);
+    if (ICE_FREEZE_SPELLS.has(spell)) {
+      FreezeMemory.recordFreeze(target, spell, nowMs);
+    }
   } else {
     server().client(player).sendSetAutocast(null);
     PvpEffects.attack(player, target);
+  }
+  if (state?.pvp) {
+    state.pvp.fakeSwitchActive = false;
   }
   return true;
 }
@@ -330,6 +445,7 @@ function maybeRunPressureCombatScript(context) {
   }
   if (!isAttackWindowOpen(player)) {
     pvp.pressureAttackReviewed = false;
+    maybeDoBetweenHitActions(player, state, target, profile, nowMs);
     return { handled: false, forcedCombatType: null };
   }
   // Hold the selected setup until this attack opportunity has passed. This also
@@ -377,8 +493,17 @@ function maybeRunPressureCombatScript(context) {
   );
   if (!pressureContext.magicPressureAvailable) candidates.delete("magic");
   if (candidates.size > 1) pressureContext.preferredStyle = "hybrid";
+
+  // Teleblock fleeing targets (Normal spellbook)
+  if (tryTeleblockFleeingTarget(player, target, state, profile, pressureContext, nowMs)) {
+    pvp.lastPressureScriptAt = nowMs;
+    schedulePressureCheck(state, nowMs, PRESSURE_RETRY_COOLDOWN_MS);
+    scheduleCombatAction?.(state, nowMs);
+    return { handled: true, forcedCombatType: "magic" };
+  }
+
   const meleeFinisher =
-    pressureContext.targetHpRatio <= Number(profile.nextHitMeleeFinisherHpRatio ?? 0.45) &&
+    pressureContext.targetHpRatio <= Number(profile.nextHitMeleeFinisherHpRatio ?? profile.specKoHpRatio ?? 0.45) &&
     (pressureContext.distance <= MELEE_DISTANCE_TILES || !server().frozen(player)) &&
     pressureContext.targetPrayers[data().protectingPrayer("melee")] !== true
       ? candidates.get("melee")
@@ -399,21 +524,30 @@ function maybeRunPressureCombatScript(context) {
     };
   }
   const magicCandidate = candidates.get("magic") ?? null;
-  const switchIntervalMs = ({ novice: 7200, standard: 4800, veteran: 3600, elite: 2400 })[profile.id] ?? 4800;
-  const canSwitchStyle = nowMs >= Number(pvp.lastStyleSwitchAt ?? 0) + switchIntervalMs;
+  const tickMs = Number(data().tickMs ?? 600);
+  const styleSwitchEveryTicks = Math.max(1, Number(profile?.styleSwitchEveryTicks ?? 4));
+  // Hard/Elite (4 ticks) can switch every 4-tick attack; Medium (5) ~every attack; Easy (6) slower.
+  const switchIntervalMs = Math.max(0, (styleSwitchEveryTicks - 1) * tickMs);
+  const canSwitchStyle =
+    pvp.fakeSwitchActive === true ||
+    nowMs >= Number(pvp.lastStyleSwitchAt ?? 0) + switchIntervalMs;
+
   const shouldFreeze = canSwitchStyle && server().measure("bot.pvp.pressure_script.freeze_check", () =>
     shouldUseFreeze(player, profile, magicCandidate, pressureContext)
   );
   if (shouldFreeze) {
     if (
       server().measure("bot.pvp.pressure_script.freeze_cast", () =>
-        maybeEquipCandidate(player, magicCandidate, state)
+        maybeEquipCandidate(player, magicCandidate, state, profile)
       )
     ) {
-      PvpEffects.castOn(player, target, FREEZE_SPELLS[profile.id]);
+      const spell = FREEZE_SPELLS[profile.id];
+      PvpEffects.castOn(player, target, spell);
+      FreezeMemory.recordFreeze(target, spell, nowMs);
       pvp.lastStyleSwitchAt = nowMs;
       pvp.lastFreezeAt = nowMs;
       pvp.lastPressureScriptAt = nowMs;
+      pvp.fakeSwitchActive = false;
       schedulePressureCheck(state, nowMs, PRESSURE_RETRY_COOLDOWN_MS);
       scheduleCombatAction?.(state, nowMs);
       scheduleFreezeReview?.(state, nowMs);
@@ -425,17 +559,14 @@ function maybeRunPressureCombatScript(context) {
     meleeFinisher ?? chooseBestCandidate(candidates, state, profile, pressureContext)
   );
   const currentCandidate = [...candidates.values()].find((candidate) => candidate.current);
-  if (currentCandidate && bestCandidate && bestCandidate !== currentCandidate &&
-      (!canSwitchStyle || (!meleeFinisher &&
-        scoreCandidate(bestCandidate, state, profile, pressureContext) <
-        scoreCandidate(currentCandidate, state, profile, pressureContext) + 0.6))) {
+  if (currentCandidate && bestCandidate && bestCandidate !== currentCandidate && !canSwitchStyle) {
     bestCandidate = currentCandidate;
   }
   if (!bestCandidate) {
     schedulePressureCheck(state, nowMs, PRESSURE_FAILURE_COOLDOWN_MS);
     return { handled: false, forcedCombatType: null };
   }
-  if (bestCandidate.combatType !== pressureContext.currentCombatType && !meleeFinisher) {
+  if (bestCandidate.combatType !== pressureContext.currentCombatType && !meleeFinisher && !pvp.fakeSwitchActive) {
     const currentProtected = pressureContext.targetPrayers[
       protectingPrayerFor(pressureContext.currentCombatType)
     ] === true;
@@ -443,7 +574,7 @@ function maybeRunPressureCombatScript(context) {
       protectingPrayerFor(bestCandidate.combatType)
     ] === true;
     const switchChance = Math.min(0.995,
-      Number(profile?.nextHitStyleSwitchChance ?? profile?.switchChance ?? 0.5) +
+      Number(profile?.offPrayerAccuracy ?? profile?.nextHitStyleSwitchChance ?? profile?.switchChance ?? 0.5) +
       (currentProtected && !candidateProtected ? 0.1 : 0));
     if (Math.random() > switchChance) {
       schedulePressureCheck(state, nowMs, PRESSURE_FAILURE_COOLDOWN_MS);
@@ -452,7 +583,7 @@ function maybeRunPressureCombatScript(context) {
   }
   if (
     !server().measure("bot.pvp.pressure_script.execute_style", () =>
-      executePressureStyle(player, target, bestCandidate, state)
+      executePressureStyle(player, target, bestCandidate, state, profile, nowMs)
     )
   ) {
     schedulePressureCheck(state, nowMs, PRESSURE_FAILURE_COOLDOWN_MS);
@@ -467,5 +598,8 @@ function maybeRunPressureCombatScript(context) {
 }
 
 module.exports = {
+  chooseBestCandidate,
+  maybeDoBetweenHitActions,
   maybeRunPressureCombatScript,
+  tryTeleblockFleeingTarget,
 };

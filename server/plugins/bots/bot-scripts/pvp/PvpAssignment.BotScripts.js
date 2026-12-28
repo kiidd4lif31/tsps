@@ -1,6 +1,6 @@
 "use strict";
 
-const { getPvpProfile, listPvpProfiles } = require("./PvpProfileRegistry.BotScripts");
+const { canonicalPvpProfileId, getPvpProfile, listPvpProfiles } = require("./PvpProfileRegistry.BotScripts");
 const { getKit, kitStyle, pickKit } = require("./PvpKits.BotScripts");
 const { server } = require("./Game.BotScripts");
 const { getWildernessHotspot } = require("./WildernessHotspotRegistry.BotScripts");
@@ -60,7 +60,7 @@ function assignPvpMetadata(state, options = {}) {
     options?.metadata && typeof options.metadata === "object"
       ? options.metadata
       : buildPvpMetadata(options);
-  state.pvp.profileId = metadata.profileId;
+  state.pvp.profileId = canonicalPvpProfileId(metadata.profileId);
   state.pvp.kitId = metadata.kitId;
   state.pvp.hotspotId = metadata.hotspotId;
   state.pvp.engagementStyle = metadata.engagementStyle;
@@ -76,6 +76,7 @@ module.exports = {
   assignPvpMetadata,
   buildPvpMetadata,
   drawKit,
+  canonicalPvpProfileId,
   getPvpProfile,
   getWildernessHotspot,
 };

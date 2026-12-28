@@ -1021,9 +1021,24 @@ class PvpController {
       }
     }
     if (this.eatFoodActionNode.tick({ ...base }) !== "failure") {
-      // Eating consumes the brain turn, but must not leave an incoming attacker unanswered.
+      // Eating consumes the brain turn, but must not leave an incoming attacker unanswered
+      // or skip overhead prayer switching for this tick.
       if (resolved?.state?.mode === this.behaviorMode.PVP) {
         this.validateEngagementNode?.retaliate(resolved);
+        const S = server();
+        const prayerTarget =
+          this.resolveTargetPlayer(resolved.state) ??
+          S.attacker(resolved.player) ??
+          S.target(resolved.player);
+        if (prayerTarget && S.online(prayerTarget) && S.healthRatio(prayerTarget) > 0) {
+          this.combatExecutionNode.reviewPrayers(
+            resolved.player,
+            resolved.state,
+            prayerTarget,
+            resolved.nowMs,
+            this.getProfile(resolved.state)
+          );
+        }
       }
       return { skip: true };
     }

@@ -14,6 +14,11 @@ const {
 // The prayer ids come from the game data on first use (Game.BotScripts lazy).
 const PRAYERS = lazy(() => data().prayers);
 const OVERHEAD_PRAYERS = lazy(() => data().overheadPrayers);
+const PROTECTION_PRAYERS = lazy(() => Object.freeze([
+  PRAYERS.PROTECT_FROM_MELEE,
+  PRAYERS.PROTECT_FROM_MISSILES,
+  PRAYERS.PROTECT_FROM_MAGIC,
+]));
 const MELEE_OFFENSIVE_PRAYERS = lazy(() => Object.freeze([
   PRAYERS.PIETY,
   PRAYERS.CHIVALRY,
@@ -112,6 +117,11 @@ function normalizeCombatType(combatType) {
   return STYLES.has(combatType) ? combatType : null;
 }
 
+function currentWorldCycle() {
+  const S = server();
+  return typeof S.worldCycle === "function" ? Number(S.worldCycle() ?? 0) : null;
+}
+
 function readTargetCombatSignature(target) {
   const S = server();
   return {
@@ -132,6 +142,21 @@ function clearApproachForTarget(player, target) {
   if (S.following(player) === target || S.interacting(player) === target) PvpEffects.stand(player);
 }
 
+function pickWrongProtectionPrayer(correctPrayerId, previousPrayerId) {
+  if (
+    previousPrayerId != null &&
+    previousPrayerId !== correctPrayerId &&
+    PROTECTION_PRAYERS.includes(previousPrayerId)
+  ) {
+    return previousPrayerId;
+  }
+  const others = PROTECTION_PRAYERS.filter((id) => id !== correctPrayerId);
+  if (!others.length) {
+    return correctPrayerId;
+  }
+  return others[Math.floor(Math.random() * others.length)];
+}
+
 class PvpCombatExecutionNode {
   constructor(options = {}) {
     this.setPhase = options.setPhase;
@@ -144,6 +169,18 @@ class PvpCombatExecutionNode {
     this.scheduleReviewTimers = options.scheduleReviewTimers;
     this.getProfile = options.getProfile;
     this.pvpPhase = options.pvpPhase;
+  }
+
+  trackOwnDamageTaken(player, state, nowMs) {
+    const pvp = state?.pvp;
+    if (!player || !pvp) {
+      return;
+    }
+    const currentHp = server().level(player, "hitpoints");
+    if (typeof pvp.lastObservedOwnHp === "number" && currentHp < pvp.lastObservedOwnHp) {
+      pvp.lastDamageTakenAt = nowMs;
+    }
+    pvp.lastObservedOwnHp = currentHp;
   }
 
   resolveObservedTargetCombatType(state, target, nowMs, profile = null) {
@@ -181,15 +218,12 @@ class PvpCombatExecutionNode {
       pvp.cachedActualPrayerTargetAutocastSpellId = targetSignature.autocastSpellId;
       pvp.cachedActualPrayerTargetSpecialActive = targetSignature.specialActive;
     }
+
     const reactionTicks = profile?.targetStyleReactionTicks ?? null;
-    const reactionMinMs = Math.max(
-      0,
-      Number(reactionTicks?.min ?? 0) * data().tickMs
-    );
-    const reactionMaxMs = Math.max(
-      reactionMinMs,
-      Number(reactionTicks?.max ?? 0) * data().tickMs
-    );
+    const minTicks = Math.max(0, Math.floor(Number(reactionTicks?.min ?? 0)));
+    const maxTicks = Math.max(minTicks, Math.floor(Number(reactionTicks?.max ?? 0)));
+    const cycle = currentWorldCycle();
+    const tickMs = Number(data().tickMs ?? 600);
 
     if (pvp.cachedPrayerTargetUsername !== targetUsername) {
       pvp.cachedActualPrayerTargetCombatType = actualTargetCombatType;
@@ -201,6 +235,10 @@ class PvpCombatExecutionNode {
       pvp.observedPrayerTargetCombatType = actualTargetCombatType;
       pvp.pendingPrayerTargetCombatType = null;
       pvp.pendingPrayerTargetCombatTypeAt = 0;
+      pvp.pendingPrayerTargetCombatTypeCycle = 0;
+      pvp.prayerMistakePrayerId = null;
+      pvp.prayerMistakeUntilCycle = 0;
+      pvp.prayerMistakeUntilMs = 0;
       return actualTargetCombatType;
     }
 
@@ -208,42 +246,63 @@ class PvpCombatExecutionNode {
     if (actualTargetCombatType == null) {
       pvp.pendingPrayerTargetCombatType = null;
       pvp.pendingPrayerTargetCombatTypeAt = 0;
+      pvp.pendingPrayerTargetCombatTypeCycle = 0;
       return observedCombatType;
     }
     if (observedCombatType == null) {
       pvp.observedPrayerTargetCombatType = actualTargetCombatType;
       pvp.pendingPrayerTargetCombatType = null;
       pvp.pendingPrayerTargetCombatTypeAt = 0;
+      pvp.pendingPrayerTargetCombatTypeCycle = 0;
       return actualTargetCombatType;
     }
-    if (reactionMaxMs <= 0) {
+    if (maxTicks <= 0) {
       pvp.observedPrayerTargetCombatType = actualTargetCombatType;
       pvp.pendingPrayerTargetCombatType = null;
       pvp.pendingPrayerTargetCombatTypeAt = 0;
+      pvp.pendingPrayerTargetCombatTypeCycle = 0;
       return actualTargetCombatType;
     }
 
     if (actualTargetCombatType === observedCombatType) {
       pvp.pendingPrayerTargetCombatType = null;
       pvp.pendingPrayerTargetCombatTypeAt = 0;
+      pvp.pendingPrayerTargetCombatTypeCycle = 0;
       return observedCombatType;
     }
 
     const pendingCombatType = normalizeCombatType(pvp.pendingPrayerTargetCombatType);
-    if (
-      pendingCombatType !== actualTargetCombatType ||
-      Number(pvp.pendingPrayerTargetCombatTypeAt ?? 0) <= 0
-    ) {
+    const hasPending =
+      pendingCombatType === actualTargetCombatType &&
+      (Number(pvp.pendingPrayerTargetCombatTypeAt ?? 0) > 0 ||
+        Number(pvp.pendingPrayerTargetCombatTypeCycle ?? 0) > 0);
+    if (!hasPending) {
+      const delayTicks = randomInRange(minTicks, maxTicks);
+      if (delayTicks <= 0) {
+        pvp.observedPrayerTargetCombatType = actualTargetCombatType;
+        pvp.pendingPrayerTargetCombatType = null;
+        pvp.pendingPrayerTargetCombatTypeAt = 0;
+        pvp.pendingPrayerTargetCombatTypeCycle = 0;
+        return actualTargetCombatType;
+      }
       pvp.pendingPrayerTargetCombatType = actualTargetCombatType;
-      pvp.pendingPrayerTargetCombatTypeAt =
-        nowMs + randomInRange(reactionMinMs, reactionMaxMs);
+      pvp.pendingPrayerTargetCombatTypeAt = nowMs + delayTicks * tickMs;
+      pvp.pendingPrayerTargetCombatTypeCycle = cycle != null ? cycle + delayTicks : 0;
       return observedCombatType;
     }
 
-    if (nowMs >= Number(pvp.pendingPrayerTargetCombatTypeAt ?? 0)) {
+    const readyByCycle =
+      cycle != null &&
+      Number(pvp.pendingPrayerTargetCombatTypeCycle ?? 0) > 0 &&
+      cycle >= Number(pvp.pendingPrayerTargetCombatTypeCycle ?? 0);
+    const readyByMs =
+      Number(pvp.pendingPrayerTargetCombatTypeAt ?? 0) > 0 &&
+      nowMs >= Number(pvp.pendingPrayerTargetCombatTypeAt ?? 0);
+    if (readyByCycle || readyByMs) {
       pvp.observedPrayerTargetCombatType = pendingCombatType;
       pvp.pendingPrayerTargetCombatType = null;
       pvp.pendingPrayerTargetCombatTypeAt = 0;
+      pvp.pendingPrayerTargetCombatTypeCycle = 0;
       return pendingCombatType;
     }
 
@@ -264,6 +323,43 @@ class PvpCombatExecutionNode {
     return nextReviewAt;
   }
 
+  applyPrayerMistake(state, profile, desiredPrayerId, nowMs) {
+    const pvp = state?.pvp;
+    if (!pvp || desiredPrayerId == null || !PROTECTION_PRAYERS.includes(desiredPrayerId)) {
+      return desiredPrayerId;
+    }
+    const mistakeChance = Math.max(0, Number(profile?.prayerMistakeChance ?? 0));
+    if (mistakeChance <= 0) {
+      pvp.prayerMistakePrayerId = null;
+      pvp.prayerMistakeUntilCycle = 0;
+      pvp.prayerMistakeUntilMs = 0;
+      return desiredPrayerId;
+    }
+    const cycle = currentWorldCycle();
+    const tickMs = Number(data().tickMs ?? 600);
+    const stillInMistake =
+      pvp.prayerMistakePrayerId != null &&
+      ((cycle != null && Number(pvp.prayerMistakeUntilCycle ?? 0) > cycle) ||
+        (cycle == null && Number(pvp.prayerMistakeUntilMs ?? 0) > nowMs));
+    if (stillInMistake) {
+      return pvp.prayerMistakePrayerId;
+    }
+    pvp.prayerMistakePrayerId = null;
+    pvp.prayerMistakeUntilCycle = 0;
+    pvp.prayerMistakeUntilMs = 0;
+
+    // Roll mistake when the desired protection prayer changes (new style reaction / fakie)
+    if (pvp.cachedProtectionPrayerId !== desiredPrayerId && Math.random() < mistakeChance) {
+      const wrongPrayer = pickWrongProtectionPrayer(desiredPrayerId, pvp.cachedProtectionPrayerId);
+      const holdTicks = Number(profile?.confidenceTier ?? 0) >= 3 ? 1 : randomInRange(1, 2);
+      pvp.prayerMistakePrayerId = wrongPrayer;
+      pvp.prayerMistakeUntilCycle = cycle != null ? cycle + holdTicks : 0;
+      pvp.prayerMistakeUntilMs = nowMs + holdTicks * tickMs;
+      return wrongPrayer;
+    }
+    return desiredPrayerId;
+  }
+
   reviewPrayers(player, state, target, nowMs, profile = null) {
     const pvp = state?.pvp;
     const resolvedProfile = profile ?? this.getProfile?.(state) ?? null;
@@ -274,17 +370,9 @@ class PvpCombatExecutionNode {
     const basePrayerReviewMinMs = Number(resolvedProfile?.prayerReviewMs?.min ?? 1200);
     const basePrayerReviewMaxMs = Number(resolvedProfile?.prayerReviewMs?.max ?? 2400);
 
-    this.reviewItemProtection(player, state, target);
+    this.reviewItemProtection(player, state, target, resolvedProfile);
     const confidenceTier = Number(resolvedProfile?.confidenceTier ?? 0);
     const smiteOnly = usesSmiteOnlyPrayers(player, state);
-    // Novices only protect items, with Smite also available at Smite-only sites.
-    // Tiers below veteran lean on targetStyleReactionTicks
-    // so they switch late rather than reading the style instantly.
-    if (confidenceTier < 2 && !smiteOnly) {
-      pvp.nextPrayerReviewAt =
-        nowMs + randomInRange(basePrayerReviewMinMs, basePrayerReviewMaxMs);
-      return false;
-    }
 
     const combatSnapshot = getPvpCombatSnapshot(player, state, nowMs);
     const playerCombatType =
@@ -297,14 +385,23 @@ class PvpCombatExecutionNode {
       nowMs,
       resolvedProfile
     );
-    const smiting = (smiteOnly || this.shouldSmite(state, target, resolvedProfile, targetUsername)) &&
+    const smiting =
+      (smiteOnly || this.shouldSmite(player, state, target, resolvedProfile, targetUsername, nowMs)) &&
       server().canPray(player, PRAYERS.SMITE);
-    const desiredProtectionPrayer = smiting ? PRAYERS.SMITE : smiteOnly ? null : this.resolveProtectionPrayer(
-      player,
-      target,
-      confidenceTier,
-      targetCombatType
-    );
+    let desiredProtectionPrayer = smiting
+      ? PRAYERS.SMITE
+      : smiteOnly
+        ? null
+        : this.resolveProtectionPrayer(player, target, confidenceTier, targetCombatType);
+    if (!smiting && !smiteOnly && desiredProtectionPrayer != null) {
+      desiredProtectionPrayer = this.applyPrayerMistake(
+        state,
+        resolvedProfile,
+        desiredProtectionPrayer,
+        nowMs
+      );
+    }
+
     const flickPrayers = confidenceTier >= 3;
     const protectionStable =
       desiredProtectionPrayer != null
@@ -326,10 +423,22 @@ class PvpCombatExecutionNode {
       }
     }
 
-    const offensivePrayerIds =
-      confidenceTier < 2 || (flickPrayers && !server().attackReadyIn(player, 1))
-        ? []
-        : this.resolveOffensivePrayerPriority(state, playerCombatType);
+    // Novice rarely uses offensive prayers (~30% of fights); Medium keeps them on;
+    // Hard & Elite flick them on for the attack tick.
+    let allowOffensive = true;
+    if (confidenceTier < 2) {
+      if (pvp.noviceOffensiveTargetUsername !== targetUsername) {
+        pvp.noviceOffensiveTargetUsername = targetUsername;
+        pvp.noviceOffensiveWanted = Math.random() < 0.3;
+      }
+      allowOffensive = pvp.noviceOffensiveWanted === true;
+    } else if (flickPrayers && !server().attackReadyIn(player, 1)) {
+      allowOffensive = false;
+    }
+
+    const offensivePrayerIds = allowOffensive
+      ? this.resolveOffensivePrayerPriority(state, playerCombatType)
+      : [];
     const preferredOffensivePrayer = offensivePrayerIds[0] ?? null;
     const offensiveStable =
       preferredOffensivePrayer == null
@@ -357,21 +466,20 @@ class PvpCombatExecutionNode {
       nowMs,
       basePrayerReviewMinMs,
       basePrayerReviewMaxMs,
-      protectionStable && offensiveStable,
+      protectionStable && offensiveStable && !smiting,
       pvp.pendingPrayerTargetCombatTypeAt
     );
     return true;
   }
 
-  reviewItemProtection(player, state, target) {
+  reviewItemProtection(player, state, target, profile = null) {
     const pvp = state.pvp;
     const S = server();
     const targetUsername = S.name(target);
+    const resolvedProfile = profile ?? this.getProfile?.(state) ?? null;
     if (pvp.protectItemTargetUsername !== targetUsername || pvp.protectItemWanted === undefined) {
-      const carriedItems = [...S.equipment(player), ...S.inventory(player)];
-      const valuableItem = carriedItems.some((item) =>
-        (data().item(item?.id ?? -1)?.value ?? 0) >= VALUABLE_GEAR_VALUE);
-      pvp.protectItemWanted = Math.random() < (valuableItem ? 0.5 : 0.4);
+      const chance = Number(resolvedProfile?.protectItemChance ?? 0.5);
+      pvp.protectItemWanted = Math.random() < chance;
       pvp.protectItemTargetUsername = targetUsername;
     }
     if (pvp.protectItemWanted) {
@@ -382,26 +490,42 @@ class PvpCombatExecutionNode {
   }
 
   /**
-   * Smite is worth the overhead only while the opponent is protecting an item and is
-   * risking enough for the drain to matter (issue #441). The choice sticks for that
-   * target until they stop protecting the item or stop risking.
+   * KO-tick Smite flick: never reads the opponent's Protect Item (which is not visible
+   * to another player's client). Instead, flicks Smite on a spec / KO attack tick when
+   * the target is in KO HP range and risking valuable worn gear. On the next review after
+   * the KO hit, returns to the protection overhead for the observed style.
    */
-  shouldSmite(state, target, profile, targetUsername) {
+  shouldSmite(player, state, target, profile, targetUsername, nowMs = Date.now()) {
     const pvp = state?.pvp;
-    if (!pvp || !target || !targetUsername || Number(profile?.confidenceTier ?? 0) < 2) {
+    if (!player || !pvp || !target || !targetUsername || Number(profile?.confidenceTier ?? 0) < 2) {
       return false;
     }
-    const protectsItem = server().prayerActive(target, PRAYERS.PROTECT_ITEM);
-    const smiteWanted =
-      protectsItem && equipmentGrandExchangeValue(target) >= VALUABLE_GEAR_VALUE;
-    if (!smiteWanted) {
-      pvp.smiteTargetUsername = null;
+    const smiteChance = Number(profile?.smiteUseChance ?? 0);
+    if (smiteChance <= 0) {
+      return false;
+    }
+    const S = server();
+    const koThreshold = Number(profile?.specKoHpRatio ?? 0.45);
+    const targetInKoRange = S.healthRatio(target) <= koThreshold;
+    const koAttackNow =
+      S.specialActive(player) ||
+      S.specialQueued(player) ||
+      pvp.lastSpecAt === nowMs ||
+      (targetInKoRange && S.attackReadyIn(player, 1));
+    if (!targetInKoRange || !koAttackNow) {
+      pvp.smiteFlickCycle = -1;
       pvp.smiteActive = false;
       return false;
     }
-    if (pvp.smiteTargetUsername !== targetUsername) {
+    if (equipmentGrandExchangeValue(target) < VALUABLE_GEAR_VALUE) {
+      pvp.smiteActive = false;
+      return false;
+    }
+    const cycle = currentWorldCycle() ?? Math.floor(nowMs / Number(data().tickMs ?? 600));
+    if (pvp.smiteFlickCycle !== cycle || pvp.smiteTargetUsername !== targetUsername) {
+      pvp.smiteFlickCycle = cycle;
       pvp.smiteTargetUsername = targetUsername;
-      pvp.smiteActive = Math.random() <= Number(profile?.smiteUseChance ?? 0);
+      pvp.smiteActive = Math.random() <= smiteChance;
     }
     return pvp.smiteActive === true;
   }
@@ -526,6 +650,8 @@ class PvpCombatExecutionNode {
       return "failure";
     }
     const S = server();
+    this.trackOwnDamageTaken(player, state, nowMs);
+
     const committedToTarget =
       S.target(player) === target ||
       S.attacker(player) === target ||
@@ -539,8 +665,10 @@ class PvpCombatExecutionNode {
     }
 
     const profile = this.getProfile?.(state) ?? null;
-    this.reviewItemProtection(player, state, target);
+    this.reviewItemProtection(player, state, target, profile);
     if (this.drinkPrayerPotion(player, profile) || this.drinkStartCombatPotion(player, state)) {
+      // Do not skip overhead prayer review on potion-sipping ticks (B17).
+      this.reviewPrayers(player, state, target, nowMs, profile);
       this.setPhase?.(state, this.pvpPhase?.COMBAT ?? "combat");
       this.scheduleCombatAction?.(state, nowMs);
       return "running";
@@ -637,4 +765,5 @@ class PvpCombatExecutionNode {
 
 module.exports = {
   PvpCombatExecutionNode,
+  equipmentGrandExchangeValue,
 };

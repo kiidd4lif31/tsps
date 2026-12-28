@@ -147,25 +147,39 @@ class PvpJumpKilledTargetNode {
   }
 
   tryOpenWithTeleblock(player, state, target, nowMs) {
-    if (!this.shouldOpenWithTeleblock(player, state, target)) {
+    if (!this.shouldOpenWithTeleblock(player, state, target, nowMs)) {
       return false;
     }
     PvpEffects.castOn(player, target, "Teleblock");
     if (state?.pvp) {
+      const targetName = String(server().name(target) ?? "").toLowerCase();
       state.pvp.lastTeleblockAt = nowMs;
+      state.pvp.teleblockedTargets ??= {};
+      if (targetName) {
+        state.pvp.teleblockedTargets[targetName] = nowMs + 300_000;
+      }
     }
     return true;
   }
 
-  shouldOpenWithTeleblock(player, state, target) {
+  shouldOpenWithTeleblock(player, state, target, nowMs = Date.now()) {
     const profileId = state?.pvp?.profileId;
     if (profileId !== PvpProfileId.VETERAN && profileId !== PvpProfileId.ELITE) {
       return false;
     }
-    if (server().spellbook(player) !== "normal") {
+    const S = server();
+    if (S.spellbook(player) !== "normal") {
       return false;
     }
-    return !!target && !server().teleblocked(target);
+    if (!target || (typeof S.canCast === "function" && !S.canCast(player, "Teleblock"))) {
+      return false;
+    }
+    const targetName = String(S.name(target) ?? "").toLowerCase();
+    const blockedUntil = Number(state?.pvp?.teleblockedTargets?.[targetName] ?? 0);
+    if (blockedUntil > nowMs) {
+      return false;
+    }
+    return true;
   }
 }
 

@@ -14,7 +14,7 @@
 const { pvpTurn, pvpRuntime } = require("./pvp/PvpFight.BotScripts");
 const { pvpStateFor, releasePvpState } = require("./pvp/PvpRuntime.BotScripts");
 const PvpEffects = require("./pvp/PvpEffects.BotScripts");
-const { listPvpProfiles } = require("./pvp/PvpProfileRegistry.BotScripts");
+const { canonicalPvpProfileId, listPvpProfiles, PVP_PROFILE_ALIASES } = require("./pvp/PvpProfileRegistry.BotScripts");
 const { getKit, kitStyle, listKits } = require("./pvp/PvpKits.BotScripts");
 const { listWildernessHotspots } = require("./pvp/WildernessHotspotRegistry.BotScripts");
 const {
@@ -36,7 +36,7 @@ function assign(state, params) {
   const current = keep ? getKit(state.pvp.kitId) : null;
   const metadata = buildPvpMetadata({
     hotspotId,
-    profileId: pinned("profile") ? params.profile : keep ? state.pvp.profileId ?? null : null,
+    profileId: pinned("profile") ? canonicalPvpProfileId(params.profile) : keep ? state.pvp.profileId ?? null : null,
     kitId: pinned("kit") ? params.kit : current && (!pinned("style") || kitStyle(current) === params.style) ? current.id : null,
     style: pinned("style") ? params.style : null,
   });
@@ -60,7 +60,7 @@ const pvpFighter = {
   // Read when the script is collected (the hotspots come from the sites and the world config).
   get params() {
     return {
-    profile: { type: "choice", label: "Profile (skill)", choices: [ANY, ...listPvpProfiles().map((profile) => profile.id)], default: ANY },
+    profile: { type: "choice", label: "Profile (skill)", choices: [ANY, ...listPvpProfiles().map((profile) => profile.id), ...Object.keys(PVP_PROFILE_ALIASES)], default: ANY },
     kit: { type: "choice", label: "Kit", choices: [ANY, ...listKits().map((kit) => kit.id)], default: ANY },
     style: { type: "choice", label: "Style", choices: [ANY, "melee", "range", "hybrid"], default: ANY },
     hotspot: { type: "choice", label: "Hotspot", choices: [ANY, "roaming", ...listWildernessHotspots().map((hotspot) => hotspot.id)], default: ANY },
