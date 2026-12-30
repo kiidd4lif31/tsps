@@ -390,3 +390,39 @@ test("logout, re-login safety net, bot teleport veto, and allowed deploy activit
   assert.equal(p1.getLocation().getX(), T.EXIT_TILE.x, "re-logged player moved out to EXIT_TILE.x");
   assert.equal(p1.getLocation().getY(), T.EXIT_TILE.y, "re-logged player moved out to EXIT_TILE.y");
 });
+
+test("missing practice bot and server shutdown end the match safely and free the ring", (t) => {
+  mockSwitches(t, { [T.SWITCH]: true });
+  T.reset();
+  T.setApi({ core, emitCustomEvent() {}, sendMultiChatboxPrompt() {} });
+  const spawn = (payload) => payload.action === "deploy"
+    ? { result: { ok: true, spawned: ["Practice_Easy_1"], plan: "practice_plan_cleanup" } }
+    : { result: { ok: true } };
+  const p1 = makeMockPlayer({ name: "Val", x: 3079, y: 3498, z: 0 });
+  const area = T.createPracticeRingArea(core);
+
+  for (const cause of ["missing", "outside", "shutdown"]) {
+    T.setBotControl(spawn);
+    const bot = makeMockPlayer({ name: "Practice_Easy_1", x: 3079, y: 3490, z: 0, isBot: true });
+    assert.equal(T.startPracticeMatch(p1, "easy").ok, true);
+    const match = T.getActiveMatch();
+    match.bot = bot;
+
+    if (cause === "shutdown") {
+      T.onShutdown();
+    } else {
+      T.setBotControl(null);
+      match.startedAt = Date.now() - 6000;
+      area.process(p1);
+      assert.equal(T.getActiveMatch(), match, "healthy match continues");
+      if (cause === "missing") bot.setRegistered(false);
+      else bot.moveTo(new core.Location(3079, 3498, 0));
+      area.process(p1);
+    }
+    assert.equal(T.getActiveMatch(), null, cause + " frees the ring");
+    assert.equal(p1.getLocation().getX(), T.EXIT_TILE.x);
+    assert.equal(p1.getLocation().getY(), T.EXIT_TILE.y);
+    assert.equal(p1.getSpecialPercentage(), 100);
+  }
+  T.reset();
+});

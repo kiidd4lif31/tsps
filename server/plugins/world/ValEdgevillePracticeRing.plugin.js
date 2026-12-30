@@ -355,6 +355,7 @@ function restorePlayer(player) {
   // Cure poison, venom, freeze, and burn.
   player.setPoisonDamage?.(0);
   player.setVenomDamage?.(0);
+  player.setVenomed?.(false);
   player.getTimers?.()?.cancel?.(api?.core?.TimerKey?.FREEZE);
   player.getTimers?.()?.cancel?.(api?.core?.TimerKey?.FREEZE_IMMUNITY);
   api?.emitCustomEvent?.("combat:clear-burn", { target: player });
@@ -629,6 +630,7 @@ function onPlayerLogin(event) {
   }
   // Safety net: if a player ever logs in inside the ring (e.g. after an unclean server restart), step them out.
   if (isInRing(player.getLocation?.()) && api?.core?.Location && typeof player.moveTo === "function") {
+    restorePlayer(player);
     player.moveTo(new api.core.Location(EXIT_TILE.x, EXIT_TILE.y, EXIT_TILE.z));
     showRingAttackOption(player, false);
   }
@@ -702,6 +704,17 @@ function createPracticeRingArea(core) {
         return;
       }
       syncBotCombatState(activeMatch);
+      const match = activeMatch;
+      if (match && Date.now() - match.startedAt > 5000 && !customBotControl) {
+        const bot = match.bot;
+        if (!bot || !isPlayerOnline(bot) || !isInRing(bot.getLocation?.())) {
+          endMatch("bot_unavailable", {
+            movePlayerOut: true,
+            restore: true,
+            message: "The practice bot is no longer available. The practice match has ended and your stats are restored.",
+          });
+        }
+      }
     }
   }
   return new EdgevillePracticeRingArea();
@@ -709,6 +722,11 @@ function createPracticeRingArea(core) {
 
 function onStartup() {
   clearHouseAndBuildRing(api?.core);
+}
+
+// Shutdown saves players directly afterwards, so restore and move the active player out first.
+function onShutdown() {
+  if (activeMatch) endMatch("shutdown", { movePlayerOut: true, restore: true });
 }
 
 module.exports = {
@@ -729,6 +747,7 @@ module.exports = {
       pluginApi.registerArea(ringArea);
     }
     pluginApi.onServerStartup(onStartup);
+    pluginApi.onServerShutdown?.(onShutdown);
     pluginApi.onCanSpawnNpc(canSpawnNpc);
     pluginApi.onPlayerBeforeDeath(onPlayerBeforeDeath);
     pluginApi.onPlayerLogin?.(onPlayerLogin);
@@ -758,6 +777,7 @@ module.exports = {
     canSpawnNpc,
     startPracticeMatch,
     endMatch,
+    onShutdown,
     onRingRopeClick,
     onPlayerBeforeDeath,
     onPlayerLogin,

@@ -102,10 +102,14 @@ test('MAR-166 PvM/combat shopkeepers stand east of the Casino (x=3084, y=3490..3
         // Casino east wall is x=3082, fence line x=3083: the row is outside the Casino.
         assert.ok(idsAt(3082, y).includes(12278) || true);
     }
-    // Casino door (3079, 3497) and interior tables untouched.
-    assert.ok(idsAt(3079, 3497).includes(1535), 'Casino door');
-    assert.ok(idsAt(3078, 3492).includes(65002), 'Blackjack table');
-    assert.ok(idsAt(3080, 3492).includes(65003), 'Roulette table');
+    // The live Practice Ring replaced the Casino door (3079, 3497) and interior tables.
+    assert.ok(idsAt(3079, 3497).includes(46243), 'Practice Ring north rope');
+    assert.equal(idsAt(3079, 3497).includes(1535), false, 'Old casino door removed');
+    assert.equal(idsAt(3078, 3492).includes(65002), false, 'Edgeville blackjack table removed');
+    assert.equal(idsAt(3080, 3492).includes(65003), false, 'Edgeville roulette table removed');
+    assert.ok(idsAt(3078, 3492).includes(46246), 'Practice Ring west floor mat');
+    assert.ok(idsAt(3080, 3492).includes(46246), 'Practice Ring east floor mat');
+    assert.ok(idsAt(3080, 3498).includes(65013), 'Portal to Emir\'s Arena casino kept');
 });
 
 test('MAR-166 skilling/resource/general/untradeables shopkeepers stand south of the bank (y=3487) facing South, reachable', () => {
