@@ -1,0 +1,82 @@
+"use strict";
+const assert = require("node:assert/strict");
+const { test, beforeEach, afterEach } = require("node:test");
+
+const Contracts = require("../plugins/world/ValBossContracts.plugin");
+const { validateDeclaration } = require("../dist/game/definition/WorldSettingDeclarations");
+const { PluginManager } = require("../dist/plugins/PluginManager");
+
+const origGetPluginConfig = PluginManager.getPluginConfig;
+
+function makePlayer(name) {
+  const attrs = {};
+  const msgs = [];
+  return {
+    username: name,
+    messages: msgs,
+    isDying: () => false,
+    getHitpoints: () => 99,
+    getUsername: () => name,
+    getAttribute: (k) => attrs[k],
+    setAttribute: (k, v) => { attrs[k] = v; },
+    getLocation: () => ({ getX: () => 2270, getY: () => 4060, getZ: () => 0 }),
+    getPacketSender: () => ({ sendGraphic() {}, sendSoundEffect() {} }),
+    sendMessage: (m) => msgs.push(String(m)),
+  };
+}
+
+beforeEach(() => { Contracts._test.resetState(); });
+afterEach(() => {
+  Contracts._test.resetState();
+  PluginManager.getPluginConfig = origGetPluginConfig;
+});
+
+test("Val:bossContracts config declaration passes with zero warnings and covers all 7 bosses + weekly rotation", () => {
+  assert.deepEqual(validateDeclaration(Contracts.SWITCH, Contracts.config[Contracts.SWITCH]), []);
+  assert.deepEqual(Contracts.CONTRACT_KEYS, ["vorkath", "zulrah", "cerberus", "graardor", "zilyana", "kril", "kreearra"]);
+
+  const wk0 = Contracts.weeklyFeaturedKeys(0);
+  const wk1 = Contracts.weeklyFeaturedKeys(7 * 86400_000);
+  assert.equal(wk0.length, 3);
+  assert.notDeepEqual(wk0, wk1, "weekly rotation rotates across weeks");
+});
+
+test("First-clear contract grants title + cosmetic box + Boss Tokens (2x on weekly rotation); two_styles enforces >= 2 styles", () => {
+  PluginManager.getPluginConfig = (k) => (k === Contracts.SWITCH ? true : undefined);
+  Contracts._test.setNow(() => 0); // Week 0 featured: vorkath, zulrah, cerberus
+
+  const p = makePlayer("Val");
+  const rewards = [];
+  Contracts._test.setHooks({ giveItem: (_pl, id, amt) => rewards.push({ id, amt }) });
+
+  // Vorkath contract (featured week 0 -> 30 Boss Tokens + Cosmetic Box + Dragonbane title)
+  assert.equal(Contracts.startContract(p, "vorkath").ok, true);
+  const vorkathNpc = { getName: () => "Vorkath" };
+  Contracts._test.onNpcDeath({ killer: p, npc: vorkathNpc });
+
+  assert.deepEqual(rewards, [
+    { id: Contracts.BOSS_TOKEN_ID, amt: 30 },
+    { id: Contracts.COSMETIC_KIT_BOX_ID, amt: 1 },
+  ]);
+  assert.equal(Contracts.getUnlockedContractTitles(p)[0].plain, "Dragonbane");
+
+  // Repeat Vorkath clear -> Boss Tokens only, no duplicate cosmetic box
+  rewards.length = 0;
+  Contracts.startContract(p, "vorkath");
+  Contracts._test.onNpcDeath({ killer: p, npc: vorkathNpc });
+  assert.deepEqual(rewards, [{ id: Contracts.BOSS_TOKEN_ID, amt: 30 }]);
+
+  // Zulrah two_styles contract fails with 1 style, succeeds with 2 styles
+  rewards.length = 0;
+  const zulrahNpc = { getName: () => "Zulrah" };
+  Contracts.startContract(p, "zulrah");
+  Contracts._test.onPlayerHitModify({ player: p, target: zulrahNpc, combatType: "RANGED", hit: { getTotalDamage: () => 25 } });
+  Contracts._test.onNpcDeath({ killer: p, npc: zulrahNpc });
+  assert.equal(rewards.length, 0, "failed with only 1 style");
+
+  Contracts.startContract(p, "zulrah");
+  Contracts._test.onPlayerHitModify({ player: p, target: zulrahNpc, combatType: "RANGED", hit: { getTotalDamage: () => 25 } });
+  Contracts._test.onPlayerHitModify({ player: p, target: zulrahNpc, combatType: "MAGIC", hit: { getTotalDamage: () => 30 } });
+  Contracts._test.onNpcDeath({ killer: p, npc: zulrahNpc });
+  assert.equal(rewards.length, 2, "succeeded with 2 styles");
+});
