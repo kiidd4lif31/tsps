@@ -202,6 +202,22 @@ export function ensureCasinoAnimationStyles(): void {
     0%, 100% { box-shadow: 0 0 8px rgba(255, 217, 102, 0.75), 0 0 16px rgba(255, 217, 102, 0.35); }
     50% { box-shadow: 0 0 14px rgba(255, 232, 130, 0.98), 0 0 24px rgba(255, 217, 102, 0.55); }
 }
+@keyframes valDiceRoll {
+  0% { transform: scale(0.92) rotate(-7deg); }
+  25% { transform: scale(1.08) rotate(6deg); }
+  50% { transform: scale(0.96) rotate(-5deg); }
+  75% { transform: scale(1.06) rotate(4deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+@keyframes valBigWinBanner {
+  0% { opacity: 0; transform: scale(0.8) translateY(8px); }
+  50% { opacity: 1; transform: scale(1.05) translateY(-2px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+@keyframes valTimerUrgent {
+  0%, 100% { box-shadow: 0 0 0 rgba(255, 82, 82, 0.35); }
+  50% { box-shadow: 0 0 12px rgba(255, 82, 82, 0.95); }
+}
 @keyframes valFlowerBloom {
     0% { opacity: 0; transform: scale(0.65) translateY(8px); }
     70% { opacity: 1; transform: scale(1.08) translateY(-2px); }
@@ -210,4 +226,104 @@ export function ensureCasinoAnimationStyles(): void {
 `;
     document.head.appendChild(style);
     stylesInjected = true;
+}
+
+export const DICE_ROLL_DURATION_MS: Record<AnimSpeed, number> = {
+    normal: 1000,
+    fast: 450,
+    instant: 0,
+};
+
+export const BIG_WIN_GP_THRESHOLD = 25_000_000;
+
+export function isBigWin(netProfitGp: number, wagerGp = 0): boolean {
+    if (netProfitGp <= 0) return false;
+    return netProfitGp >= BIG_WIN_GP_THRESHOLD || (wagerGp > 0 && netProfitGp + wagerGp >= wagerGp * 5);
+}
+
+const MUTE_STORAGE_KEY = "val-casino-muted";
+
+export function loadCasinoMuted(): boolean {
+    try {
+        return typeof window !== "undefined" && window.localStorage?.getItem(MUTE_STORAGE_KEY) === "1";
+    } catch {
+        return false;
+    }
+}
+
+export function saveCasinoMuted(muted: boolean): void {
+    try {
+        if (typeof window !== "undefined") {
+            window.localStorage?.setItem(MUTE_STORAGE_KEY, muted ? "1" : "0");
+        }
+    } catch {
+        // ignore storage restrictions
+    }
+}
+
+export type CasinoSoundKind = "card" | "chip" | "dice" | "wheelTick" | "win" | "bigWin";
+
+let sharedAudioCtx: AudioContext | null = null;
+function getAudioCtx(): AudioContext | null {
+    if (typeof window === "undefined") return null;
+    const Ctor = (window as any).AudioContext || (window as any).webkitAudioContext;
+    if (!Ctor) return null;
+    if (!sharedAudioCtx) {
+        try {
+            sharedAudioCtx = new Ctor();
+        } catch {
+            return null;
+        }
+    }
+    if (sharedAudioCtx && sharedAudioCtx.state === "suspended") {
+        sharedAudioCtx.resume().catch(() => {});
+    }
+    return sharedAudioCtx;
+}
+
+export function playCasinoSound(kind: CasinoSoundKind, muted: boolean): void {
+    if (muted) return;
+    const ctx = getAudioCtx();
+    if (!ctx) return;
+    try {
+        const now = ctx.currentTime;
+        const tone = (freq: number, start: number, dur: number, type: OscillatorType, gainVal: number) => {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, start);
+            g.gain.setValueAtTime(0.0001, start);
+            g.gain.exponentialRampToValueAtTime(gainVal, start + 0.01);
+            g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+            osc.connect(g);
+            g.connect(ctx.destination);
+            osc.start(start);
+            osc.stop(start + dur + 0.02);
+        };
+
+        if (kind === "card") {
+            tone(480, now, 0.05, "triangle", 0.06);
+        } else if (kind === "chip") {
+            tone(1420, now, 0.055, "sine", 0.06);
+            tone(1860, now + 0.03, 0.05, "sine", 0.045);
+        } else if (kind === "wheelTick") {
+            tone(880, now, 0.03, "square", 0.035);
+        } else if (kind === "dice") {
+            tone(320, now, 0.06, "triangle", 0.08);
+            tone(460, now + 0.07, 0.06, "triangle", 0.07);
+            tone(390, now + 0.14, 0.07, "triangle", 0.07);
+            tone(520, now + 0.22, 0.08, "triangle", 0.06);
+        } else if (kind === "win") {
+            tone(523.25, now, 0.12, "triangle", 0.09);
+            tone(659.25, now + 0.1, 0.12, "triangle", 0.09);
+            tone(783.99, now + 0.2, 0.18, "triangle", 0.1);
+        } else if (kind === "bigWin") {
+            tone(523.25, now, 0.14, "triangle", 0.11);
+            tone(659.25, now + 0.11, 0.14, "triangle", 0.11);
+            tone(783.99, now + 0.22, 0.16, "triangle", 0.11);
+            tone(1046.5, now + 0.34, 0.34, "sine", 0.13);
+        }
+    } catch {
+        // never block UI on audio errors
+    }
 }

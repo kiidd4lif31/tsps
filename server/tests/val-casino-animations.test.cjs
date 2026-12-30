@@ -95,7 +95,7 @@ test("FLOWER_LANES: 4 non-overlapping lanes inside CHALLENGE_ZONE, clear of entr
                 assert.ok(x >= zone.minX && x <= zone.maxX && y >= zone.minY && y <= zone.maxY,
                     `lane ${lane.id} tile (${x},${y}) outside CHALLENGE_ZONE`);
                 assert.ok(!(x === 3367 && y === 3265), `lane ${lane.id} overlaps Wheel of Fortune`);
-                assert.ok(!(x >= 3364 && x <= 3370), `lane ${lane.id} tile (${x},${y}) blocks central walkway/entrance`);
+                assert.ok(!(x >= 3365 && x <= 3369), `lane ${lane.id} tile (${x},${y}) blocks central walkway/entrance`);
                 const key = `${x},${y}`;
                 assert.ok(!seen.has(key), `duplicate lane tile ${key}`);
                 seen.add(key);

@@ -26,6 +26,7 @@ const Currency = require("./gamba/CasinoCurrency");
 const Poker = require("./gamba/PokerEngine");
 const DiceFlower = require("./gamba/DiceAndFlowerEngine");
 const EscrowLedger = require("./gamba/EscrowLedger");
+const Stats = require("./gamba/CasinoStatsStore");
 
 const SWITCH = "Val:gambaArena";
 const CHANNEL = "val-gamba";
@@ -42,6 +43,14 @@ const CHALLENGE_ZONE = Object.freeze({ minX: 3353, maxX: 3386, minY: 3256, maxY:
 
 // Specific center-hall clutter IDs to remove (preserving Statue 44829, fountain 44846/44849, candles 12301/12302, steps 44924/44925)
 const CENTER_HALL_REMOVE_IDS = new Set([44929, 44918, 44919, 3182, 39740, 41335]);
+// Casino interior cleanup across ALL object types (0..22):
+// - 44852: white privacy screens (type 0/9)
+// - 44853: red curtains on west wall (type 0)
+// - 3119: vertical poles clipping through tables & stray left-wing poles (type 3)
+// - 652, 653, 44842, 44844, 44845: all bloodstains & unnamed blood floor/wall decors (type 22/4)
+const INTERIOR_CLEANUP_IDS = new Set([44852, 44853, 3119, 652, 653, 44842, 44844, 44845]);
+const INTERIOR_CLEANUP_BOX = Object.freeze({ minX: 3353, maxX: 3380, minY: 3266, maxY: 3280, z: 0 });
+
 // Yellow banner stands in front courtyard just outside entrance
 const COURTYARD_BANNER_SPOTS = Object.freeze([
   { id: 44827, x: 3353, y: 3267, z: 0 },
@@ -51,7 +60,7 @@ const COURTYARD_BANNER_SPOTS = Object.freeze([
 // Hospital / Duel lobby NPCs cleared from the casino interior
 const CLEARED_NPC_IDS = new Set([3341, 3342, 3343, 3344, 3345, 11672, 11673]);
 
-// Custom Loc & NPC IDs
+// Custom Loc & NPC IDs (new NPCs use 50200+)
 const POKER_TABLE_ID = 65010;
 const BLACKJACK_TABLE_ID = 65002;
 const ROULETTE_TABLE_ID = 65003;
@@ -59,23 +68,53 @@ const DICE_TABLE_ID = 65011;
 const WHEEL_OBJECT_ID = 65012;
 const EDGEVILLE_PORTAL_ID = 65013;
 const CASHIER_NPC_ID = 50060;
+const POKER_DEALER_NPC_ID = 50200;
+const BLACKJACK_DEALER_NPC_ID = 50201;
+const ROULETTE_CROUPIER_NPC_ID = 50202;
+const DICE_HOST_NPC_ID = 50203;
+const CASINO_NPC_IDS = new Set([
+  CASHIER_NPC_ID,
+  POKER_DEALER_NPC_ID,
+  BLACKJACK_DEALER_NPC_ID,
+  ROULETTE_CROUPIER_NPC_ID,
+  DICE_HOST_NPC_ID,
+]);
+
+// OSRS rev-243 sound & celebration animation IDs
+const SOUND_DICE_ROLL = 1475;
+const SOUND_COINS_WIN = 3924;
+const SOUND_BIG_WIN = 2396;
+const ANIM_CHEER = 862;
+const BIG_WIN_GP_THRESHOLD = 25_000_000;
 
 const SPAWN_OBJECTS = Object.freeze([
   // Right (east) wing: Poker, Blackjack, Roulette
   { id: POKER_TABLE_ID,      name: "Poker Table",      x: 3376, y: 3277, z: 0, type: 10, face: 0 },
   { id: BLACKJACK_TABLE_ID,  name: "Blackjack Table",  x: 3376, y: 3273, z: 0, type: 10, face: 0 },
   { id: ROULETTE_TABLE_ID,   name: "Roulette Table",   x: 3376, y: 3269, z: 0, type: 10, face: 0 },
-  // Left (west) wing: Dice Table
+  // Left (west) wing: Dice Table & Wheel of Fortune (2x2 footprint at 3357..3358, 3269..3270)
   { id: DICE_TABLE_ID,       name: "Dice Table",       x: 3357, y: 3274, z: 0, type: 10, face: 0 },
-  // Front courtyard centerpiece: Wheel of Fortune
-  { id: WHEEL_OBJECT_ID,     name: "Wheel of Fortune", x: 3367, y: 3265, z: 0, type: 10, face: 0 },
+  { id: WHEEL_OBJECT_ID,     name: "Wheel of Fortune", x: 3357, y: 3269, z: 0, type: 10, face: 0 },
   // Edgeville teleporter just outside Doris's house
   { id: EDGEVILLE_PORTAL_ID, name: "Casino Portal",    x: 3080, y: 3498, z: 0, type: 10, face: 0 },
 ]);
 
-const CASHIER_SPAWN = Object.freeze({ id: CASHIER_NPC_ID, x: 3357, y: 3270, z: 0 });
+// Cashier centered between the two pillars in front of the fountain (walkway open both sides; landing is 3367,3268)
+const CASHIER_SPAWN = Object.freeze({ id: CASHIER_NPC_ID, x: 3367, y: 3275, z: 0 });
+const DEALER_SPAWNS = Object.freeze([
+  { id: POKER_DEALER_NPC_ID,      name: "Poker Dealer",      x: 3375, y: 3277, z: 0 },
+  { id: BLACKJACK_DEALER_NPC_ID,  name: "Blackjack Dealer",  x: 3375, y: 3273, z: 0 },
+  { id: ROULETTE_CROUPIER_NPC_ID, name: "Roulette Croupier", x: 3375, y: 3269, z: 0 },
+  { id: DICE_HOST_NPC_ID,         name: "Dice Host",         x: 3358, y: 3274, z: 0 },
+]);
 const SEED_PACK_QTY = 25;
 const SEED_PRICE_EACH = 1_000;
+const MAX_CUSTOM_SEEDS_PER_BUY = 10_000;
+
+// Bounded live spectate feed (public outcomes only — NEVER hidden cards)
+const MAX_SPECTATE_FEED = 25;
+const spectateFeed = [];
+const spectateViewers = new Map(); // playerKey -> player
 
 const TELEPORT_DESTINATION = Object.freeze({
   key: "emirs-arena-casino",
@@ -127,15 +166,57 @@ function getEncodePluginMessage() {
   }
 }
 
+function playSoundIfUnmuted(player, soundId) {
+  if (!player || Stats.isMuted(player)) return;
+  try { player.getPacketSender?.()?.sendSound?.(soundId, 1, 0); } catch { /* mock */ }
+}
+
+function celebrateWin(player, netProfitGp, wagerGp, overheadText = null) {
+  if (!player) return;
+  if (overheadText && typeof player.forceChat === "function") {
+    try { player.forceChat(String(overheadText).slice(0, 80)); } catch { /* mock */ }
+  }
+  if (netProfitGp <= 0) return;
+  const isBig = netProfitGp >= BIG_WIN_GP_THRESHOLD || (wagerGp > 0 && (netProfitGp + wagerGp) >= wagerGp * 5);
+  playSoundIfUnmuted(player, isBig ? SOUND_BIG_WIN : SOUND_COINS_WIN);
+  if (isBig && typeof player.performAnimation === "function") {
+    try {
+      const AnimCtor = api?.core?.Animation;
+      player.performAnimation(typeof AnimCtor === "function" ? new AnimCtor(ANIM_CHEER) : { id: ANIM_CHEER });
+    } catch { /* mock */ }
+  }
+}
+
+function pushSpectateEvent(entry) {
+  spectateFeed.unshift({ ts: Date.now(), ...entry });
+  if (spectateFeed.length > MAX_SPECTATE_FEED) spectateFeed.length = MAX_SPECTATE_FEED;
+  for (const [k, viewer] of Array.from(spectateViewers.entries())) {
+    if (!viewer || !isInCasino(viewer)) {
+      spectateViewers.delete(k);
+      continue;
+    }
+    sendGambaPacket(viewer, {
+      type: "state",
+      game: "spectate",
+      balance: Currency.getBalance(viewer),
+      feed: spectateFeed.slice(0, MAX_SPECTATE_FEED),
+      holdem: Poker.serializeHoldemFor(viewer),
+    });
+  }
+}
+
 function sendGambaPacket(player, payload) {
   const encode = getEncodePluginMessage();
   const session = player?.getSession?.();
+  const enriched = payload && payload.type !== "close" && !payload.profile
+    ? { ...payload, profile: Stats.getPlayerProfile(player) }
+    : payload;
   if (encode && session?.sendClientPacket) {
-    session.sendClientPacket(encode(CHANNEL, payload));
+    session.sendClientPacket(encode(CHANNEL, enriched));
     return true;
   }
   if (typeof player?._onGambaPacket === "function") {
-    player._onGambaPacket(payload);
+    player._onGambaPacket(enriched);
     return true;
   }
   return false;
@@ -205,12 +286,16 @@ function syncTeleportDestination() {
 function canSpawnNpc(event) {
   if (!isEnabled()) return true;
   const npc = event?.npc ?? event;
-  const id = typeof npc?.getId === "function" ? npc.getId() : npc?.id;
-  if (id === CASHIER_NPC_ID) return true;
-  const pos = coordsOf(npc?.getSpawnPosition?.() ?? npc?.getLocation?.() ?? event?.location);
+  const id = event?.npcId ?? (typeof npc?.getId === "function" ? npc.getId() : npc?.id);
+  if (CASINO_NPC_IDS.has(id)) return true;
+  const pos = coordsOf(event?.location ?? npc?.getSpawnPosition?.() ?? npc?.getLocation?.());
   if (!pos) return true;
-  if (CLEARED_NPC_IDS.has(id) && isInCasino(pos)) return false;
-  if (inBox(pos, LEFT_WING) || inBox(pos, RIGHT_WING)) return false;
+  if ((CLEARED_NPC_IDS.has(id) && isInCasino(pos)) || inBox(pos, LEFT_WING) || inBox(pos, RIGHT_WING)) {
+    if (event && typeof event === "object" && "allow" in event) {
+      event.allow = false;
+    }
+    return false;
+  }
   return true;
 }
 
@@ -271,7 +356,22 @@ function clearAreaAndSpawnCasino(core) {
       }
     }
 
-    // 3. Remove the two yellow banner stands (44827) in the front courtyard just outside the entrance
+    // 3. Remove ALL curtains (44853), white privacy screens (44852), clipping/stray poles (3119),
+    //    and bloodstains (652, 653, 44842, 44844, 44845) across the entire casino interior (all types 0..22) + clipping
+    for (let x = INTERIOR_CLEANUP_BOX.minX; x <= INTERIOR_CLEANUP_BOX.maxX; x++) {
+      for (let y = INTERIOR_CLEANUP_BOX.minY; y <= INTERIOR_CLEANUP_BOX.maxY; y++) {
+        const list = [...(MapObjects.getObjectsAt(new Location(x, y, INTERIOR_CLEANUP_BOX.z), null) || [])];
+        for (const obj of list) {
+          if (!obj) continue;
+          const id = obj.getId();
+          if (!INTERIOR_CLEANUP_IDS.has(id)) continue;
+          removeObjectCleanly(core, obj);
+          clearedObjects++;
+        }
+      }
+    }
+
+    // 4. Remove the two yellow banner stands (44827) in the front courtyard just outside the entrance
     for (const spot of COURTYARD_BANNER_SPOTS) {
       const list = [...(MapObjects.getObjectsAt(new Location(spot.x, spot.y, spot.z), null) || [])];
       for (const obj of list) {
@@ -282,17 +382,20 @@ function clearAreaAndSpawnCasino(core) {
     }
   }
 
-  // Clear hospital/duel lobby NPCs inside casino wings
+  // Clear hospital/duel lobby NPCs inside casino wings & lobby
   let clearedNpcs = 0;
   const npcs = World?.getNpcs?.();
   if (npcs) {
     for (const npc of Array.from(npcs)) {
       if (!npc) continue;
       const id = npc.getId?.();
-      if (id === CASHIER_NPC_ID) continue;
+      if (CASINO_NPC_IDS.has(id)) continue;
       const pos = coordsOf(npc.getSpawnPosition?.() ?? npc.getLocation?.());
       if (pos && ((CLEARED_NPC_IDS.has(id) && isInCasino(pos)) || inBox(pos, LEFT_WING) || inBox(pos, RIGHT_WING))) {
-        npcs.remove(npc);
+        const rq = World.getRemoveNPCQueue?.();
+        if (typeof rq?.push === "function") rq.push(npc);
+        else if (typeof rq?.add === "function") rq.add(npc);
+        if (typeof npcs.remove === "function") npcs.remove(npc);
         clearedNpcs++;
       }
     }
@@ -311,24 +414,30 @@ function clearAreaAndSpawnCasino(core) {
     }
   }
 
-  // Spawn Casino Cashier NPC in Left Wing
+  // Spawn Casino Cashier NPC (between fountain pillars) + 4 table Dealer NPCs (50200..50203)
   let spawnedCashier = false;
+  let spawnedDealers = 0;
   if (NPC && Location && World) {
-    const already = Array.from(World.getNpcs?.() || []).some((n) => n && n.getId?.() === CASHIER_NPC_ID);
-    if (!already) {
-      const cashier = new NPC(CASHIER_NPC_ID, new Location(CASHIER_SPAWN.x, CASHIER_SPAWN.y, CASHIER_SPAWN.z));
-      if (cashier.getMovementCoordinator?.()?.setRadius) {
-        cashier.getMovementCoordinator().setRadius(0);
+    const existingNpcs = Array.from(World.getNpcs?.() || []);
+    const addNpc = (spec) => {
+      if (existingNpcs.some((n) => n && n.getId?.() === spec.id)) return false;
+      const npc = new NPC(spec.id, new Location(spec.x, spec.y, spec.z));
+      if (npc.getMovementCoordinator?.()?.setRadius) {
+        npc.getMovementCoordinator().setRadius(0);
       }
       const q = World.getAddNPCQueue?.();
-      if (typeof q?.push === "function") q.push(cashier);
-      else if (typeof q?.add === "function") q.add(cashier);
-      else if (typeof World.getNpcs?.()?.add === "function") World.getNpcs().add(cashier);
-      spawnedCashier = true;
+      if (typeof q?.push === "function") q.push(npc);
+      else if (typeof q?.add === "function") q.add(npc);
+      else if (typeof World.getNpcs?.()?.add === "function") World.getNpcs().add(npc);
+      return true;
+    };
+    spawnedCashier = addNpc(CASHIER_SPAWN);
+    for (const d of DEALER_SPAWNS) {
+      if (addNpc(d)) spawnedDealers++;
     }
   }
 
-  return { clearedObjects, clearedNpcs, spawnedObjects, spawnedCashier };
+  return { clearedObjects, clearedNpcs, spawnedObjects, spawnedCashier, spawnedDealers };
 }
 
 // ---- Challenge Zone Right-Click Option Gating ----
@@ -354,6 +463,10 @@ function syncChallengeOption(player) {
     const cancelled = DiceFlower.cancelChallengesFor(player, "Left the Casino Challenge Zone.");
     for (const c of cancelled) {
       notifyChallengeCancelled(c.challenge, c.reason);
+    }
+    const boardCancelled = DiceFlower.cancelBoardChallengesFor(player, "Left the Casino Challenge Zone.");
+    if (boardCancelled.length > 0) {
+      player.sendMessage?.("<col=ff7000>[Casino]</col> Left the Challenge Zone — your open board challenge was cancelled and refunded.");
     }
   }
 }
@@ -436,6 +549,14 @@ function onCasinoCommand(event) {
 
   if (sub === "flower" || sub === "fp" || sub === "flowerpoker") {
     openFlowerPoker(player);
+    return;
+  }
+  if (sub === "board") {
+    openChallengeBoard(player);
+    return;
+  }
+  if (sub === "spectate") {
+    openSpectate(player);
     return;
   }
 
@@ -585,15 +706,136 @@ function handleCashierBuySeeds(event) {
   return true;
 }
 
+function openCashier(player, extra = {}) {
+  if (!isEnabled() || !player) return false;
+  const inv = player.getInventory?.();
+  const seeds = inv ? Math.max(0, Math.floor(Number(inv.getAmount?.(DiceFlower.MITHRIL_SEEDS_ID)) || 0)) : 0;
+  sendGambaPacket(player, {
+    type: extra.type || "open",
+    game: "cashier",
+    balance: Currency.getBalance(player),
+    seeds,
+    seedPrice: SEED_PRICE_EACH,
+    maxSeedsPerBuy: MAX_CUSTOM_SEEDS_PER_BUY,
+    ...extra,
+  });
+  return true;
+}
+
+function openChallengeBoard(player, extra = {}) {
+  if (!isEnabled() || !player) return false;
+  sendGambaPacket(player, {
+    type: extra.type || "open",
+    game: "challenge_board",
+    minBet: Currency.MIN_BET,
+    maxBet: Currency.MAX_BET,
+    balance: Currency.getBalance(player),
+    inZone: isInChallengeZone(player),
+    listings: DiceFlower.listBoardChallenges(),
+    ...extra,
+  });
+  return true;
+}
+
+function openSpectate(player) {
+  if (!isEnabled() || !player) return false;
+  spectateViewers.set(Currency.playerKey(player), player);
+  Poker.holdemAddViewer(player);
+  sendGambaPacket(player, {
+    type: "open",
+    game: "spectate",
+    balance: Currency.getBalance(player),
+    feed: spectateFeed.slice(0, MAX_SPECTATE_FEED),
+    holdem: Poker.serializeHoldemFor(player),
+  });
+  return true;
+}
+
+function handleCashierCustomCoinsToPlat(player, rawTokens) {
+  const tokens = Number(rawTokens);
+  if (!Number.isSafeInteger(tokens) || tokens <= 0 || tokens > Currency.MAX_STACK) {
+    return { ok: false, error: "Enter a whole positive number of Platinum tokens." };
+  }
+  const gpNeeded = tokens * Currency.GP_PER_TOKEN;
+  if (!Number.isSafeInteger(gpNeeded) || gpNeeded > Currency.MAX_STACK) {
+    return { ok: false, error: "Amount exceeds 32-bit coin stack limit (max 2,147,483 tokens at once)." };
+  }
+  const inv = player.getInventory?.();
+  if (!inv) return { ok: false, error: "No inventory." };
+  const coins = Number(inv.getAmount?.(Currency.COINS)) || 0;
+  const curPlat = Number(inv.getAmount?.(Currency.PLATINUM_TOKEN)) || 0;
+  if (coins < gpNeeded) {
+    return { ok: false, error: `You need ${Currency.fmtGp(gpNeeded)} GP in coins (you have ${Currency.fmtGp(coins)} GP).` };
+  }
+  if (curPlat + tokens > Currency.MAX_STACK) {
+    return { ok: false, error: "Platinum token stack would overflow 32-bit limit." };
+  }
+  const freeSlots = typeof inv.getFreeSlots === "function" ? inv.getFreeSlots() : 28;
+  if (curPlat === 0 && coins > gpNeeded && freeSlots < 1) {
+    return { ok: false, error: "Free 1 inventory slot for Platinum tokens." };
+  }
+  // Atomic deduct-then-add (no dupes)
+  inv.delete(Currency.COINS, gpNeeded);
+  inv.adds(Currency.PLATINUM_TOKEN, tokens);
+  return { ok: true, message: `Exchanged ${Currency.fmtGp(gpNeeded)} GP into ${tokens.toLocaleString("en-US")} Platinum tokens.` };
+}
+
+function handleCashierCustomPlatToCoins(player, rawTokens) {
+  const tokens = Number(rawTokens);
+  if (!Number.isSafeInteger(tokens) || tokens <= 0 || tokens > Currency.MAX_STACK) {
+    return { ok: false, error: "Enter a whole positive number of Platinum tokens." };
+  }
+  const gpOut = tokens * Currency.GP_PER_TOKEN;
+  if (!Number.isSafeInteger(gpOut) || gpOut > Currency.MAX_STACK) {
+    return { ok: false, error: "Coin payout would exceed 32-bit stack limit (max 2,147,483 tokens)." };
+  }
+  const inv = player.getInventory?.();
+  if (!inv) return { ok: false, error: "No inventory." };
+  const curPlat = Number(inv.getAmount?.(Currency.PLATINUM_TOKEN)) || 0;
+  const curCoins = Number(inv.getAmount?.(Currency.COINS)) || 0;
+  if (curPlat < tokens) {
+    return { ok: false, error: `You only have ${curPlat.toLocaleString("en-US")} Platinum tokens.` };
+  }
+  if (curCoins + gpOut > Currency.MAX_STACK) {
+    const maxTokens = Math.floor((Currency.MAX_STACK - curCoins) / Currency.GP_PER_TOKEN);
+    return { ok: false, error: `Coins would exceed 2.14B stack cap (max ${maxTokens.toLocaleString("en-US")} tokens right now).` };
+  }
+  const freeSlots = typeof inv.getFreeSlots === "function" ? inv.getFreeSlots() : 28;
+  if (curCoins === 0 && curPlat > tokens && freeSlots < 1) {
+    return { ok: false, error: "Free 1 inventory slot for coins." };
+  }
+  inv.delete(Currency.PLATINUM_TOKEN, tokens);
+  inv.adds(Currency.COINS, gpOut);
+  return { ok: true, message: `Exchanged ${tokens.toLocaleString("en-US")} Platinum tokens into ${Currency.fmtGp(gpOut)} GP.` };
+}
+
+function handleCashierCustomBuySeeds(player, rawQty) {
+  const qty = Number(rawQty);
+  if (!Number.isSafeInteger(qty) || qty <= 0 || qty > MAX_CUSTOM_SEEDS_PER_BUY) {
+    return { ok: false, error: `Seed quantity must be a whole number between 1 and ${MAX_CUSTOM_SEEDS_PER_BUY.toLocaleString("en-US")}.` };
+  }
+  const totalCost = qty * SEED_PRICE_EACH;
+  const inv = player.getInventory?.();
+  if (!inv) return { ok: false, error: "No inventory." };
+  const curSeeds = Number(inv.getAmount?.(DiceFlower.MITHRIL_SEEDS_ID)) || 0;
+  if (curSeeds + qty > Currency.MAX_STACK) {
+    return { ok: false, error: "Mithril seed stack would overflow." };
+  }
+  const freeSlots = typeof inv.getFreeSlots === "function" ? inv.getFreeSlots() : 28;
+  if (curSeeds === 0 && freeSlots < 1) {
+    return { ok: false, error: "Free 1 inventory slot to buy Mithril seeds." };
+  }
+  const spend = Currency.deductBet(player, totalCost);
+  if (!spend.ok) return spend;
+  inv.adds(DiceFlower.MITHRIL_SEEDS_ID, qty);
+  return { ok: true, message: `Purchased ${qty.toLocaleString("en-US")} Mithril seeds for ${Currency.fmtGp(totalCost)} GP.` };
+}
+
 function handleCashierTalk(event) {
   if (!isEnabled()) return false;
   const player = event?.player;
   if (!player) return false;
-  const pending = Currency.getPendingGp(player);
-  player.sendMessage?.("<col=b8860b>[Casino Cashier]</col> Right-click 'Exchange-Tokens' to swap Coins <-> Platinum tokens, or 'Buy-Seeds' for 25 Mithril seeds (25K GP).");
-  if (pending > 0) {
-    player.sendMessage?.(`<col=ff7000>[Casino Cashier]</col> You have ${Currency.fmtGp(pending)} GP waiting to claim! Type ::casino claim.`);
-  }
+  openCashier(player);
   return true;
 }
 
@@ -629,7 +871,35 @@ function onPluginMessage(event) {
   if (action === "close") {
     const t = Poker.getHoldemTable();
     t.viewers.delete(Currency.playerKey(player));
+    spectateViewers.delete(Currency.playerKey(player));
     sendGambaPacket(player, { type: "close" });
+    return;
+  }
+
+  // --- Shared Stats, History (player/admin), Personal Limits, Pause & Mute ---
+  if (action === "set_mute") {
+    Stats.setMuted(player, Boolean(data.muted));
+    sendGambaPacket(player, { type: "profile", balance: Currency.getBalance(player) });
+    return;
+  }
+  if (action === "set_loss_limit") {
+    const res = Stats.setDailyLossLimit(player, data.limitGp);
+    sendGambaPacket(player, { type: "profile", balance: Currency.getBalance(player), ...(res.ok ? { notice: res.dailyLossLimitGp > 0 ? `Daily loss limit set to ${Currency.fmtGp(res.dailyLossLimitGp)} GP.` : "Daily loss limit disabled." } : { error: res.error }) });
+    return;
+  }
+  if (action === "set_pause") {
+    const res = Stats.setSelfPause(player, data.minutes);
+    sendGambaPacket(player, { type: "profile", balance: Currency.getBalance(player), ...(res.ok ? { notice: `Self-pause activated for ${data.minutes} minute(s).` } : { error: res.error }) });
+    return;
+  }
+  if (action === "stats_history") {
+    const scope = data.scope === "admin" ? "admin" : "self";
+    const res = Stats.getHistoryFor(player, { scope });
+    sendGambaPacket(player, {
+      type: "history",
+      balance: Currency.getBalance(player),
+      ...(res.ok ? { history: res } : { error: res.error }),
+    });
     return;
   }
 
@@ -642,8 +912,12 @@ function onPluginMessage(event) {
   if (action.startsWith("he_")) {
     Poker.holdemAddViewer(player);
     let res = { ok: true };
+    const prevPhase = Poker.getHoldemTable().phase;
     if (action === "he_sync") res = { ok: true };
-    else if (action === "he_join") res = Poker.holdemJoin(player, data.buyIn, data.seat);
+    else if (action === "he_join") {
+      const lim = Stats.checkCanWager(player, data.buyIn);
+      res = lim.ok ? Poker.holdemJoin(player, data.buyIn, data.seat) : lim;
+    }
     else if (action === "he_leave") res = Poker.holdemLeave(player);
     else if (action === "he_deal") res = Poker.holdemStartHand();
     else if (action === "he_fold") res = Poker.holdemAction(player, "fold");
@@ -652,6 +926,31 @@ function onPluginMessage(event) {
     else if (action === "he_raise") res = Poker.holdemAction(player, "raise", data.amount);
     else if (action === "he_allin") res = Poker.holdemAction(player, "allin");
     else res = { ok: false, error: "Unknown Hold'em action." };
+
+    const tAfter = Poker.getHoldemTable();
+    if (prevPhase !== "showdown" && tAfter.phase === "showdown" && Array.isArray(tAfter.winners) && tAfter.winners.length > 0) {
+      for (const w of tAfter.winners) {
+        const seatObj = tAfter.seats[w.seat];
+        const winPlayer = seatObj?.player;
+        const winAmt = Number(w.amount || 0);
+        Stats.recordRound(winPlayer || { getUsername: () => w.name }, {
+          game: "holdem_pvp",
+          wager: 0,
+          payout: winAmt,
+          summary: `Hold'em pot ${Currency.fmtGp(winAmt)} GP${w.handName ? ` (${w.handName})` : ""}`,
+          isPvp: true,
+        });
+        if (winPlayer) {
+          celebrateWin(winPlayer, winAmt, 0, `Won ${Currency.fmtGp(winAmt)} GP!${w.handName ? ` (${w.handName})` : ""}`);
+        }
+        pushSpectateEvent({
+          game: "Hold'em",
+          winner: w.name,
+          amount: winAmt,
+          summary: `${w.name} won ${Currency.fmtGp(winAmt)} GP${w.handName ? ` with ${w.handName}` : ""}`,
+        });
+      }
+    }
 
     const extra = new Map();
     if (!res.ok) extra.set(Currency.playerKey(player), { error: res.error });
@@ -662,10 +961,31 @@ function onPluginMessage(event) {
   // --- Three Card Poker vs House ---
   if (action.startsWith("tcp_")) {
     let res;
-    if (action === "tcp_deal") res = Poker.tcpDeal(player, data.ante, data.pairPlus || 0);
-    else if (action === "tcp_play") res = Poker.tcpPlay(player);
-    else if (action === "tcp_fold") res = Poker.tcpFold(player);
-    else res = { ok: false, error: "Unknown Three Card Poker action." };
+    if (action === "tcp_deal") {
+      const totalDeal = (Number(data.ante) || 0) + (Number(data.pairPlus) || 0);
+      const lim = Stats.checkCanWager(player, totalDeal);
+      res = lim.ok ? Poker.tcpDeal(player, data.ante, data.pairPlus || 0) : lim;
+    } else if (action === "tcp_play") {
+      res = Poker.tcpPlay(player);
+    } else if (action === "tcp_fold") {
+      res = Poker.tcpFold(player);
+    } else {
+      res = { ok: false, error: "Unknown Three Card Poker action." };
+    }
+
+    if (res.ok && res.state?.phase === "settled") {
+      const wager = (Number(res.state.ante) || 0) + (Number(res.state.pairPlus) || 0) + (Number(res.state.playBet) || 0);
+      const payout = Number(res.state.payout) || 0;
+      Stats.recordRound(player, {
+        game: "threecard",
+        wager,
+        payout,
+        summary: res.state.message || "",
+      });
+      if (payout > wager) {
+        celebrateWin(player, payout - wager, wager);
+      }
+    }
 
     sendGambaPacket(player, {
       type: "state",
@@ -679,7 +999,26 @@ function onPluginMessage(event) {
 
   // --- House Dice 55x2 ---
   if (action === "dice_roll") {
-    const res = DiceFlower.playHouseDice(player, data.bet);
+    const lim = Stats.checkCanWager(player, data.bet);
+    const res = lim.ok ? DiceFlower.playHouseDice(player, data.bet) : lim;
+    if (res.ok && res.result) {
+      playSoundIfUnmuted(player, SOUND_DICE_ROLL);
+      Stats.recordRound(player, {
+        game: "house_dice",
+        wager: res.result.bet,
+        payout: res.result.payout,
+        summary: `Roll ${res.result.roll} (${res.result.win ? "Win" : "Loss"})`,
+      });
+      if (res.result.win) {
+        celebrateWin(player, res.result.payout - res.result.bet, res.result.bet, `Won ${Currency.fmtGp(res.result.payout)} GP! (Roll ${res.result.roll})`);
+      }
+      pushSpectateEvent({
+        game: "House Dice",
+        winner: res.result.win ? String(player.getUsername?.() ?? "Player") : "House",
+        amount: res.result.win ? res.result.payout : res.result.bet,
+        summary: `${player.getUsername?.() ?? "Player"} rolled ${res.result.roll} (${res.result.win ? `+${Currency.fmtGp(res.result.payout - res.result.bet)} GP` : "Loss"})`,
+      });
+    }
     sendGambaPacket(player, {
       type: "state",
       game: "dice",
@@ -694,7 +1033,25 @@ function onPluginMessage(event) {
 
   // --- Flower Poker vs House ---
   if (action === "fp_play") {
-    const res = DiceFlower.playHouseFlowerPoker(player, data.bet, { core: api?.core });
+    const lim = Stats.checkCanWager(player, data.bet);
+    const res = lim.ok ? DiceFlower.playHouseFlowerPoker(player, data.bet, { core: api?.core }) : lim;
+    if (res.ok && res.result) {
+      Stats.recordRound(player, {
+        game: "house_flower_poker",
+        wager: res.result.bet,
+        payout: res.result.payout,
+        summary: `${res.result.playerHand?.name || ""} vs ${res.result.houseHand?.name || ""} (${res.result.outcome})`,
+      });
+      if (res.result.outcome === "win") {
+        celebrateWin(player, res.result.payout - res.result.bet, res.result.bet, `Won ${Currency.fmtGp(res.result.payout)} GP! (${res.result.playerHand?.name})`);
+      }
+      pushSpectateEvent({
+        game: "Flower Poker",
+        winner: res.result.outcome === "win" ? String(player.getUsername?.() ?? "Player") : "House",
+        amount: res.result.outcome === "win" ? res.result.payout : res.result.bet,
+        summary: `${player.getUsername?.() ?? "Player"} (${res.result.playerHand?.name}) vs House (${res.result.houseHand?.name})`,
+      });
+    }
     const inv = player?.getInventory?.();
     const seeds = inv ? Math.max(0, Math.floor(Number(inv.getAmount?.(DiceFlower.MITHRIL_SEEDS_ID)) || 0)) : 0;
     sendGambaPacket(player, {
@@ -710,11 +1067,100 @@ function onPluginMessage(event) {
     return;
   }
 
+  // --- Better Cashier Actions ---
+  if (action === "cashier_open") {
+    openCashier(player);
+    return;
+  }
+  if (action === "cashier_coins_to_plat") {
+    const res = handleCashierCustomCoinsToPlat(player, data.tokens);
+    openCashier(player, { type: "state", ...(res.ok ? { notice: res.message } : { error: res.error }) });
+    return;
+  }
+  if (action === "cashier_plat_to_coins") {
+    const res = handleCashierCustomPlatToCoins(player, data.tokens);
+    openCashier(player, { type: "state", ...(res.ok ? { notice: res.message } : { error: res.error }) });
+    return;
+  }
+  if (action === "cashier_buy_seeds") {
+    const res = handleCashierCustomBuySeeds(player, data.qty);
+    openCashier(player, { type: "state", ...(res.ok ? { notice: res.message } : { error: res.error }) });
+    return;
+  }
+  if (action === "cashier_claim_pending") {
+    EscrowLedger.deliverTo(player);
+    const res = Currency.claimPendingGp(player);
+    openCashier(player, {
+      type: "state",
+      ...(res.ok
+        ? { notice: `Claimed ${Currency.fmtGp(res.claimed)} GP!${res.remaining > 0 ? ` (${Currency.fmtGp(res.remaining)} GP still pending)` : ""}` }
+        : { error: res.error }),
+    });
+    return;
+  }
+
+  // --- Spectate ---
+  if (action === "spectate_open") {
+    openSpectate(player);
+    return;
+  }
+
+  // --- Open Challenge Board ---
+  if (action === "board_open") {
+    openChallengeBoard(player);
+    return;
+  }
+  if (action === "board_post") {
+    const lim = Stats.checkCanWager(player, data.bet);
+    const res = lim.ok
+      ? DiceFlower.postBoardChallenge(player, { game: data.game, bet: data.bet, inZoneCheck: isInChallengeZone })
+      : lim;
+    openChallengeBoard(player, { type: "state", ...(res.ok ? { notice: "Open challenge posted!" } : { error: res.error }) });
+    return;
+  }
+  if (action === "board_cancel") {
+    const res = DiceFlower.cancelBoardChallenge(player, data.listingId);
+    openChallengeBoard(player, { type: "state", ...(res.ok ? { notice: "Open challenge cancelled & refunded." } : { error: res.error }) });
+    return;
+  }
+  if (action === "board_accept") {
+    const listing = DiceFlower.listBoardChallenges().find((l) => l.id === Number(data.listingId));
+    const lim = listing ? Stats.checkCanWager(player, listing.bet) : { ok: true };
+    const res = lim.ok
+      ? DiceFlower.acceptBoardChallenge(player, data.listingId, { inZoneCheck: isInChallengeZone, core: api?.core })
+      : lim;
+    if (!res.ok) {
+      openChallengeBoard(player, { type: "state", error: res.error });
+      return;
+    }
+    const ch = res.challenge;
+    const serialized = DiceFlower.serializeChallenge(ch);
+    const r = ch.result;
+    const winner = r.winnerKey === ch.challengerKey ? ch.challenger : ch.target;
+    const loser = winner === ch.challenger ? ch.target : ch.challenger;
+    if (ch.game === "dice") {
+      playSoundIfUnmuted(ch.challenger, SOUND_DICE_ROLL);
+      playSoundIfUnmuted(ch.target, SOUND_DICE_ROLL);
+    }
+    Stats.recordRound(winner, { game: ch.game === "dice" ? "pvp_dice" : "pvp_flower_poker", wager: ch.bet, payout: r.pot, summary: r.message, isPvp: true });
+    Stats.recordRound(loser, { game: ch.game === "dice" ? "pvp_dice" : "pvp_flower_poker", wager: ch.bet, payout: 0, summary: r.message, isPvp: true });
+    celebrateWin(winner, ch.bet, ch.bet, `Won ${Currency.fmtGp(r.pot)} GP!`);
+    pushSpectateEvent({ game: ch.game === "dice" ? "PvP Dice" : "PvP Flower Poker", winner: r.winnerName, amount: r.pot, summary: r.message });
+    sendGambaPacket(ch.challenger, { type: "state", game: "challenge_result", balance: Currency.getBalance(ch.challenger), challenge: serialized });
+    sendGambaPacket(ch.target, { type: "state", game: "challenge_result", balance: Currency.getBalance(ch.target), challenge: serialized });
+    return;
+  }
+
   // --- PvP Challenge (Arena-Only) ---
   if (action === "challenge_create") {
     const target = data._target || findOnlinePlayerByName(data.targetName);
     if (!target) {
       sendGambaPacket(player, { type: "error", error: "Target player not found online." });
+      return;
+    }
+    const lim = Stats.checkCanWager(player, data.bet);
+    if (!lim.ok) {
+      sendGambaPacket(player, { type: "error", error: lim.error });
       return;
     }
     const res = DiceFlower.createChallenge(player, target, {
@@ -745,6 +1191,14 @@ function onPluginMessage(event) {
   }
 
   if (action === "challenge_accept") {
+    const existingCh = DiceFlower.getActiveChallenges().find((c) => c.id === Number(data.challengeId));
+    if (existingCh) {
+      const lim = Stats.checkCanWager(player, existingCh.bet);
+      if (!lim.ok) {
+        sendGambaPacket(player, { type: "error", error: lim.error });
+        return;
+      }
+    }
     const res = DiceFlower.acceptChallenge(player, data.challengeId, {
       inZoneCheck: isInChallengeZone,
       core: api?.core,
@@ -755,6 +1209,17 @@ function onPluginMessage(event) {
     }
     if (res.resolved) {
       const ch = res.challenge;
+      const r = ch.result;
+      const winner = r.winnerKey === ch.challengerKey ? ch.challenger : ch.target;
+      const loser = winner === ch.challenger ? ch.target : ch.challenger;
+      if (ch.game === "dice") {
+        playSoundIfUnmuted(ch.challenger, SOUND_DICE_ROLL);
+        playSoundIfUnmuted(ch.target, SOUND_DICE_ROLL);
+      }
+      Stats.recordRound(winner, { game: ch.game === "dice" ? "pvp_dice" : "pvp_flower_poker", wager: ch.bet, payout: r.pot, summary: r.message, isPvp: true });
+      Stats.recordRound(loser, { game: ch.game === "dice" ? "pvp_dice" : "pvp_flower_poker", wager: ch.bet, payout: 0, summary: r.message, isPvp: true });
+      celebrateWin(winner, ch.bet, ch.bet, `Won ${Currency.fmtGp(r.pot)} GP!`);
+      pushSpectateEvent({ game: ch.game === "dice" ? "PvP Dice" : "PvP Flower Poker", winner: r.winnerName, amount: r.pot, summary: r.message });
       const serialized = DiceFlower.serializeChallenge(ch);
       sendGambaPacket(ch.challenger, {
         type: "state",
@@ -785,8 +1250,11 @@ function onPlayerLogout(event) {
   const player = event?.player ?? event;
   if (!player) return;
   setChallengeOption(player, false);
+  spectateViewers.delete(Currency.playerKey(player));
+  Stats.clearSession(player);
   const cancelled = DiceFlower.cancelChallengesFor(player, "Opponent logged out.");
   for (const c of cancelled) notifyChallengeCancelled(c.challenge, c.reason);
+  DiceFlower.cancelBoardChallengesFor(player, "Poster logged out.");
   Poker.holdemLeave(player, { isLogout: true });
   Poker.tcpLogout(player);
   holdemBroadcast();
@@ -800,6 +1268,7 @@ function onStartup() {
 
 function onShutdown() {
   Poker.refundAllHoldemEscrow();
+  DiceFlower.refundAllBoardEscrow();
   DiceFlower.despawnAllFlowers();
   EscrowLedger.sync();
 }
@@ -875,6 +1344,36 @@ module.exports = {
       "Exchange-Tokens": handleCashierExchange,
       "Buy-Seeds": handleCashierBuySeeds,
     });
+
+    const openEdgeville = (game, player) => {
+      if (!isEnabled() || !player) return false;
+      try {
+        const Edge = require("./ValEdgevilleCasino.plugin.js");
+        if (game === "blackjack") return Edge._test?.openBlackjack ? Edge._test.openBlackjack(player) : false;
+        if (game === "roulette") return Edge._test?.openRoulette ? Edge._test.openRoulette(player) : false;
+      } catch { /* ignore */ }
+      return false;
+    };
+
+    pluginApi.onNpcInteraction("Poker Dealer", {
+      "Deal-Holdem": (e) => openHoldem(e?.player),
+      "Deal-Three-Card": (e) => openThreeCardPoker(e?.player),
+      Spectate: (e) => openSpectate(e?.player),
+    });
+
+    pluginApi.onNpcInteraction("Blackjack Dealer", {
+      "Play-Blackjack": (e) => openEdgeville("blackjack", e?.player),
+    });
+
+    pluginApi.onNpcInteraction("Roulette Croupier", {
+      "Play-Roulette": (e) => openEdgeville("roulette", e?.player),
+    });
+
+    pluginApi.onNpcInteraction("Dice Host", {
+      "Play-Dice": (e) => openDice(e?.player),
+      "Play-Flower-Poker": (e) => openFlowerPoker(e?.player),
+      "Challenge-Board": (e) => openChallengeBoard(e?.player),
+    });
   },
   _test: {
     SWITCH,
@@ -886,8 +1385,16 @@ module.exports = {
     CENTER_HALL,
     CHALLENGE_ZONE,
     CENTER_HALL_REMOVE_IDS,
+    INTERIOR_CLEANUP_IDS,
+    INTERIOR_CLEANUP_BOX,
     COURTYARD_BANNER_SPOTS,
     CLEARED_NPC_IDS,
+    CASINO_NPC_IDS,
+    POKER_DEALER_NPC_ID,
+    BLACKJACK_DEALER_NPC_ID,
+    ROULETTE_CROUPIER_NPC_ID,
+    DICE_HOST_NPC_ID,
+    DEALER_SPAWNS,
     POKER_TABLE_ID,
     BLACKJACK_TABLE_ID,
     ROULETTE_TABLE_ID,
@@ -901,6 +1408,13 @@ module.exports = {
     Currency,
     Poker,
     DiceFlower,
+    Stats,
+    openCashier,
+    openChallengeBoard,
+    openSpectate,
+    handleCashierCustomCoinsToPlat,
+    handleCashierCustomPlatToCoins,
+    handleCashierCustomBuySeeds,
     isEnabled,
     isInCasino,
     isInChallengeZone,

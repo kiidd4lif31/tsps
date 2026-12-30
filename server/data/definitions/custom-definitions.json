@@ -300,6 +300,66 @@
           null
         ]
       }
+    },
+    {
+      "kind": "npc",
+      "id": 50200,
+      "baseId": 1613,
+      "fields": {
+        "name": "Poker Dealer",
+        "actions": [
+          "Deal-Holdem",
+          "Deal-Three-Card",
+          "Spectate",
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "kind": "npc",
+      "id": 50201,
+      "baseId": 1613,
+      "fields": {
+        "name": "Blackjack Dealer",
+        "actions": [
+          "Play-Blackjack",
+          null,
+          null,
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "kind": "npc",
+      "id": 50202,
+      "baseId": 1613,
+      "fields": {
+        "name": "Roulette Croupier",
+        "actions": [
+          "Play-Roulette",
+          null,
+          null,
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "kind": "npc",
+      "id": 50203,
+      "baseId": 1613,
+      "fields": {
+        "name": "Dice Host",
+        "actions": [
+          "Play-Dice",
+          "Play-Flower-Poker",
+          "Challenge-Board",
+          null,
+          null
+        ]
+      }
     }
   ]
 }

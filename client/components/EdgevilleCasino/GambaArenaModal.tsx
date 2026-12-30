@@ -13,9 +13,15 @@ import {
     buildWinCardSet,
     cardToken,
     computeCardAnimations,
+    DICE_ROLL_DURATION_MS,
     ensureCasinoAnimationStyles,
+    isBigWin,
+    loadCasinoMuted,
     nextAnimSpeed,
+    playCasinoSound,
+    saveCasinoMuted,
 } from "./casinoAnimations";
+import { CasinoHistoryPayload, CasinoInfoDrawer, CasinoProfile } from "./CasinoInfoDrawer";
 
 const CHANNEL = "val-gamba";
 const MIN_BET = 500_000;
@@ -40,6 +46,9 @@ type GambaGame =
     | "challenge_setup"
     | "challenge_pending"
     | "challenge_result"
+    | "challenge_board"
+    | "cashier"
+    | "spectate"
     | null;
 
 interface Card {
@@ -412,6 +421,71 @@ export function GambaArenaModal() {
 
     const [fpRevealSeq, setFpRevealSeq] = useState<number>(0);
 
+    // Mute, profile, history drawer, notice & big-win celebration
+    const [muted, setMuted] = useState<boolean>(() => loadCasinoMuted());
+    const mutedRef = useRef<boolean>(muted);
+    useEffect(() => { mutedRef.current = muted; }, [muted]);
+    const [profile, setProfile] = useState<CasinoProfile | null>(null);
+    const [historyData, setHistoryData] = useState<CasinoHistoryPayload | null>(null);
+    const [showInfo, setShowInfo] = useState<boolean>(false);
+    const [notice, setNotice] = useState<string | null>(null);
+    const [bigWinText, setBigWinText] = useState<string | null>(null);
+
+    const toggleMute = useCallback(() => {
+        setMuted((prev) => {
+            const next = !prev;
+            saveCasinoMuted(next);
+            sendGamba({ action: "set_mute", muted: next });
+            return next;
+        });
+    }, []);
+
+    // Hold'em visible turn timer (red for last 5s)
+    const [nowMs, setNowMs] = useState<number>(Date.now());
+    const holdemTurnRecvAt = useRef<number>(Date.now());
+    useEffect(() => {
+        if (game !== "holdem" && game !== "spectate") return;
+        const id = window.setInterval(() => setNowMs(Date.now()), 250);
+        return () => window.clearInterval(id);
+    }, [game]);
+
+    // Animated Dice rolls (~1s with sound + Skip) for House & PvP Dice
+    const [diceRolling, setDiceRolling] = useState<boolean>(false);
+    const [diceDisplayNum, setDiceDisplayNum] = useState<number | null>(null);
+    const [pvpDiceDisplay, setPvpDiceDisplay] = useState<{ a: number; b: number; rolling: boolean } | null>(null);
+    const diceTimerRef = useRef<number | null>(null);
+    const pendingDiceRef = useRef<any>(null);
+
+    const clearDiceTimer = useCallback(() => {
+        if (diceTimerRef.current !== null) {
+            window.clearInterval(diceTimerRef.current);
+            diceTimerRef.current = null;
+        }
+        pendingDiceRef.current = null;
+    }, []);
+
+    const skipDiceRoll = useCallback(() => {
+        const pending = pendingDiceRef.current;
+        clearDiceTimer();
+        if (pending?.kind === "house") {
+            setDiceDisplayNum(pending.state.lastRoll?.roll ?? null);
+            setDiceState(pending.state);
+        } else if (pending?.kind === "pvp") {
+            setPvpDiceDisplay({ a: pending.rollA, b: pending.rollB, rolling: false });
+        }
+        setDiceRolling(false);
+    }, [clearDiceTimer]);
+
+    // Open Challenge Board, Better Cashier & Spectate state
+    const [boardListings, setBoardListings] = useState<any[]>([]);
+    const [boardInZone, setBoardInZone] = useState<boolean>(true);
+    const [boardGame, setBoardGame] = useState<"dice" | "flower_poker">("dice");
+    const [cashierSeeds, setCashierSeeds] = useState<number>(0);
+    const [cashierCoinsToPlatText, setCashierCoinsToPlatText] = useState<string>("1000");
+    const [cashierPlatToCoinsText, setCashierPlatToCoinsText] = useState<string>("1000");
+    const [cashierSeedQtyText, setCashierSeedQtyText] = useState<string>("25");
+    const [spectateFeed, setSpectateFeed] = useState<any[]>([]);
+
     const close = useCallback(() => {
         setGame(null);
         setError(null);
@@ -443,6 +517,14 @@ export function GambaArenaModal() {
                     pendingGp: Number(d.balance.pendingGp) || 0,
                 });
             }
+            if (d.profile && typeof d.profile === "object") {
+                setProfile(d.profile as CasinoProfile);
+            }
+            if (d.type === "history" && d.history) {
+                setHistoryData(d.history as CasinoHistoryPayload);
+            }
+            if (typeof d.notice === "string" && d.notice.length > 0) setNotice(d.notice);
+            else if (d.type === "state" || d.type === "open") setNotice(null);
             if (typeof d.error === "string" && d.error.length > 0) setError(d.error);
             else setError(null);
 
@@ -477,6 +559,25 @@ export function GambaArenaModal() {
                     if (nextPot > prevPotRef.current) setPotPulseKey((k) => k + 1);
                     prevPotRef.current = nextPot;
 
+                    let anyNew = false;
+                    diff.anims.forEach((a) => { if (a.kind !== "none") anyNew = true; });
+                    if (anyNew) playCasinoSound("card", mutedRef.current);
+                    holdemTurnRecvAt.current = Date.now();
+                    setNowMs(Date.now());
+                    if (hs.phase === "showdown" && Array.isArray(hs.winners) && hs.winners.length > 0) {
+                        const myWin = hs.winners.find((w: any) => hs.seats?.[w.seat]?.isYou);
+                        if (myWin && myWin.amount > 0) {
+                            if (isBigWin(myWin.amount, 0)) {
+                                playCasinoSound("bigWin", mutedRef.current);
+                                setBigWinText(`🎉 BIG WIN! +${fmtGp(myWin.amount)} GP${myWin.handName ? ` (${myWin.handName})` : ""}!`);
+                            } else {
+                                playCasinoSound("win", mutedRef.current);
+                                setBigWinText(null);
+                            }
+                        }
+                    } else if (hs.phase === "preflop") {
+                        setBigWinText(null);
+                    }
                     setHoldemState(hs);
                 }
             } else if (d.game === "threecard") {
@@ -501,11 +602,74 @@ export function GambaArenaModal() {
                     tcpSeenRef.current = diff.nextSeen;
                     tcpSeqRef.current = diff.nextSeq;
                     setTcpAnims(diff.anims);
+                    let anyNew = false;
+                    diff.anims.forEach((a) => { if (a.kind !== "none") anyNew = true; });
+                    if (anyNew) playCasinoSound("card", mutedRef.current);
+                    if (ts.phase === "settled") {
+                        const wager = (Number(ts.ante) || 0) + (Number(ts.pairPlus) || 0) + (Number(ts.playBet) || 0);
+                        const payout = Number(ts.payout) || 0;
+                        if (payout > wager) {
+                            const net = payout - wager;
+                            if (isBigWin(net, wager)) {
+                                playCasinoSound("bigWin", mutedRef.current);
+                                setBigWinText(`🎉 BIG WIN! +${fmtGp(net)} GP in Three Card Poker!`);
+                            } else {
+                                playCasinoSound("win", mutedRef.current);
+                                setBigWinText(null);
+                            }
+                        } else {
+                            setBigWinText(null);
+                        }
+                    } else if (ts.phase === "decision") {
+                        setBigWinText(null);
+                    }
                     setTcpState(ts);
                 }
             } else if (d.game === "dice") {
                 setGame("dice");
-                if (d.state) setDiceState(d.state);
+                if (d.state) {
+                    const nextDice = d.state;
+                    if (d.type === "state" && nextDice.lastRoll) {
+                        clearDiceTimer();
+                        const dur = DICE_ROLL_DURATION_MS[animSpeedRef.current];
+                        playCasinoSound("dice", mutedRef.current);
+                        if (dur <= 0) {
+                            setDiceDisplayNum(nextDice.lastRoll.roll);
+                            setDiceState(nextDice);
+                            setDiceRolling(false);
+                        } else {
+                            pendingDiceRef.current = { kind: "house", state: nextDice };
+                            setDiceRolling(true);
+                            const start = performance.now();
+                            diceTimerRef.current = window.setInterval(() => {
+                                const elapsed = performance.now() - start;
+                                if (elapsed >= dur) {
+                                    clearDiceTimer();
+                                    setDiceDisplayNum(nextDice.lastRoll.roll);
+                                    setDiceState(nextDice);
+                                    setDiceRolling(false);
+                                    if (nextDice.lastRoll.win) {
+                                        const net = nextDice.lastRoll.payout - nextDice.lastRoll.bet;
+                                        if (isBigWin(net, nextDice.lastRoll.bet)) {
+                                            playCasinoSound("bigWin", mutedRef.current);
+                                            setBigWinText(`🎉 BIG WIN! +${fmtGp(net)} GP (Roll ${nextDice.lastRoll.roll})!`);
+                                        } else {
+                                            playCasinoSound("win", mutedRef.current);
+                                            setBigWinText(null);
+                                        }
+                                    } else {
+                                        setBigWinText(null);
+                                    }
+                                } else {
+                                    setDiceDisplayNum(Math.floor(Math.random() * 100) + 1);
+                                }
+                            }, 60);
+                        }
+                    } else {
+                        setDiceState(nextDice);
+                        if (nextDice.lastRoll) setDiceDisplayNum(nextDice.lastRoll.roll);
+                    }
+                }
             } else if (d.game === "flower_poker") {
                 setGame("flower_poker");
                 if (typeof d.seeds === "number") setFpSeeds(d.seeds);
@@ -522,7 +686,50 @@ export function GambaArenaModal() {
                 setChallengeRole(d.role === "target" ? "target" : "challenger");
             } else if (d.game === "challenge_result") {
                 setGame("challenge_result");
-                setChallengeData(d.challenge || null);
+                const ch = d.challenge || null;
+                setChallengeData(ch);
+                if (ch?.game === "dice" && ch.result) {
+                    clearDiceTimer();
+                    const dur = DICE_ROLL_DURATION_MS[animSpeedRef.current];
+                    playCasinoSound("dice", mutedRef.current);
+                    if (dur <= 0) {
+                        setPvpDiceDisplay({ a: ch.result.rollA, b: ch.result.rollB, rolling: false });
+                        setDiceRolling(false);
+                    } else {
+                        pendingDiceRef.current = { kind: "pvp", rollA: ch.result.rollA, rollB: ch.result.rollB };
+                        setDiceRolling(true);
+                        const start = performance.now();
+                        diceTimerRef.current = window.setInterval(() => {
+                            if (performance.now() - start >= dur) {
+                                clearDiceTimer();
+                                setPvpDiceDisplay({ a: ch.result.rollA, b: ch.result.rollB, rolling: false });
+                                setDiceRolling(false);
+                                playCasinoSound("win", mutedRef.current);
+                            } else {
+                                setPvpDiceDisplay({
+                                    a: Math.floor(Math.random() * 100) + 1,
+                                    b: Math.floor(Math.random() * 100) + 1,
+                                    rolling: true,
+                                });
+                            }
+                        }, 60);
+                    }
+                }
+            } else if (d.game === "challenge_board") {
+                setGame("challenge_board");
+                if (Array.isArray(d.listings)) setBoardListings(d.listings);
+                if (typeof d.inZone === "boolean") setBoardInZone(d.inZone);
+            } else if (d.game === "cashier") {
+                setGame("cashier");
+                if (typeof d.seeds === "number") setCashierSeeds(d.seeds);
+            } else if (d.game === "spectate") {
+                setGame("spectate");
+                if (Array.isArray(d.feed)) setSpectateFeed(d.feed);
+                if (d.holdem) {
+                    holdemTurnRecvAt.current = Date.now();
+                    setNowMs(Date.now());
+                    setHoldemState(d.holdem);
+                }
             }
         });
         return unsub;
@@ -567,7 +774,15 @@ export function GambaArenaModal() {
         challenge_setup: `⚔ Challenge ${challengeTarget}`,
         challenge_pending: "⚔ PvP Casino Challenge",
         challenge_result: "⚔ Challenge Result",
+        challenge_board: "📋 Emir's Arena — Open Challenge Board",
+        cashier: "🪙 Emir's Arena — Casino Cashier",
+        spectate: "👁 Emir's Arena — Live Spectate",
     };
+
+    const holdemTurnLeftSec = holdemState && typeof holdemState.turnMsLeft === "number" && holdemState.turnMsLeft > 0
+        ? Math.max(0, Math.ceil((holdemState.turnMsLeft - (nowMs - holdemTurnRecvAt.current)) / 1000))
+        : 0;
+    const holdemTimerUrgent = holdemTurnLeftSec > 0 && holdemTurnLeftSec <= 5;
 
     const betSelector = (label = "Bet / Buy-In") => (
         <div style={{ marginTop: 12 }}>
@@ -645,6 +860,30 @@ export function GambaArenaModal() {
                         >
                             {animSpeedLabel(animSpeed)}
                         </button>
+                        <button
+                            type="button"
+                            onClick={toggleMute}
+                            title={muted ? "Unmute casino sounds" : "Mute casino sounds"}
+                            style={{
+                                padding: "5px 9px", borderRadius: 6,
+                                border: "1px solid #8a6d3b", background: muted ? "#4a1c1c" : "#251c12",
+                                color: "#ffd966", fontSize: 12, fontWeight: 700, cursor: "pointer",
+                            }}
+                        >
+                            {muted ? "🔇" : "🔊"}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setShowInfo((v) => !v)}
+                            style={{
+                                padding: "5px 9px", borderRadius: 6,
+                                border: `1px solid ${showInfo ? "#ffd966" : "#8a6d3b"}`,
+                                background: showInfo ? "#4e3914" : "#251c12",
+                                color: "#ffd966", fontSize: 11, fontWeight: 700, cursor: "pointer",
+                            }}
+                        >
+                            Stats & Limits
+                        </button>
                         <div style={{ textAlign: "right", fontSize: 12 }}>
                             <div style={{ color: "#ffd966", fontWeight: 700 }}>Balance: {fmtGp(balance.totalGp)} GP</div>
                             <div style={{ fontSize: 11, color: "#b7a685" }}>Coins: {fmtGp(balance.coins)} · Plat: {balance.platinum.toLocaleString("en-US")}</div>
@@ -655,6 +894,34 @@ export function GambaArenaModal() {
                         }}>×</button>
                     </div>
                 </div>
+
+                {showInfo ? (
+                    <CasinoInfoDrawer
+                        profile={profile}
+                        history={historyData}
+                        onRequestHistory={(scope) => sendGamba({ action: "stats_history", scope })}
+                        onSetLossLimit={(limitGp) => sendGamba({ action: "set_loss_limit", limitGp })}
+                        onSetPause={(minutes) => sendGamba({ action: "set_pause", minutes })}
+                        onClose={() => setShowInfo(false)}
+                    />
+                ) : null}
+
+                {bigWinText ? (
+                    <div style={{
+                        margin: "10px 18px 0", padding: "10px 14px", borderRadius: 8, textAlign: "center",
+                        background: "linear-gradient(90deg, rgba(184,134,11,0.45) 0%, rgba(46,125,50,0.55) 50%, rgba(184,134,11,0.45) 100%)",
+                        border: "2px solid #ffd966", color: "#fff8e1", fontWeight: 800, fontSize: 16,
+                        animation: animSpeed !== "instant" ? "valBigWinBanner 450ms ease-out" : "none",
+                    }}>
+                        {bigWinText}
+                    </div>
+                ) : null}
+
+                {notice ? (
+                    <div style={{ margin: "10px 18px 0", padding: "7px 12px", borderRadius: 6, background: "rgba(46,125,50,0.28)", border: "1px solid #66bb6a", color: "#d7ffd9", fontSize: 12 }}>
+                        {notice}
+                    </div>
+                ) : null}
 
                 {error ? (
                     <div style={{
@@ -684,7 +951,20 @@ export function GambaArenaModal() {
                                     >
                                         🪙 Pot: {fmtGp(holdemState.pot)} GP
                                     </span>
-                                    <span>Phase: <b>{String(holdemState.phase || "").toUpperCase()}</b></span>
+                                    <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                                        <span>Phase: <b>{String(holdemState.phase || "").toUpperCase()}</b></span>
+                                        {holdemTurnLeftSec > 0 ? (
+                                            <span style={{
+                                                padding: "2px 8px", borderRadius: 999, fontWeight: 800, fontSize: 12,
+                                                background: holdemTimerUrgent ? "rgba(211,47,47,0.85)" : "rgba(0,0,0,0.45)",
+                                                border: `1px solid ${holdemTimerUrgent ? "#ff8a80" : "#ffd966"}`,
+                                                color: holdemTimerUrgent ? "#fff" : "#ffd966",
+                                                animation: holdemTimerUrgent ? "valTimerUrgent 700ms ease-in-out infinite" : "none",
+                                            }}>
+                                                ⏱ {holdemTurnLeftSec}s
+                                            </span>
+                                        ) : null}
+                                    </span>
                                 </div>
                                 {holdemState.phase === "showdown" && Array.isArray(holdemState.winners) && holdemState.winners.length > 0 ? (
                                     <div
@@ -925,10 +1205,26 @@ export function GambaArenaModal() {
                                 background: "radial-gradient(ellipse at center, #1f3a5c 0%, #101e30 100%)",
                                 border: "2px solid #8a6d3b", borderRadius: 10, padding: 18, textAlign: "center",
                             }}>
-                                <div style={{ fontSize: 48, fontWeight: 900, color: diceState.lastRoll ? (diceState.lastRoll.win ? "#66bb6a" : "#ef5350") : "#ffd966" }}>
-                                    {diceState.lastRoll ? diceState.lastRoll.roll : "55+"}
+                                <div
+                                    key={diceRolling ? "rolling" : `rolled-${diceDisplayNum}`}
+                                    style={{
+                                        fontSize: 52, fontWeight: 900,
+                                        color: diceRolling ? "#ffd966" : diceState.lastRoll ? (diceState.lastRoll.win ? "#66bb6a" : "#ef5350") : "#ffd966",
+                                        animation: diceRolling ? "valDiceRoll 300ms ease-in-out infinite" : "none",
+                                    }}
+                                >
+                                    {diceDisplayNum !== null ? diceDisplayNum : (diceState.lastRoll ? diceState.lastRoll.roll : "55+")}
                                 </div>
-                                <div style={{ fontSize: 14, marginTop: 6, color: "#ffd966" }}>{diceState.message}</div>
+                                <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 10, marginTop: 6 }}>
+                                    <span style={{ fontSize: 14, color: "#ffd966" }}>
+                                        {diceRolling ? "Rolling 1–100…" : diceState.message}
+                                    </span>
+                                    {diceRolling ? (
+                                        <button type="button" onClick={skipDiceRoll} style={{ padding: "3px 9px", borderRadius: 6, border: "1px solid #ffd966", background: "#4e3914", color: "#fff3c4", fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
+                                            Skip ⏭
+                                        </button>
+                                    ) : null}
+                                </div>
                                 {(diceState.history || []).length > 0 ? (
                                     <div style={{ display: "flex", gap: 6, justifyContent: "center", flexWrap: "wrap", marginTop: 12 }}>
                                         {diceState.history.slice(0, 10).map((h: any, i: number) => (
@@ -943,9 +1239,17 @@ export function GambaArenaModal() {
                             </div>
                             {betSelector("Dice Wager")}
                             <div style={{ marginTop: 12 }}>
-                                <button type="button" onClick={() => sendGamba({ action: "dice_roll", bet: betAmount })} style={btnStyle(true, "#b8860b", "#8b6508", "#d4af37")}>
-                                    Roll 55x2 ({fmtGp(betAmount)} GP)
-                                </button>
+                                <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                                    <button type="button" disabled={diceRolling} onClick={() => sendGamba({ action: "dice_roll", bet: betAmount })} style={btnStyle(!diceRolling, "#b8860b", "#8b6508", "#d4af37")}>
+                                        {diceRolling ? "Rolling…" : `Roll 55x2 (${fmtGp(betAmount)} GP)`}
+                                    </button>
+                                    <button type="button" onClick={() => sendGamba({ action: "board_open" })} style={btnStyle(true, "#1976d2", "#0d47a1", "#64b5f6")}>
+                                        Open Challenge Board
+                                    </button>
+                                    <button type="button" onClick={() => sendGamba({ action: "spectate_open" })} style={btnStyle(true, "#4e4436", "#2e2820", "#8a6d3b")}>
+                                        Live Spectate
+                                    </button>
+                                </div>
                             </div>
                         </div>
                     ) : null}
@@ -1046,11 +1350,159 @@ export function GambaArenaModal() {
                                         revealKey={`pvp-${challengeData.id}`}
                                     />
                                 </div>
+                            ) : challengeData.game === "dice" && pvpDiceDisplay ? (
+                                <div style={{ textAlign: "center", padding: 14, borderRadius: 8, background: "rgba(16,30,48,0.65)", border: "1px solid #8a6d3b", marginBottom: 12 }}>
+                                    <div style={{ display: "flex", justifyContent: "space-around", alignItems: "center", gap: 16 }}>
+                                        <div>
+                                            <div style={{ fontSize: 12, color: "#90caf9" }}>{challengeData.challengerName}</div>
+                                            <div style={{ fontSize: 40, fontWeight: 900, color: "#ffd966", animation: pvpDiceDisplay.rolling ? "valDiceRoll 300ms ease-in-out infinite" : "none" }}>{pvpDiceDisplay.a}</div>
+                                        </div>
+                                        <div style={{ fontSize: 18, color: "#cbb790", fontWeight: 800 }}>VS</div>
+                                        <div>
+                                            <div style={{ fontSize: 12, color: "#ffd966" }}>{challengeData.targetName}</div>
+                                            <div style={{ fontSize: 40, fontWeight: 900, color: "#ffd966", animation: pvpDiceDisplay.rolling ? "valDiceRoll 300ms ease-in-out infinite" : "none" }}>{pvpDiceDisplay.b}</div>
+                                        </div>
+                                    </div>
+                                    <div style={{ marginTop: 8, fontSize: 14, color: "#fff8e1" }}>
+                                        {pvpDiceDisplay.rolling ? "Rolling PvP Dice…" : challengeData.result.message}
+                                    </div>
+                                    {pvpDiceDisplay.rolling ? (
+                                        <button type="button" onClick={skipDiceRoll} style={{ marginTop: 8, padding: "4px 10px", borderRadius: 6, border: "1px solid #ffd966", background: "#4e3914", color: "#fff3c4", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>
+                                            Skip ⏭
+                                        </button>
+                                    ) : null}
+                                </div>
                             ) : (
                                 <div style={{ fontSize: 14, marginBottom: 14, textAlign: "center" }}>{challengeData.result.message}</div>
                             )}
                             <div style={{ textAlign: "center" }}>
                                 <button type="button" onClick={close} style={btnStyle(true, "#b8860b", "#8b6508", "#d4af37")}>Close</button>
+                            </div>
+                        </div>
+                    ) : null}
+
+                    {/* OPEN CHALLENGE BOARD */}
+                    {game === "challenge_board" ? (
+                        <div>
+                            <div style={{ padding: 12, borderRadius: 8, background: "rgba(0,0,0,0.32)", border: "1px solid #594526", marginBottom: 12 }}>
+                                <div style={{ fontSize: 13, color: "#ffd966", fontWeight: 700, marginBottom: 6 }}>
+                                    Post an Open PvP Challenge (0% Fee · Server-Escrowed)
+                                </div>
+                                {!boardInZone ? (
+                                    <div style={{ fontSize: 12, color: "#ff8a80", marginBottom: 6 }}>
+                                        Step into the front courtyard Challenge Zone to post or accept open challenges.
+                                    </div>
+                                ) : null}
+                                <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
+                                    <button type="button" onClick={() => setBoardGame("dice")} style={btnStyle(true, boardGame === "dice" ? "#b8860b" : "#3a3022", boardGame === "dice" ? "#8b6508" : "#241d14", "#ffd966")}>PvP Dice (1–100)</button>
+                                    <button type="button" onClick={() => setBoardGame("flower_poker")} style={btnStyle(true, boardGame === "flower_poker" ? "#2e7d32" : "#3a3022", boardGame === "flower_poker" ? "#1b5e20" : "#241d14", "#66bb6a")}>PvP Flower Poker (5 Seeds)</button>
+                                </div>
+                                {betSelector("Stake (each player)")}
+                                <div style={{ marginTop: 10 }}>
+                                    <button type="button" disabled={!boardInZone} onClick={() => sendGamba({ action: "board_post", game: boardGame, bet: betAmount })} style={btnStyle(boardInZone, "#2e7d32", "#1b5e20", "#4caf50")}>
+                                        Post {boardGame === "dice" ? "Dice" : "Flower Poker"} Challenge ({fmtGp(betAmount)} GP)
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div style={{ fontSize: 13, color: "#ffd966", fontWeight: 700, marginBottom: 6 }}>
+                                Active Open Challenges ({boardListings.length})
+                            </div>
+                            {boardListings.length === 0 ? (
+                                <div style={{ fontSize: 12, color: "#9c8c6c", padding: 10 }}>No open challenges right now. Post one above!</div>
+                            ) : (
+                                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                                    {boardListings.map((item) => (
+                                        <div key={item.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 12px", borderRadius: 7, background: "rgba(0,0,0,0.35)", border: "1px solid #594526", flexWrap: "wrap", gap: 8 }}>
+                                            <div>
+                                                <b style={{ color: "#ffd966" }}>{item.posterName}</b> · {item.game === "dice" ? "🎲 PvP Dice" : "✿ PvP Flower Poker"} · Stake: <b>{fmtGp(item.bet)} GP</b> (Pot: {fmtGp(item.bet * 2)} GP)
+                                            </div>
+                                            <div style={{ display: "flex", gap: 6 }}>
+                                                <button type="button" disabled={!boardInZone} onClick={() => sendGamba({ action: "board_accept", listingId: item.id })} style={btnStyle(boardInZone, "#2e7d32", "#1b5e20", "#4caf50")}>Accept</button>
+                                                <button type="button" onClick={() => sendGamba({ action: "board_cancel", listingId: item.id })} style={btnStyle(true, "#c62828", "#8e0000", "#e57373")}>Cancel Mine</button>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    ) : null}
+
+                    {/* BETTER CASINO CASHIER */}
+                    {game === "cashier" ? (
+                        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12 }}>
+                                <div style={{ padding: 12, borderRadius: 8, background: "rgba(0,0,0,0.32)", border: "1px solid #594526" }}>
+                                    <div style={{ color: "#ffd966", fontWeight: 700, marginBottom: 6 }}>Coins → Platinum Tokens (1,000 GP = 1 Token)</div>
+                                    <div style={{ fontSize: 11, color: "#cbb790", marginBottom: 6 }}>Available Coins: <b>{fmtGp(balance.coins)} GP</b></div>
+                                    <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                                        <input value={cashierCoinsToPlatText} onChange={(e) => setCashierCoinsToPlatText(e.target.value)} placeholder="Tokens" style={{ flex: 1, padding: "6px 8px", borderRadius: 6, border: "1px solid #8a6d3b", background: "#140f0a", color: "#ffd966", fontWeight: 700 }} />
+                                        <button type="button" onClick={() => sendGamba({ action: "cashier_coins_to_plat", tokens: Math.floor(Number(cashierCoinsToPlatText) || 0) })} style={btnStyle(true, "#b8860b", "#8b6508", "#d4af37")}>Convert</button>
+                                    </div>
+                                </div>
+
+                                <div style={{ padding: 12, borderRadius: 8, background: "rgba(0,0,0,0.32)", border: "1px solid #594526" }}>
+                                    <div style={{ color: "#ffd966", fontWeight: 700, marginBottom: 6 }}>Platinum Tokens → Coins (1 Token = 1,000 GP)</div>
+                                    <div style={{ fontSize: 11, color: "#cbb790", marginBottom: 6 }}>Available Tokens: <b>{balance.platinum.toLocaleString("en-US")}</b></div>
+                                    <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                                        <input value={cashierPlatToCoinsText} onChange={(e) => setCashierPlatToCoinsText(e.target.value)} placeholder="Tokens" style={{ flex: 1, padding: "6px 8px", borderRadius: 6, border: "1px solid #8a6d3b", background: "#140f0a", color: "#ffd966", fontWeight: 700 }} />
+                                        <button type="button" onClick={() => sendGamba({ action: "cashier_plat_to_coins", tokens: Math.floor(Number(cashierPlatToCoinsText) || 0) })} style={btnStyle(true, "#1976d2", "#0d47a1", "#64b5f6")}>Convert</button>
+                                    </div>
+                                </div>
+
+                                <div style={{ padding: 12, borderRadius: 8, background: "rgba(0,0,0,0.32)", border: "1px solid #594526" }}>
+                                    <div style={{ color: "#ffd966", fontWeight: 700, marginBottom: 6 }}>Buy Mithril Seeds (1,000 GP each)</div>
+                                    <div style={{ fontSize: 11, color: "#cbb790", marginBottom: 6 }}>In Inventory: <b>{cashierSeeds.toLocaleString("en-US")}</b> (max 10,000/purchase)</div>
+                                    <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                                        <input value={cashierSeedQtyText} onChange={(e) => setCashierSeedQtyText(e.target.value)} placeholder="Qty" style={{ flex: 1, padding: "6px 8px", borderRadius: 6, border: "1px solid #8a6d3b", background: "#140f0a", color: "#ffd966", fontWeight: 700 }} />
+                                        <button type="button" onClick={() => sendGamba({ action: "cashier_buy_seeds", qty: Math.floor(Number(cashierSeedQtyText) || 0) })} style={btnStyle(true, "#2e7d32", "#1b5e20", "#4caf50")}>Buy Seeds</button>
+                                    </div>
+                                </div>
+
+                                <div style={{ padding: 12, borderRadius: 8, background: "rgba(0,0,0,0.32)", border: "1px solid #594526" }}>
+                                    <div style={{ color: "#ffd966", fontWeight: 700, marginBottom: 6 }}>Collect Pending GP</div>
+                                    <div style={{ fontSize: 12, color: (balance.pendingGp || 0) > 0 ? "#7CFC8A" : "#9c8c6c", marginBottom: 8 }}>
+                                        Pending Payouts: <b>{fmtGp(balance.pendingGp || 0)} GP</b>
+                                    </div>
+                                    <button type="button" disabled={!(balance.pendingGp && balance.pendingGp > 0)} onClick={() => sendGamba({ action: "cashier_claim_pending" })} style={btnStyle(Boolean(balance.pendingGp && balance.pendingGp > 0), "#2e7d32", "#1b5e20", "#4caf50")}>
+                                        Collect Pending GP
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    ) : null}
+
+                    {/* LIVE SPECTATE FEED (Dice, Flower Poker & Hold'em — never reveals hidden cards) */}
+                    {game === "spectate" ? (
+                        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                            {holdemState ? (
+                                <div style={{ padding: 12, borderRadius: 8, background: "radial-gradient(ellipse at center, #145a32 0%, #0b3b20 100%)", border: "1px solid #8a6d3b" }}>
+                                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 8 }}>
+                                        <b style={{ color: "#ffd966" }}>Live Hold&apos;em Table (Spectating)</b>
+                                        <span>Pot: <b>{fmtGp(holdemState.pot)} GP</b> · Phase: <b>{String(holdemState.phase || "").toUpperCase()}</b></span>
+                                    </div>
+                                    <div style={{ display: "flex", gap: 6, justifyContent: "center", minHeight: 58, alignItems: "center" }}>
+                                        {(holdemState.community || []).length === 0
+                                            ? <span style={{ color: "#a5c4a8", fontSize: 12 }}>Waiting for flop…</span>
+                                            : holdemState.community.map((c: Card, i: number) => <CardView key={i} card={c} small />)}
+                                    </div>
+                                    <div style={{ textAlign: "center", fontSize: 12, color: "#ffd966", marginTop: 6 }}>{holdemState.message}</div>
+                                </div>
+                            ) : null}
+                            <div>
+                                <div style={{ fontSize: 13, color: "#ffd966", fontWeight: 700, marginBottom: 6 }}>Live Arena Results (Dice, Flower Poker & Poker)</div>
+                                {spectateFeed.length === 0 ? (
+                                    <div style={{ fontSize: 12, color: "#9c8c6c" }}>Waiting for arena results…</div>
+                                ) : (
+                                    <div style={{ display: "flex", flexDirection: "column", gap: 5, maxHeight: 220, overflowY: "auto" }}>
+                                        {spectateFeed.map((ev, i) => (
+                                            <div key={i} style={{ padding: "6px 10px", borderRadius: 6, background: "rgba(0,0,0,0.32)", border: "1px solid rgba(255,217,102,0.18)", fontSize: 12 }}>
+                                                <span style={{ color: "#b7a685" }}>[{new Date(ev.ts).toLocaleTimeString()}]</span>{" "}
+                                                <b style={{ color: "#ffd966" }}>{ev.game}:</b> {ev.summary}
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
                             </div>
                         </div>
                     ) : null}

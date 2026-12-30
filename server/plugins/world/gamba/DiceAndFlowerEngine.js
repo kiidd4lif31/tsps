@@ -16,10 +16,10 @@ const MAX_CLIENT_FLOWER_ROUNDS = 4;
 // All tiles verified walkable in the rev-243 cache inside CHALLENGE_ZONE (x=3353..3386, y=3256..3270),
 // keeping the entrance (x=3364..3370), center walkway, and Wheel of Fortune (3367, 3265) clear.
 const FLOWER_LANES = Object.freeze([
-  Object.freeze({ id: 1, name: "Lane 1 (West-North)", rowA: Object.freeze({ x: 3355, y: 3265 }), rowB: Object.freeze({ x: 3355, y: 3264 }), z: 0, dx: 1, dy: 0 }),
-  Object.freeze({ id: 2, name: "Lane 2 (West-South)", rowA: Object.freeze({ x: 3358, y: 3263 }), rowB: Object.freeze({ x: 3358, y: 3262 }), z: 0, dx: 1, dy: 0 }),
-  Object.freeze({ id: 3, name: "Lane 3 (East-North)", rowA: Object.freeze({ x: 3375, y: 3266 }), rowB: Object.freeze({ x: 3375, y: 3265 }), z: 0, dx: 1, dy: 0 }),
-  Object.freeze({ id: 4, name: "Lane 4 (East-South)", rowA: Object.freeze({ x: 3375, y: 3260 }), rowB: Object.freeze({ x: 3375, y: 3259 }), z: 0, dx: 1, dy: 0 }),
+  Object.freeze({ id: 1, name: "Courtyard West Outer", rowA: Object.freeze({ x: 3361, y: 3270 }), rowB: Object.freeze({ x: 3362, y: 3270 }), z: 0, dx: 0, dy: -1 }),
+  Object.freeze({ id: 2, name: "Courtyard West Inner", rowA: Object.freeze({ x: 3363, y: 3270 }), rowB: Object.freeze({ x: 3364, y: 3270 }), z: 0, dx: 0, dy: -1 }),
+  Object.freeze({ id: 3, name: "Courtyard East Inner", rowA: Object.freeze({ x: 3370, y: 3270 }), rowB: Object.freeze({ x: 3371, y: 3270 }), z: 0, dx: 0, dy: -1 }),
+  Object.freeze({ id: 4, name: "Courtyard East Outer", rowA: Object.freeze({ x: 3372, y: 3270 }), rowB: Object.freeze({ x: 3373, y: 3270 }), z: 0, dx: 0, dy: -1 }),
 ]);
 
 // Exact rev-243 flower weights and ground objects matching server/plugins/items/MithrilSeeds.plugin.js
@@ -819,9 +819,298 @@ function serializeChallenge(ch) {
   };
 }
 
+// ---- Open Challenge Board (Dice & Flower Poker, zone-gated & server-escrowed) ----
+
+const BOARD_MAX_LISTINGS = 20;
+const BOARD_EXPIRY_MS = 180_000; // 3 minutes
+const openBoardListings = new Map(); // id -> { id, game, bet, poster, posterKey, posterName, createdAt, expiresAt }
+let nextBoardId = 1;
+
+function serializeBoardListing(item) {
+  return {
+    id: item.id,
+    game: item.game,
+    bet: item.bet,
+    posterName: item.posterName,
+    createdAt: item.createdAt,
+    expiresAt: item.expiresAt,
+  };
+}
+
+function purgeExpiredBoardListings(nowMs = Date.now()) {
+  const expired = [];
+  for (const [id, item] of openBoardListings.entries()) {
+    if (item.expiresAt <= nowMs) {
+      openBoardListings.delete(id);
+      challengeEscrow.delete(`board:${id}`);
+      Currency.payoutGpSafe(item.poster, item.bet);
+      expired.push(item);
+    }
+  }
+  if (expired.length > 0) EscrowLedger.sync();
+  return expired;
+}
+
+function listBoardChallenges(nowMs = Date.now()) {
+  purgeExpiredBoardListings(nowMs);
+  return Array.from(openBoardListings.values()).map(serializeBoardListing);
+}
+
+function postBoardChallenge(poster, { game, bet, inZoneCheck } = {}) {
+  purgeExpiredBoardListings();
+  if (!poster) return { ok: false, error: "Invalid player." };
+  if (game !== "dice" && game !== "flower_poker") {
+    return { ok: false, error: "Board game must be Dice or Flower Poker." };
+  }
+  if (typeof inZoneCheck === "function" && !inZoneCheck(poster)) {
+    return { ok: false, error: "You must be inside the Casino Challenge Zone to post an open challenge." };
+  }
+  const check = Currency.validateBet(bet);
+  if (!check.ok) return check;
+
+  const posterKey = Currency.playerKey(poster);
+  for (const existing of openBoardListings.values()) {
+    if (existing.posterKey === posterKey) {
+      return { ok: false, error: "You already have an open challenge on the board. Cancel it first." };
+    }
+  }
+  if (openBoardListings.size >= BOARD_MAX_LISTINGS) {
+    return { ok: false, error: "The challenge board is full (max 20 open listings)." };
+  }
+  if (game === "flower_poker" && !hasMithrilSeeds(poster, SEEDS_PER_GAME)) {
+    return { ok: false, error: `You need ${SEEDS_PER_GAME} Mithril seeds to post a Flower Poker challenge.` };
+  }
+
+  // Escrow poster's bet immediately so they cannot spend/drop it before someone accepts
+  const spend = Currency.deductBet(poster, check.bet);
+  if (!spend.ok) return spend;
+
+  const id = nextBoardId++;
+  const now = Date.now();
+  const item = {
+    id,
+    game,
+    bet: check.bet,
+    poster,
+    posterKey,
+    posterName: String(poster.getUsername?.() ?? poster.getName?.() ?? "Player"),
+    createdAt: now,
+    expiresAt: now + BOARD_EXPIRY_MS,
+  };
+  openBoardListings.set(id, item);
+  challengeEscrow.set(`board:${id}`, {
+    game: game === "dice" ? "board_dice" : "board_flower",
+    a: posterKey,
+    b: "",
+    bet: check.bet,
+  });
+  EscrowLedger.sync();
+
+  return { ok: true, listing: serializeBoardListing(item) };
+}
+
+function cancelBoardChallenge(player, rawId, reason = "Cancelled.") {
+  const id = Number(rawId);
+  const item = openBoardListings.get(id);
+  if (!item) return { ok: false, error: "Open challenge not found or already taken." };
+  const key = Currency.playerKey(player);
+  if (item.posterKey !== key) return { ok: false, error: "You can only cancel your own listing." };
+
+  openBoardListings.delete(id);
+  challengeEscrow.delete(`board:${id}`);
+  Currency.payoutGpSafe(item.poster, item.bet);
+  EscrowLedger.sync();
+  return { ok: true, listing: serializeBoardListing(item), reason };
+}
+
+function cancelBoardChallengesFor(player, reason = "Left zone.") {
+  const key = Currency.playerKey(player);
+  const removed = [];
+  for (const [id, item] of openBoardListings.entries()) {
+    if (item.posterKey === key) {
+      openBoardListings.delete(id);
+      challengeEscrow.delete(`board:${id}`);
+      Currency.payoutGpSafe(item.poster, item.bet);
+      removed.push({ listing: serializeBoardListing(item), reason });
+    }
+  }
+  if (removed.length > 0) EscrowLedger.sync();
+  return removed;
+}
+
+function acceptBoardChallenge(acceptor, rawId, {
+  inZoneCheck,
+  core = null,
+  despawnMs = FLOWER_DESPAWN_MS,
+  revealStepMs = FLOWER_REVEAL_STEP_MS,
+  replantPauseMs = FLOWER_REPLANT_PAUSE_MS,
+} = {}) {
+  purgeExpiredBoardListings();
+  const id = Number(rawId);
+  const item = openBoardListings.get(id);
+  if (!item) return { ok: false, error: "Open challenge not found or expired." };
+
+  const acceptorKey = Currency.playerKey(acceptor);
+  if (acceptorKey === item.posterKey) {
+    return { ok: false, error: "You cannot accept your own open challenge." };
+  }
+  if (typeof inZoneCheck === "function") {
+    if (!inZoneCheck(acceptor)) {
+      return { ok: false, error: "You must be inside the Casino Challenge Zone to accept." };
+    }
+    if (!inZoneCheck(item.poster)) {
+      openBoardListings.delete(id);
+      challengeEscrow.delete(`board:${id}`);
+      Currency.payoutGpSafe(item.poster, item.bet);
+      EscrowLedger.sync();
+      return { ok: false, error: `${item.posterName} left the Challenge Zone; listing refunded.` };
+    }
+  }
+
+  if (item.game === "flower_poker") {
+    if (!hasMithrilSeeds(item.poster, SEEDS_PER_GAME)) {
+      openBoardListings.delete(id);
+      challengeEscrow.delete(`board:${id}`);
+      Currency.payoutGpSafe(item.poster, item.bet);
+      EscrowLedger.sync();
+      return { ok: false, error: `${item.posterName} no longer has ${SEEDS_PER_GAME} Mithril seeds; listing refunded.` };
+    }
+    if (!hasMithrilSeeds(acceptor, SEEDS_PER_GAME)) {
+      return { ok: false, error: `You need ${SEEDS_PER_GAME} Mithril seeds to accept a Flower Poker challenge.` };
+    }
+  }
+
+  const spendB = Currency.deductBet(acceptor, item.bet);
+  if (!spendB.ok) return spendB;
+
+  // Claim listing atomically (poster's bet is already escrowed)
+  openBoardListings.delete(id);
+  challengeEscrow.delete(`board:${id}`);
+
+  const chId = nextChallengeId++;
+  const acceptorName = String(acceptor.getUsername?.() ?? acceptor.getName?.() ?? "Player");
+  const ch = {
+    id: chId,
+    game: item.game,
+    bet: item.bet,
+    challenger: item.poster,
+    challengerKey: item.posterKey,
+    challengerName: item.posterName,
+    target: acceptor,
+    targetKey: acceptorKey,
+    targetName: acceptorName,
+    createdAt: Date.now(),
+    status: "settled",
+    result: null,
+  };
+
+  const pot = item.bet * 2; // 0% PvP fee
+  let result;
+
+  if (item.game === "dice") {
+    let rollA;
+    let rollB;
+    let rerolls = 0;
+    const maxRerolls = 20;
+    do {
+      rollA = rollD100();
+      rollB = rollD100();
+      if (rollA === rollB) rerolls++;
+    } while (rollA === rollB && rerolls < maxRerolls);
+    const winner = rollA >= rollB ? ch.challenger : ch.target;
+    const winnerKey = Currency.playerKey(winner);
+    const winnerName = winner === ch.challenger ? ch.challengerName : ch.targetName;
+    Currency.payoutGpSafe(winner, pot);
+    result = {
+      game: "dice",
+      bet: item.bet,
+      pot,
+      winnerKey,
+      winnerName,
+      rollA,
+      rollB,
+      rerolls,
+      message: `${ch.challengerName} rolled ${rollA} vs ${ch.targetName}'s ${rollB}${rerolls ? ` (${rerolls} tie reroll${rerolls > 1 ? "s" : ""})` : ""} — ${winnerName} wins ${Currency.fmtGp(pot)} GP!`,
+    };
+  } else {
+    consumeMithrilSeeds(ch.challenger, SEEDS_PER_GAME);
+    consumeMithrilSeeds(ch.target, SEEDS_PER_GAME);
+    let handA;
+    let handB;
+    let replants = 0;
+    const maxReplants = 12;
+    const allRounds = [];
+    do {
+      handA = evaluateFlowerHand(plantFiveFlowers());
+      handB = evaluateFlowerHand(plantFiveFlowers());
+      const tie = handA.rank === handB.rank;
+      allRounds.push({ round: allRounds.length + 1, challengerHand: handA, targetHand: handB, tie });
+      if (tie) replants++;
+    } while (handA.rank === handB.rank && replants < maxReplants);
+
+    const { rounds: clientRounds, truncated: roundsTruncated } = capFlowerRounds(allRounds);
+    const winner = handA.rank >= handB.rank ? ch.challenger : ch.target;
+    const winnerKey = Currency.playerKey(winner);
+    const winnerName = winner === ch.challenger ? ch.challengerName : ch.targetName;
+    Currency.payoutGpSafe(winner, pot);
+
+    const laneState = acquireFlowerLane();
+    const laneBusy = !laneState;
+    if (laneState) {
+      scheduleLaneFlowerReveal({
+        core,
+        laneState,
+        rounds: clientRounds,
+        playerA: ch.challenger,
+        playerB: ch.target,
+        despawnMs,
+        revealStepMs,
+        replantPauseMs,
+      });
+    } else {
+      playPlantAnimation(core, ch.challenger);
+      playPlantAnimation(core, ch.target);
+    }
+
+    result = {
+      game: "flower_poker",
+      bet: item.bet,
+      pot,
+      winnerKey,
+      winnerName,
+      challengerHand: handA,
+      targetHand: handB,
+      replants,
+      rounds: clientRounds,
+      roundsTruncated,
+      lane: laneState ? { id: laneState.lane.id, label: laneState.lane.name } : null,
+      laneBusy,
+      plantAnimationId: PLANT_ANIMATION_ID,
+      message: `${ch.challengerName} (${handA.name}) vs ${ch.targetName} (${handB.name})${replants ? ` (${replants} replant${replants > 1 ? "s" : ""})` : ""} — ${winnerName} wins ${Currency.fmtGp(pot)} GP!`,
+    };
+  }
+
+  ch.result = result;
+  EscrowLedger.sync();
+  return { ok: true, challenge: ch };
+}
+
+function refundAllBoardEscrow() {
+  let refunded = 0;
+  for (const [id, item] of openBoardListings.entries()) {
+    openBoardListings.delete(id);
+    challengeEscrow.delete(`board:${id}`);
+    Currency.payoutGpSafe(item.poster, item.bet);
+    refunded++;
+  }
+  if (refunded > 0) EscrowLedger.sync();
+  return refunded;
+}
+
 function resetAllDiceAndFlowers() {
   diceHistory.clear();
   activeChallenges.clear();
+  openBoardListings.clear();
   challengeEscrow.clear();
   houseEscrow.clear();
   despawnAllFlowers();
@@ -863,6 +1152,13 @@ module.exports = {
   serializeChallenge,
   getActiveChallenges: () => activeChallenges,
   getActiveFlowerCount: () => activeFlowerObjects.size,
+  BOARD_MAX_LISTINGS,
+  listBoardChallenges,
+  postBoardChallenge,
+  cancelBoardChallenge,
+  cancelBoardChallengesFor,
+  acceptBoardChallenge,
+  refundAllBoardEscrow,
   resetAllDiceAndFlowers,
 };
 

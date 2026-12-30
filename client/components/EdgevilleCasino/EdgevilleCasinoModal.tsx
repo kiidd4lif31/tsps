@@ -15,8 +15,13 @@ import {
     computeRouletteSpinFrame,
     computeRouletteSpinTargets,
     ensureCasinoAnimationStyles,
+    isBigWin,
+    loadCasinoMuted,
     nextAnimSpeed,
+    playCasinoSound,
+    saveCasinoMuted,
 } from "./casinoAnimations";
+import { CasinoHistoryPayload, CasinoInfoDrawer, CasinoProfile } from "./CasinoInfoDrawer";
 
 const CHANNEL = "val-casino";
 const MIN_BET = 500_000;
@@ -509,8 +514,25 @@ export function EdgevilleCasinoModal() {
     const [betAmount, setBetAmount] = useState<number>(MIN_BET);
     const [betText, setBetText] = useState<string>("500k");
 
-    // Animation speed preference (shared by Blackjack card deals & Roulette)
+    // Animation speed, mute, profile, history drawer & big-win banner
     const [animSpeed, setAnimSpeed] = useState<AnimSpeed>("normal");
+    const [muted, setMuted] = useState<boolean>(() => loadCasinoMuted());
+    const mutedRef = useRef<boolean>(muted);
+    useEffect(() => { mutedRef.current = muted; }, [muted]);
+    const [profile, setProfile] = useState<CasinoProfile | null>(null);
+    const [historyData, setHistoryData] = useState<CasinoHistoryPayload | null>(null);
+    const [showInfo, setShowInfo] = useState<boolean>(false);
+    const [notice, setNotice] = useState<string | null>(null);
+    const [bigWinText, setBigWinText] = useState<string | null>(null);
+
+    const toggleMute = useCallback(() => {
+        setMuted((prev) => {
+            const next = !prev;
+            saveCasinoMuted(next);
+            sendCasinoAction({ action: "set_mute", muted: next });
+            return next;
+        });
+    }, []);
     const animSpeedRef = useRef<AnimSpeed>("normal");
     useEffect(() => {
         animSpeedRef.current = animSpeed;
@@ -592,6 +614,17 @@ export function EdgevilleCasinoModal() {
                 });
             }
 
+            if (d.profile && typeof d.profile === "object") {
+                setProfile(d.profile as CasinoProfile);
+            }
+            if (d.type === "history" && d.history) {
+                setHistoryData(d.history as CasinoHistoryPayload);
+            }
+            if (typeof d.notice === "string" && d.notice.length > 0) {
+                setNotice(d.notice);
+            } else if (d.type === "state") {
+                setNotice(null);
+            }
             if (typeof d.error === "string" && d.error.length > 0) {
                 setError(d.error);
             } else {
@@ -628,6 +661,23 @@ export function EdgevilleCasinoModal() {
                     bjSeenRef.current = diff.nextSeen;
                     bjSeqRef.current = diff.nextSeq;
                     setBjCardAnims(diff.anims);
+                    let anyNewCard = false;
+                    diff.anims.forEach((a) => { if (a.kind !== "none") anyNewCard = true; });
+                    if (anyNewCard) playCasinoSound("card", mutedRef.current);
+
+                    const mySettled = nextTbl.phase === "settled" ? nextTbl.seats.find((s) => s.isYou) : null;
+                    if (mySettled && mySettled.payout && mySettled.payout > (mySettled.bet || 0)) {
+                        const net = mySettled.payout - (mySettled.bet || 0);
+                        if (isBigWin(net, mySettled.bet || 0)) {
+                            playCasinoSound("bigWin", mutedRef.current);
+                            setBigWinText(`🎉 BIG WIN! +${fmtGp(net)} GP${mySettled.outcome === "blackjack" ? " (BLACKJACK!)" : ""}`);
+                        } else {
+                            playCasinoSound("win", mutedRef.current);
+                            setBigWinText(null);
+                        }
+                    } else if (nextTbl.phase === "playing") {
+                        setBigWinText(null);
+                    }
 
                     setTable(nextTbl);
                 }
@@ -664,6 +714,20 @@ export function EdgevilleCasinoModal() {
                                     setDisplayNumber(target);
                                     setRlState(nextRl);
                                     setIsSpinning(false);
+                                    const sp = nextRl.lastSpin;
+                                    if (sp && sp.payout > (sp.bet || 0)) {
+                                        const wager = sp.bet || 0;
+                                        const net = sp.payout - wager;
+                                        if (isBigWin(net, wager)) {
+                                            playCasinoSound("bigWin", mutedRef.current);
+                                            setBigWinText(`🎉 BIG WIN! +${fmtGp(net)} GP on #${sp.result}!`);
+                                        } else {
+                                            playCasinoSound("win", mutedRef.current);
+                                            setBigWinText(null);
+                                        }
+                                    } else {
+                                        setBigWinText(null);
+                                    }
                                 } else {
                                     spinRafRef.current = window.requestAnimationFrame(step);
                                 }
@@ -1048,6 +1112,39 @@ export function EdgevilleCasinoModal() {
                         >
                             {animSpeedLabel(animSpeed)}
                         </button>
+                        <button
+                            type="button"
+                            onClick={toggleMute}
+                            title={muted ? "Unmute casino sounds" : "Mute casino sounds"}
+                            style={{
+                                padding: "5px 9px",
+                                borderRadius: 6,
+                                border: "1px solid #8a6d3b",
+                                background: muted ? "#4a1c1c" : "#251c12",
+                                color: "#ffd966",
+                                fontSize: 12,
+                                fontWeight: 700,
+                                cursor: "pointer",
+                            }}
+                        >
+                            {muted ? "🔇" : "🔊"}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setShowInfo((v) => !v)}
+                            style={{
+                                padding: "5px 9px",
+                                borderRadius: 6,
+                                border: `1px solid ${showInfo ? "#ffd966" : "#8a6d3b"}`,
+                                background: showInfo ? "#4e3914" : "#251c12",
+                                color: "#ffd966",
+                                fontSize: 11,
+                                fontWeight: 700,
+                                cursor: "pointer",
+                            }}
+                        >
+                            Stats & Limits
+                        </button>
                         <div style={{ textAlign: "right", fontSize: 13 }}>
                             <div style={{ color: "#ffd966", fontWeight: 700 }}>
                                 Balance: {fmtGp(balance.totalGp)} GP
@@ -1078,6 +1175,42 @@ export function EdgevilleCasinoModal() {
                 </div>
 
                 {/* Error banner */}
+                {showInfo ? (
+                    <CasinoInfoDrawer
+                        profile={profile}
+                        history={historyData}
+                        onRequestHistory={(scope) => sendCasinoAction({ action: "stats_history", scope })}
+                        onSetLossLimit={(limitGp) => sendCasinoAction({ action: "set_loss_limit", limitGp })}
+                        onSetPause={(minutes) => sendCasinoAction({ action: "set_pause", minutes })}
+                        onClose={() => setShowInfo(false)}
+                    />
+                ) : null}
+
+                {bigWinText ? (
+                    <div
+                        style={{
+                            margin: "10px 18px 0",
+                            padding: "10px 14px",
+                            borderRadius: 8,
+                            textAlign: "center",
+                            background: "linear-gradient(90deg, rgba(184,134,11,0.45) 0%, rgba(46,125,50,0.55) 50%, rgba(184,134,11,0.45) 100%)",
+                            border: "2px solid #ffd966",
+                            color: "#fff8e1",
+                            fontWeight: 800,
+                            fontSize: 16,
+                            animation: animSpeed !== "instant" ? "valBigWinBanner 450ms ease-out" : "none",
+                        }}
+                    >
+                        {bigWinText}
+                    </div>
+                ) : null}
+
+                {notice ? (
+                    <div style={{ margin: "10px 18px 0", padding: "7px 12px", borderRadius: 6, background: "rgba(46,125,50,0.28)", border: "1px solid #66bb6a", color: "#d7ffd9", fontSize: 12 }}>
+                        {notice}
+                    </div>
+                ) : null}
+
                 {error ? (
                     <div
                         style={{

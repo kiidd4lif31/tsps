@@ -20,6 +20,11 @@
 const crypto = require("crypto");
 const CasinoCurrency = require("./gamba/CasinoCurrency");
 const EscrowLedger = require("./gamba/EscrowLedger");
+const Stats = require("./gamba/CasinoStatsStore");
+const SOUND_COINS_WIN = 3924;
+const SOUND_BIG_WIN = 2396;
+const ANIM_CHEER = 862;
+const BIG_WIN_GP_THRESHOLD = 25_000_000;
 
 const SWITCH = "Val:edgevilleCasino";
 const CHANNEL = "val-casino";
@@ -116,15 +121,32 @@ function playerKey(player) {
   return player;
 }
 
+function celebrateCasinoWin(player, netProfitGp, wagerGp) {
+  if (!player || netProfitGp <= 0) return;
+  const isBig = netProfitGp >= BIG_WIN_GP_THRESHOLD || (wagerGp > 0 && (netProfitGp + wagerGp) >= wagerGp * 5);
+  if (!Stats.isMuted(player)) {
+    try { player.getPacketSender?.()?.sendSound?.(isBig ? SOUND_BIG_WIN : SOUND_COINS_WIN, 1, 0); } catch { /* mock */ }
+  }
+  if (isBig && typeof player.performAnimation === "function") {
+    try {
+      const AnimCtor = api?.core?.Animation;
+      player.performAnimation(typeof AnimCtor === "function" ? new AnimCtor(ANIM_CHEER) : { id: ANIM_CHEER });
+    } catch { /* mock */ }
+  }
+}
+
 function sendCasinoPacket(player, payload) {
   const encode = getEncodePluginMessage();
   const session = player?.getSession?.();
+  const enriched = payload && payload.type !== "close" && !payload.profile
+    ? { ...payload, profile: Stats.getPlayerProfile(player) }
+    : payload;
   if (encode && session?.sendClientPacket) {
-    session.sendClientPacket(encode(CHANNEL, payload));
+    session.sendClientPacket(encode(CHANNEL, enriched));
     return true;
   }
   if (typeof player?._onCasinoPacket === "function") {
-    player._onCasinoPacket(payload);
+    player._onCasinoPacket(enriched);
     return true;
   }
   return false;
@@ -1650,6 +1672,32 @@ function onPluginMessage(event) {
     return;
   }
 
+  if (action === "set_mute") {
+    Stats.setMuted(player, Boolean(data.muted));
+    sendCasinoPacket(player, { type: "profile", balance: getBalance(player) });
+    return;
+  }
+  if (action === "set_loss_limit") {
+    const res = Stats.setDailyLossLimit(player, data.limitGp);
+    sendCasinoPacket(player, { type: "profile", balance: getBalance(player), ...(res.ok ? { notice: res.dailyLossLimitGp > 0 ? `Daily loss limit set to ${res.dailyLossLimitGp.toLocaleString("en-US")} GP.` : "Daily loss limit disabled." } : { error: res.error }) });
+    return;
+  }
+  if (action === "set_pause") {
+    const res = Stats.setSelfPause(player, data.minutes);
+    sendCasinoPacket(player, { type: "profile", balance: getBalance(player), ...(res.ok ? { notice: `Self-pause activated for ${data.minutes} minute(s).` } : { error: res.error }) });
+    return;
+  }
+  if (action === "stats_history") {
+    const scope = data.scope === "admin" ? "admin" : "self";
+    const res = Stats.getHistoryFor(player, { scope });
+    sendCasinoPacket(player, {
+      type: "history",
+      balance: getBalance(player),
+      ...(res.ok ? { history: res } : { error: res.error }),
+    });
+    return;
+  }
+
   if (!isNearCasino(player)) {
     bjRemoveViewer(player);
     sendCasinoPacket(player, { type: "close", error: "You walked too far from the Edgeville Casino tables." });
@@ -1658,18 +1706,49 @@ function onPluginMessage(event) {
 
   if (action.startsWith("bj_")) {
     bjAddViewer(player);
+    const prevPhase = bjTable.phase;
     let res = { ok: true };
     if (action === "bj_sync") res = { ok: true };
     else if (action === "bj_join" || action === "bj_sit") res = bjJoin(player, data.seat);
     else if (action === "bj_leave" || action === "bj_leave_seat") res = bjLeaveSeat(player);
-    else if (action === "bj_bet" || action === "bj_ready") res = tableBet(player, data.bet);
-    else if (action === "bj_deal") res = tableDeal(player, data.bet, false);
-    else if (action === "bj_deal_now") res = tableDeal(player, data.bet, true);
-    else if (action === "bj_hit") res = tableHit(player);
+    else if (action === "bj_bet" || action === "bj_ready") {
+      const lim = Stats.checkCanWager(player, data.bet);
+      res = lim.ok ? tableBet(player, data.bet) : lim;
+    } else if (action === "bj_deal") {
+      const lim = Stats.checkCanWager(player, data.bet);
+      res = lim.ok ? tableDeal(player, data.bet, false) : lim;
+    } else if (action === "bj_deal_now") {
+      const lim = Stats.checkCanWager(player, data.bet);
+      res = lim.ok ? tableDeal(player, data.bet, true) : lim;
+    } else if (action === "bj_hit") res = tableHit(player);
     else if (action === "bj_stand") res = tableStand(player);
-    else if (action === "bj_double") res = tableDouble(player);
-    else if (action === "bj_split") res = tableSplit(player);
-    else res = { ok: false, error: "Unknown Blackjack action." };
+    else if (action === "bj_double") {
+      const seat = bjTable.seats.find((s) => s && s.key === playerKey(player));
+      const extraBet = seat ? (seat.split && Array.isArray(seat.hands) ? (seat.hands[seat.activeHandIndex]?.bet || 0) : seat.bet) : 0;
+      const lim = Stats.checkCanWager(player, extraBet);
+      res = lim.ok ? tableDouble(player) : lim;
+    } else if (action === "bj_split") {
+      const seat = bjTable.seats.find((s) => s && s.key === playerKey(player));
+      const lim = Stats.checkCanWager(player, seat?.bet || 0);
+      res = lim.ok ? tableSplit(player) : lim;
+    } else res = { ok: false, error: "Unknown Blackjack action." };
+
+    if (prevPhase !== "settled" && bjTable.phase === "settled") {
+      for (const s of bjTable.seats) {
+        if (!s || !s.inRound) continue;
+        const wager = s.split && Array.isArray(s.hands)
+          ? s.hands.reduce((acc, h) => acc + (Number(h.bet) || 0), 0)
+          : (Number(s.bet) || 0);
+        const payout = Number(s.payout) || 0;
+        Stats.recordRound(s.player, {
+          game: "blackjack",
+          wager,
+          payout,
+          summary: `Blackjack: ${s.outcome || "settled"}`,
+        });
+        if (payout > wager) celebrateCasinoWin(s.player, payout - wager, wager);
+      }
+    }
 
     const extra = new Map();
     if (!res.ok) extra.set(playerKey(player), { error: res.error });
@@ -1678,11 +1757,28 @@ function onPluginMessage(event) {
   }
 
   if (action === "rl_spin") {
+    const totalWager = Array.isArray(data.bets)
+      ? data.bets.reduce((acc, b) => acc + (Number(b?.bet) || 0), 0)
+      : (Number(data.bet) || 0);
+    const lim = Stats.checkCanWager(player, totalWager);
     let res;
-    if (Array.isArray(data.bets)) {
+    if (!lim.ok) {
+      res = lim;
+    } else if (Array.isArray(data.bets)) {
       res = rouletteSpinMulti(player, data.bets);
     } else {
       res = rouletteSpin(player, data.bet, data.betType, data.number);
+    }
+    if (res.ok && res.spin) {
+      const w = Number(res.spin.totalBet ?? res.spin.bet ?? totalWager) || 0;
+      const p = Number(res.spin.payout) || 0;
+      Stats.recordRound(player, {
+        game: "roulette",
+        wager: w,
+        payout: p,
+        summary: `Roulette #${res.spin.result} (${res.spin.color})`,
+      });
+      if (p > w) celebrateCasinoWin(player, p - w, w);
     }
     const hist = rouletteHistory.get(playerKey(player)) || [];
     sendCasinoPacket(player, {
