@@ -26,6 +26,7 @@ const path = require("node:path");
 
 const SWITCH = "Val:bossRush";
 const SIGNATURE_SWITCH = "Val:bossRushSignatures";
+const MODIFIER_SWITCH = "Val:bossRushModifiers";
 const ATTRIBUTE_KEY = "val:bossRush";
 const DEFINITION_SOURCE = "val-boss-rush";
 const NO_RETREAT_FLAG = "combat:no-retreat";
@@ -37,12 +38,14 @@ const PLATINUM_TOKEN_ID = 13204;
 const BOSS_MYSTERY_BOX_ID = 50007;
 const SLAYER_CASKET_ID = 50008;
 const SUPERIOR_SLAYER_BOX_ID = 50009;
+const BOSS_TOKEN_ID = 50052;
 const MAX_STACK = 2_147_483_647;
 
 const ITEM_NAMES = Object.freeze({
   [BOSS_MYSTERY_BOX_ID]: "Boss mystery box",
   [SLAYER_CASKET_ID]: "Slayer casket",
   [SUPERIOR_SLAYER_BOX_ID]: "Superior slayer box",
+  [BOSS_TOKEN_ID]: "Boss token",
 });
 
 /** Per-wave GP added to each participant's unclaimed pot for Waves 1..10 (cumulative 20,300,000 gp). */
@@ -126,6 +129,23 @@ const BROADCAST_WAVE_INTERVAL = 5;
 
 /** Generous intermission timeout (3 minutes): auto-cashes out undecided players safely to Hub. */
 const INTERMISSION_TIMEOUT_MS = 180_000;
+/** Between-wave temporary upgrades & challenge picks (offered every 2 waves). */
+const MODIFIER_WAVE_INTERVAL = 2;
+const MODIFIER_TIMEOUT_MS = 25_000;
+
+const RUN_UPGRADE_POOL = Object.freeze([
+  { id: "vampiric_strikes", name: "Vampiric Strikes", kind: "upgrade", desc: "Restore 3 HP every 4th hit on a Boss Rush boss." },
+  { id: "dodge_focus", name: "Focused Footwork", kind: "upgrade", desc: "Dodging a signature attack restores 10 Prayer & 10% Spec." },
+  { id: "executioner", name: "Executioner's Edge", kind: "upgrade", desc: "+12% damage dealt while the boss is below 35% HP." },
+  { id: "iron_resolve", name: "Iron Resolve", kind: "upgrade", desc: "Reduce incoming Boss Rush boss damage by 10%." },
+  { id: "swift_spec", name: "Overcharged Spec", kind: "upgrade", desc: "Restore +25% Special Attack energy at the start of every wave." },
+]);
+
+const RUN_CHALLENGE_POOL = Object.freeze([
+  { id: "enraged_boss", name: "[CHALLENGE] Enraged Boss", kind: "challenge", hpMult: 1.25, dmgMult: 1.15, cadenceDelta: 0, tokenReward: 25, desc: "Next boss +25% HP & +15% max hit; clear for +25 Boss Tokens." },
+  { id: "relentless_fury", name: "[CHALLENGE] Relentless Fury", kind: "challenge", hpMult: 1.20, dmgMult: 1.05, cadenceDelta: -1, tokenReward: 30, desc: "Next boss +20% HP & faster signatures; clear for +30 Boss Tokens." },
+]);
+
 
 // ---- Locations, Hub & Custom Loc IDs -------------------------------------------------------------
 
@@ -511,6 +531,16 @@ function isSignaturesEnabled() {
   const pm = pluginManager();
   if (pm && typeof pm.getPluginConfig === "function") {
     const configured = pm.getPluginConfig(SIGNATURE_SWITCH, undefined);
+    if (typeof configured === "boolean") return configured;
+  }
+  return process.env.NODE_TEST_CONTEXT === undefined;
+}
+
+function isModifiersEnabled() {
+  if (!isEnabled()) return false;
+  const pm = pluginManager();
+  if (pm && typeof pm.getPluginConfig === "function") {
+    const configured = pm.getPluginConfig(MODIFIER_SWITCH, undefined);
     if (typeof configured === "boolean") return configured;
   }
   return process.env.NODE_TEST_CONTEXT === undefined;
@@ -1110,7 +1140,8 @@ function createBossCombatMethod(bossDef) {
       }
       if (meta && isSignaturesEnabled()) {
         const run = findRunById(meta.runId);
-        const cadence = run && (run.hardMode || run.currentWave > WAVE_ROSTER.length) ? 3 : 4;
+        const baseCadence = run && (run.hardMode || run.currentWave > WAVE_ROSTER.length) ? 3 : 4;
+        const cadence = Math.max(2, baseCadence + (run?.activeChallenge?.cadenceDelta ?? 0));
         if (run && meta.attackCount % cadence === 0) {
           const sigRes = triggerSignatureAttack(run, npc, bossDef, target);
           if (sigRes) {
@@ -1146,7 +1177,9 @@ function createBossCombatMethod(bossDef) {
     hits(npc, target) {
       if (!this.currentAttack) return [];
       const meta = npc?.__valBossRush;
-      const maxHit = meta?.scaledMaxHit ?? bossDef.baseMaxHit;
+      const run = meta ? findRunById(meta.runId) : null;
+      const rawMax = meta?.scaledMaxHit ?? bossDef.baseMaxHit;
+      const maxHit = hasUpgrade(run, "iron_resolve") ? Math.max(1, Math.floor(rawMax * 0.9)) : rawMax;
       const delay = this.hitDelay || 0;
       const hit = new PendingHit(npc, target, this, delay);
       CombatFactory.applyStyleDamage(hit, maxHit, { minHit: 0, bypassProtectionPrayer: false });
@@ -1358,7 +1391,22 @@ function triggerSignatureAttack(run, npc, bossDef, target) {
         result.hits.push({ player: p, damage: dealt });
         tell(p, "<col=ff3300>[Boss Rush]</col> Caught in " + sig.name + " for " + dealt + " damage!");
       } else {
-        tell(p, "<col=00cc66>[Boss Rush]</col> Dodged " + sig.name + "!");
+        if (hasUpgrade(run, "dodge_focus")) {
+          try {
+            const Skill = getCore()?.Skill;
+            const sm = p.getSkillManager?.();
+            if (Skill?.PRAYER && sm) {
+              const maxP = Number(sm.getMaxLevel?.(Skill.PRAYER) ?? 99);
+              const curP = Number(sm.getCurrentLevel?.(Skill.PRAYER) ?? 0);
+              sm.setCurrentLevel?.(Skill.PRAYER, Math.min(maxP, curP + 10), true);
+            }
+            const curS = Number(p.getSpecialPercentage?.() ?? 0);
+            p.setSpecialPercentage?.(Math.min(100, curS + 10));
+          } catch { /* mock */ }
+          tell(p, "<col=00cc66>[Boss Rush]</col> Dodged " + sig.name + "! (+10 Prayer, +10% Spec)");
+        } else {
+          tell(p, "<col=00cc66>[Boss Rush]</col> Dodged " + sig.name + "!");
+        }
       }
     }
   });
@@ -1807,6 +1855,146 @@ function potForPlayer(run, player) {
   return run.potsByUser.get(key);
 }
 
+
+// ---- Between-Wave Upgrades & Challenges (Idea 5) -------------------------------------------------
+
+function clearModifierTimer(run) {
+  if (run?.modifierTimer) {
+    clearTimeout(run.modifierTimer);
+    run.modifierTimer = null;
+  }
+}
+
+function rollModifierChoices(run) {
+  const activeIds = new Set((run?.activeUpgrades ?? []).map((u) => u.id));
+  const eligible = RUN_UPGRADE_POOL.filter((u) => !activeIds.has(u.id));
+  const pool = eligible.length >= 2 ? [...eligible] : [...RUN_UPGRADE_POOL];
+  const picks = [];
+  while (picks.length < 2 && pool.length > 0) {
+    const idx = Math.floor(rngFn() * pool.length);
+    picks.push(pool.splice(idx, 1)[0]);
+  }
+  const challenge = RUN_CHALLENGE_POOL[Math.floor(rngFn() * RUN_CHALLENGE_POOL.length)] ?? RUN_CHALLENGE_POOL[0];
+  picks.push(challenge);
+  return picks;
+}
+
+function applyChosenModifier(run, choice) {
+  if (!run || !choice) return;
+  if (choice.kind === "challenge") {
+    run.pendingChallenge = choice;
+    for (const p of run.players) {
+      tell(p, "<col=ff3300>[Boss Rush Challenge]</col> Selected <col=ffff00>" + choice.name + "</col>: " + choice.desc);
+    }
+  } else {
+    if (!run.activeUpgrades.some((u) => u.id === choice.id)) {
+      run.activeUpgrades.push(choice);
+    }
+    for (const p of run.players) {
+      tell(p, "<col=00cc66>[Boss Rush Upgrade]</col> Selected <col=ffff00>" + choice.name + "</col>: " + choice.desc);
+    }
+  }
+}
+
+function resolveModifierOffer(run, { timedOut = false } = {}) {
+  const offer = run?.modifierOffer;
+  if (!offer || offer.resolved) return null;
+  offer.resolved = true;
+  clearModifierTimer(run);
+
+  const counts = [0, 0, 0];
+  for (const choiceIdx of offer.votes.values()) {
+    if (choiceIdx >= 0 && choiceIdx < offer.choices.length) counts[choiceIdx] += 1;
+  }
+  let bestIdx = 0;
+  let bestCount = -1;
+  for (let i = 0; i < offer.choices.length; i++) {
+    if (counts[i] > bestCount) {
+      bestCount = counts[i];
+      bestIdx = i;
+    }
+  }
+  const chosen = offer.choices[bestIdx] ?? offer.choices[0];
+  if (timedOut && bestCount <= 0) {
+    for (const p of run.players) {
+      tell(p, "<col=ff7000>[Boss Rush]</col> Upgrade choice timed out — auto-selected <col=ffff00>" + chosen.name + "</col>.");
+    }
+  }
+  applyChosenModifier(run, chosen);
+  run.modifierOffer = null;
+  return chosen;
+}
+
+function openModifierOfferForRun(run) {
+  if (!run || run.ended || !isModifiersEnabled()) return null;
+  const choices = rollModifierChoices(run);
+  const offer = {
+    wave: run.wavesCleared,
+    choices,
+    votes: new Map(),
+    resolved: false,
+  };
+  run.modifierOffer = offer;
+
+  for (const p of run.players) {
+    tell(p, "<col=00ffff>[Boss Rush — Pick an Upgrade or Challenge]</col> Use <col=ffff00>::bossrush pick 1|2|3</col> (auto-picks Option 1 in 25s):");
+    choices.forEach((c, idx) => {
+      tell(p, "  " + (idx + 1) + ") <col=ffff00>" + c.name + "</col> — " + c.desc);
+    });
+    if (typeof api?.sendMultiChatboxPrompt === "function") {
+      try {
+        api.sendMultiChatboxPrompt(
+          p,
+          "Pick a Boss Rush Upgrade (or Challenge)",
+          "1: " + choices[0].name,
+          () => pickModifier(p, 1),
+          "2: " + choices[1].name,
+          () => pickModifier(p, 2),
+          "3: " + choices[2].name,
+          () => pickModifier(p, 3)
+        );
+      } catch { /* mock */ }
+    }
+  }
+
+  clearModifierTimer(run);
+  run.modifierTimer = setTimeout(() => {
+    if (!run.ended && run.modifierOffer === offer && !offer.resolved) {
+      resolveModifierOffer(run, { timedOut: true });
+    }
+  }, MODIFIER_TIMEOUT_MS);
+  if (typeof run.modifierTimer.unref === "function") run.modifierTimer.unref();
+  return offer;
+}
+
+function pickModifier(player, optionNumber) {
+  const run = activeRunOf(player);
+  if (!run || !run.modifierOffer || run.modifierOffer.resolved) {
+    tell(player, "<col=ff7000>[Boss Rush]</col> There is no active upgrade choice right now.");
+    return { ok: false, reason: "no-offer" };
+  }
+  const idx = Math.floor(Number(optionNumber)) - 1;
+  if (idx < 0 || idx >= run.modifierOffer.choices.length) {
+    tell(player, "<col=ff0000>[Boss Rush]</col> Pick 1, 2, or 3 (::bossrush pick 1|2|3).");
+    return { ok: false, reason: "invalid-option" };
+  }
+  const key = userKeyOf(player);
+  run.modifierOffer.votes.set(key, idx);
+  const picked = run.modifierOffer.choices[idx];
+  tell(player, "<col=00cc66>[Boss Rush]</col> Voted for " + picked.name + ".");
+
+  const allVoted = run.players.every((p) => run.modifierOffer.votes.has(userKeyOf(p)));
+  if (allVoted) {
+    const resolved = resolveModifierOffer(run, { timedOut: false });
+    return { ok: true, resolved };
+  }
+  return { ok: true, waiting: true };
+}
+
+function hasUpgrade(run, upgradeId) {
+  return Boolean(run?.activeUpgrades?.some((u) => u.id === upgradeId));
+}
+
 function clearIntermissionTimer(run) {
   if (run?.intermissionTimer) {
     clearTimeout(run.intermissionTimer);
@@ -1831,6 +2019,7 @@ function removeRunNpc(run) {
 function destroyRunInstance(run) {
   if (!run) return;
   clearIntermissionTimer(run);
+  clearModifierTimer(run);
   removeRunNpc(run);
   if (run.area) {
     const area = run.area;
@@ -1950,7 +2139,18 @@ function spawnArenaRope(run) {
 
 function spawnWaveBoss(run, wave) {
   const partySize = run.players.length;
-  const bossInfo = bossForWave(wave, partySize, Boolean(run.hardMode));
+  const baseBossInfo = bossForWave(wave, partySize, Boolean(run.hardMode));
+  const activeChallenge = run.pendingChallenge ?? null;
+  run.pendingChallenge = null;
+  run.activeChallenge = activeChallenge;
+  const bossInfo = activeChallenge
+    ? {
+        ...baseBossInfo,
+        scaledHp: Math.max(1, Math.round(baseBossInfo.scaledHp * (activeChallenge.hpMult ?? 1))),
+        scaledMaxHit: Math.max(1, Math.round(baseBossInfo.scaledMaxHit * (activeChallenge.dmgMult ?? 1))),
+        displayName: baseBossInfo.displayName + " [CHALLENGE]",
+      }
+    : baseBossInfo;
   registerDefinitions();
   const spawnTile = run.area?.bossSpawnTile?.() ?? locationOf(ARENA_TEMPLATE.bossLocalX, ARENA_TEMPLATE.bossLocalY, 0);
   const uniqueKey = "val-boss-rush:" + run.id + ":wave:" + wave;
@@ -1991,6 +2191,14 @@ function spawnWaveBoss(run, wave) {
   run.readyUsers.clear();
   run.waveStartedAt = nowFn();
 
+  if (hasUpgrade(run, "swift_spec")) {
+    for (const p of run.players) {
+      try {
+        const cur = Number(p.getSpecialPercentage?.() ?? 0);
+        p.setSpecialPercentage?.(Math.min(100, cur + 25));
+      } catch { /* mock */ }
+    }
+  }
   const modeTag = partySize >= 2 ? " [" + partySize + "P " + bossInfo.partyHpMultiplier + "x HP]" : "";
   for (const p of run.players) {
     tell(
@@ -2061,6 +2269,11 @@ function startRun(player, options = {}) {
     elapsedCombatMs: 0,
     waveStartedAt: 0,
     intermissionTimer: null,
+    modifierTimer: null,
+    modifierOffer: null,
+    activeUpgrades: [],
+    pendingChallenge: null,
+    activeChallenge: null,
     allowInternalMove: false,
     ended: false,
   };
@@ -2234,6 +2447,8 @@ function onBossKilled(run, killedNpc) {
 
   // Add wave rewards to EACH surviving human participant's own pot (bots excluded)
   const reward = rewardForWave(wave, run.players.length, Boolean(run.hardMode));
+  const clearedChallenge = run.activeChallenge;
+  run.activeChallenge = null;
   for (const p of run.players) {
     if (!p?.isPlayerBot?.()) {
       const pot = potForPlayer(run, p);
@@ -2241,6 +2456,11 @@ function onBossKilled(run, killedNpc) {
       for (const b of reward.boxes) {
         const key = String(b.id);
         pot.boxes[key] = (pot.boxes[key] || 0) + b.amount;
+      }
+      if (clearedChallenge?.tokenReward > 0) {
+        const tk = String(BOSS_TOKEN_ID);
+        pot.boxes[tk] = (pot.boxes[tk] || 0) + clearedChallenge.tokenReward;
+        tell(p, "<col=00ffff>[Boss Rush Challenge]</col> Cleared " + clearedChallenge.name + "! Added +" + clearedChallenge.tokenReward + " Boss Tokens to your pot.");
       }
     }
     try { p.getCombat?.()?.reset?.(); } catch { /* mock */ }
@@ -2273,6 +2493,9 @@ function onBossKilled(run, killedNpc) {
   for (const p of run.players) {
     openIntermissionPromptForPlayer(run, p);
   }
+  if (isModifiersEnabled() && wave % MODIFIER_WAVE_INTERVAL === 0) {
+    openModifierOfferForRun(run);
+  }
   return true;
 }
 
@@ -2283,6 +2506,9 @@ function tryAdvanceIntermission(run) {
   if (!allReady) return { waiting: true };
 
   clearIntermissionTimer(run);
+  if (run.modifierOffer && !run.modifierOffer.resolved) {
+    resolveModifierOffer(run, { timedOut: false });
+  }
   const nextWave = run.wavesCleared + 1;
   const npc = spawnWaveBoss(run, nextWave);
   if (!npc) {
@@ -2774,6 +3000,10 @@ function handleCommand(event) {
     continueNextWave(player);
     return true;
   }
+  if (sub === "pick" || sub === "upgrade" || sub === "mod") {
+    pickModifier(player, parts?.[2]);
+    return true;
+  }
   if (sub === "cashout" || sub === "cash-out" || sub === "cash_out" || sub === "cash") {
     cashoutRun(player);
     return true;
@@ -2875,8 +3105,40 @@ function guardBlockedCommands(event) {
 
 function guardIntermissionHit(event) {
   const run = activeRunOf(event?.player);
-  if (!run || run.phase !== "intermission") return;
-  try { event.hit?.setTotalDamage?.(0); } catch { /* mock */ }
+  if (!run) return;
+  if (run.phase === "intermission") {
+    try { event.hit?.setTotalDamage?.(0); } catch { /* mock */ }
+    return;
+  }
+  if (run.phase === "fighting" && run.bossNpc && (!event?.target || event.target === run.bossNpc)) {
+    const dmg = Number(event.hit?.getTotalDamage?.() ?? 0);
+    if (dmg > 0) {
+      if (hasUpgrade(run, "executioner")) {
+        const curHp = Number(run.bossNpc.getHitpoints?.() ?? 0);
+        const maxHp = Number(run.bossNpc.getMaxHitpoints?.() ?? run.bossNpc.__valBossRush?.scaledHp ?? 0);
+        if (maxHp > 0 && curHp / maxHp < 0.35) {
+          try { event.hit.setTotalDamage(Math.max(dmg + 1, Math.round(dmg * 1.12))); } catch { /* mock */ }
+        }
+      }
+      if (hasUpgrade(run, "vampiric_strikes")) {
+        const pk = userKeyOf(event.player);
+        run.vampCounts = run.vampCounts || new Map();
+        const next = (run.vampCounts.get(pk) || 0) + 1;
+        run.vampCounts.set(pk, next);
+        if (next % 4 === 0) {
+          try {
+            const Skill = getCore()?.Skill;
+            const sm = event.player.getSkillManager?.();
+            if (Skill?.HITPOINTS && sm) {
+              const max = Number(sm.getMaxLevel?.(Skill.HITPOINTS) ?? 99);
+              const cur = Number(sm.getCurrentLevel?.(Skill.HITPOINTS) ?? 0);
+              sm.setCurrentLevel?.(Skill.HITPOINTS, Math.min(max, cur + 3), true);
+            }
+          } catch { /* mock */ }
+        }
+      }
+    }
+  }
 }
 
 function guardIntermissionAttack(event) {
@@ -2973,12 +3235,28 @@ module.exports = {
       defaultText: "On for Val's live server when unset; off under node --test",
       help: "Gives all 10 Hard and 10 Normal Boss Rush bosses telegraphed signature attacks with animations, sound cues, and dodgeable marked tiles.",
     },
+    [MODIFIER_SWITCH]: {
+      type: "boolean",
+      label: "Enable Boss Rush Between-Wave Upgrades & Challenges",
+      defaultText: "On for Val's live server when unset; off under node --test",
+      help: "Every 2 waves in Boss Rush, offers 3 choices (2 temporary run upgrades + 1 harder-boss Challenge for Boss Tokens) with group voting and a 25s auto-pick timeout.",
+    },
   },
   SWITCH,
   SIGNATURE_SWITCH,
+  MODIFIER_SWITCH,
+  BOSS_TOKEN_ID,
+  MODIFIER_WAVE_INTERVAL,
+  MODIFIER_TIMEOUT_MS,
+  RUN_UPGRADE_POOL,
+  RUN_CHALLENGE_POOL,
   BOSS_SIGNATURE_ATTACKS,
   isSignaturesEnabled,
+  isModifiersEnabled,
   triggerSignatureAttack,
+  pickModifier,
+  resolveModifierOffer,
+  hasUpgrade,
   ATTRIBUTE_KEY,
   COINS_ID,
   PLATINUM_TOKEN_ID,

@@ -1103,3 +1103,76 @@ test("Boss Rush signature attacks: config declaration, switch gating, all 20 bos
   scheduled[0]();
   assert.ok(prayDmg > 0, "missing protection prayer takes signature damage");
 });
+
+test("Boss Rush between-wave upgrades & challenge picks: config, every 2 waves, group vote, timeout default, and Boss Token reward", () => {
+  // Zero PluginManager warnings for Val:bossRushModifiers
+  const decl = BossRush.config[BossRush.MODIFIER_SWITCH];
+  assert.ok(decl, "config declaration exists for Val:bossRushModifiers");
+  assert.deepEqual(validateDeclaration(BossRush.MODIFIER_SWITCH, decl), []);
+
+  // Switch gating: OFF under node --test when unset; explicit boolean wins
+  PluginManager.getPluginConfig = (k) => (k === BossRush.SWITCH ? true : undefined);
+  assert.equal(BossRush.isModifiersEnabled(), false);
+  PluginManager.getPluginConfig = (k) => (k === BossRush.SWITCH || k === BossRush.MODIFIER_SWITCH ? true : undefined);
+  assert.equal(BossRush.isModifiersEnabled(), true);
+
+  const hubLoc = { x: BossRush.HUB_SPAWN.x, y: BossRush.HUB_SPAWN.y, z: 0 };
+  const p1 = makeFakePlayer("Vote1", { loc: hubLoc });
+  const p2 = makeFakePlayer("Vote2", { loc: hubLoc });
+  const fakeApi = makeFakeApi([p1, p2]);
+  const spawned = [];
+  const areas = [];
+  BossRush._test.attach(fakeApi);
+  BossRush._test.setRng(() => 0);
+  BossRush._test.setHooks({
+    spawnObject: () => {},
+    createArea: makeFakeAreaFactory(areas),
+    spawnNpc: makeFakeNpcSpawner(spawned),
+  });
+
+  BossRush.inviteToParty(p1, p2);
+  BossRush.acceptInvite(p2);
+  const { run } = BossRush.startRun(p1, { hardMode: false });
+
+  // Wave 1 cleared -> NO modifier offer (every 2 waves)
+  BossRush._test.onBossKilled(run, spawned[0]);
+  assert.equal(run.modifierOffer, null);
+  BossRush.continueNextWave(p1);
+  BossRush.continueNextWave(p2);
+
+  // Wave 2 cleared -> 3 choices offered (2 upgrades + 1 challenge)
+  BossRush._test.onBossKilled(run, spawned[1]);
+  assert.ok(run.modifierOffer, "offer opened after Wave 2");
+  assert.equal(run.modifierOffer.choices.length, 3);
+  assert.equal(run.modifierOffer.choices[2].kind, "challenge");
+
+  // Both players vote for Option 3 (Challenge: Enraged Boss)
+  assert.equal(BossRush.pickModifier(p1, 3).waiting, true);
+  const voteRes = BossRush.pickModifier(p2, 3);
+  assert.equal(voteRes.ok, true);
+  assert.equal(voteRes.resolved.kind, "challenge");
+  assert.ok(run.pendingChallenge, "challenge queued for Wave 3");
+
+  // Start Wave 3 -> boss gets +25% HP from Enraged Boss challenge
+  BossRush.continueNextWave(p1);
+  BossRush.continueNextWave(p2);
+  const baseW3 = BossRush.bossForWave(3, 2, false);
+  assert.equal(spawned[2].__valBossRush.scaledHp, Math.round(baseW3.scaledHp * 1.25));
+
+  // Clear Wave 3 -> human players receive +25 Boss Tokens (50052) in pot, GP stays exact
+  const gpBefore = run.potsByUser.get("vote1").gp;
+  BossRush._test.onBossKilled(run, spawned[2]);
+  assert.equal(run.potsByUser.get("vote1").boxes["50052"], 25, "challenge awards +25 Boss Tokens");
+  assert.equal(run.potsByUser.get("vote1").gp - gpBefore, BossRush.gpRewardForWave(3, 2, false), "GP payout unchanged");
+
+  // Wave 4 cleared -> test timeout auto-defaults to Option 1 without stalling
+  BossRush.continueNextWave(p1);
+  BossRush.continueNextWave(p2);
+  BossRush._test.onBossKilled(run, spawned[3]);
+  assert.ok(run.modifierOffer, "offer opened after Wave 4");
+  const expectedOpt1 = run.modifierOffer.choices[0].id;
+  const timedOutChoice = BossRush.resolveModifierOffer(run, { timedOut: true });
+  assert.equal(timedOutChoice.id, expectedOpt1, "timeout defaults to Option 1");
+  assert.equal(BossRush.hasUpgrade(run, expectedOpt1), true);
+  assert.equal(run.modifierOffer, null);
+});
