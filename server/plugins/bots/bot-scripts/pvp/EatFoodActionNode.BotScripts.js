@@ -208,8 +208,16 @@ class EatFoodActionNode {
     const specThreat = !isF2pPvp && state?.mode === "pvp" && isOpponentHoldingSpecThreat(player, state);
 
     const baseRatio = state?.mode === "pvp" ? this.getCachedPvpEatAtHpRatio(state) : this.lowHpRatio;
-    const effectiveRatio =
-      specThreat && pvpProfile?.specThreatSafeHpRatio != null
+    const vengHealRequested =
+      !isF2pPvp &&
+      state?.mode === "pvp" &&
+      state.pvp?.respectVengeanceHealRequested === true;
+    if (state?.pvp) {
+      state.pvp.respectVengeanceHealRequested = false;
+    }
+    const effectiveRatio = vengHealRequested
+      ? Math.max(baseRatio, 0.9)
+      : specThreat && pvpProfile?.specThreatSafeHpRatio != null
         ? Number(pvpProfile.specThreatSafeHpRatio)
         : baseRatio;
     const lowHpThreshold = computeEatThreshold(maxHp, effectiveRatio, isF2pPvp);
@@ -372,40 +380,56 @@ class EatFoodActionNode {
         return "success";
       }
 
-      // 1. Primary hard food (if available)
+      const foodBlocked = S.timerActive(player, "food");
+      const potionBlocked = S.timerActive(player, "potion");
+      const karambwanBlocked = S.timerActive(player, "karambwan");
+
+      // v3 pot-block awareness: drinking a potion sets TimerKey.FOOD for 3 ticks (Potions.plugin.js),
+      // while combo food (karambwan) uses TimerKey.KARAMBWAN (Food.plugin.js). Never send a wasted
+      // hard-food click during pot-block; prefer karambwan immediately when HP needs healing.
       let consumedHardFood = false;
-      if (largest !== undefined && this.consumeSlot(player, largest)) {
-        ateAnything = true;
-        consumedHardFood = true;
-      }
-
-      // 2. Brew step: in triple eat, or as fallback when no hard food is left
-      if ((wantTriple || !ateAnything) && !S.timerActive(player, "potion")) {
-        const liveBrewSlot = findBrewSlot(S.inventory(player));
-        if (liveBrewSlot >= 0 && this.consumeSlot(player, liveBrewSlot)) {
-          drankBrew = true;
+      if (foodBlocked && !karambwanBlocked && comboSlot !== undefined) {
+        if (this.consumeSlot(player, comboSlot)) {
           ateAnything = true;
-          state.pvp.brewsSinceRestore = Number(state.pvp.brewsSinceRestore ?? 0) + 1;
-          state.pvp.needsCombatRepot = true;
+          state.pvp.lastPotBlockKarambwanAt = nowMs ?? Date.now();
         }
-      }
-
-      // 3. Karambwan (combo food) step: in triple eat, combo eat, or as last-resort heal
-      const liveItems = S.inventory(player);
-      const liveComboSlot = findFoodSlots(liveItems).find((slot) =>
-        data().isComboFood(liveItems[slot]?.id)
-      );
-      if (liveComboSlot !== undefined && (wantTriple || wantCombo || !ateAnything)) {
-        if (this.consumeSlot(player, liveComboSlot)) {
-          const hadPrimary = ateAnything;
+      } else {
+        // 1. Primary hard food (only when TimerKey.FOOD is clear)
+        if (!foodBlocked && largest !== undefined && this.consumeSlot(player, largest)) {
           ateAnything = true;
-          if (hadPrimary) {
-            comboEatTriggered = true;
-            state.pvp.lastComboEatAt = nowMs ?? Date.now();
+          consumedHardFood = true;
+        }
+
+        // 2. Brew step: in triple eat, or as fallback when no hard food was eaten
+        if ((wantTriple || !ateAnything) && !potionBlocked && !S.timerActive(player, "potion")) {
+          const liveBrewSlot = findBrewSlot(S.inventory(player));
+          if (liveBrewSlot >= 0 && this.consumeSlot(player, liveBrewSlot)) {
+            drankBrew = true;
+            ateAnything = true;
+            state.pvp.brewsSinceRestore = Number(state.pvp.brewsSinceRestore ?? 0) + 1;
+            state.pvp.needsCombatRepot = true;
           }
-          if (wantTriple && drankBrew) {
-            tripleEatTriggered = true;
-            state.pvp.lastTripleEatAt = nowMs ?? Date.now();
+        }
+
+        // 3. Karambwan (combo food) step: in triple eat, combo eat, or as fallback when hard food is blocked/empty
+        if (!karambwanBlocked && !S.timerActive(player, "karambwan")) {
+          const liveItems = S.inventory(player);
+          const liveComboSlot = findFoodSlots(liveItems).find((slot) =>
+            data().isComboFood(liveItems[slot]?.id)
+          );
+          if (liveComboSlot !== undefined && (wantTriple || wantCombo || !ateAnything)) {
+            if (this.consumeSlot(player, liveComboSlot)) {
+              const hadPrimary = ateAnything;
+              ateAnything = true;
+              if (hadPrimary) {
+                comboEatTriggered = true;
+                state.pvp.lastComboEatAt = nowMs ?? Date.now();
+              }
+              if (wantTriple && drankBrew) {
+                tripleEatTriggered = true;
+                state.pvp.lastTripleEatAt = nowMs ?? Date.now();
+              }
+            }
           }
         }
       }

@@ -612,6 +612,18 @@ class BotServer {
     return BotServer.playerOf(handle)?.isDyingReturn?.() === true;
   }
 
+  /** The animation id currently playing on the player this tick (-1 when none), as shown on screen. */
+  animation(handle) {
+    const id = BotServer.playerOf(handle)?.getAnimation?.()?.getId?.();
+    return Number.isInteger(id) ? id : -1;
+  }
+
+  /** The spotanim / graphic id currently playing on the player this tick (-1 when none), as shown on screen. */
+  graphic(handle) {
+    const id = BotServer.playerOf(handle)?.getGraphic?.()?.getId?.();
+    return Number.isInteger(id) ? id : -1;
+  }
+
   /** A skill's current (boosted or drained) level: any player's, which a client cannot see. */
   level(handle, skill) {
     const view = this.#clientState(handle);

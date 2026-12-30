@@ -366,13 +366,17 @@ function maybeDoBetweenHitActions(player, state, target, profile, nowMs) {
     }
   }
 
-  // 2. Tank camping between hits
+  // 2. Tank camping between hits (Upgrade 5: matched to the opponent's expected attack style)
   const tankChance = Number(profile?.tankBetweenHitsChance ?? 0);
   if (tankChance > 0 && pvp.lastTankCampCycle !== cycle) {
     pvp.lastTankCampCycle = cycle;
     if (Math.random() < tankChance) {
       const maxTank = Math.min(3, Math.max(1, Number(profile?.maxGearSwitches ?? 3)));
-      if (equipTankGear(player, { maxSwitches: maxTank })) {
+      const expectedStyle =
+        pvp.predictedTargetCombatType ??
+        pvp.observedPrayerTargetCombatType ??
+        resolveCurrentCombatType(target, S.weaponInterface(target), getWeaponId(target));
+      if (equipTankGear(player, { maxSwitches: maxTank, expectedStyle })) {
         invalidatePvpCombatSnapshot(state);
         return true;
       }
@@ -443,6 +447,12 @@ function maybeRunPressureCombatScript(context) {
   if (!player || !target || !pvp || !profile) {
     return { handled: false, forcedCombatType: null };
   }
+  const cycle = currentWorldCycle(nowMs);
+  // Upgrade 2 & 3 coordination: hold normal pressure hit on a 1-tick delayed KO spec or Vengeance stall tick.
+  if (pvp.specDelayActiveCycle === cycle || pvp.respectVengeanceStallCycle === cycle) {
+    return { handled: true, forcedCombatType: null };
+  }
+
   if (!isAttackWindowOpen(player)) {
     pvp.pressureAttackReviewed = false;
     maybeDoBetweenHitActions(player, state, target, profile, nowMs);
@@ -491,6 +501,25 @@ function maybeRunPressureCombatScript(context) {
   const pressureContext = server().measure("bot.pvp.pressure_script.context", () =>
     buildPressureContext(player, target, state)
   );
+  // Upgrade 6 (Anti-baiting): track rapid opponent overhead flicking so flicking between
+  // prayers every tick can never trap the bot in a switch loop or stop it from attacking.
+  const targetUsername = server().name(target);
+  const overheadKey =
+    (pressureContext.targetPrayers[data().protectingPrayer("melee")] ? "m" : "") +
+    (pressureContext.targetPrayers[data().protectingPrayer("ranged")] ? "r" : "") +
+    (pressureContext.targetPrayers[data().protectingPrayer("magic")] ? "g" : "");
+  let ohTrack = pvp.targetOverheadTrack;
+  if (!ohTrack || ohTrack.targetUsername !== targetUsername) {
+    ohTrack = { targetUsername, lastKey: overheadKey, changeCycles: [] };
+    pvp.targetOverheadTrack = ohTrack;
+  } else if (ohTrack.lastKey !== overheadKey) {
+    ohTrack.lastKey = overheadKey;
+    ohTrack.changeCycles.push(cycle);
+    while (ohTrack.changeCycles.length > 0 && cycle - ohTrack.changeCycles[0] > 3) {
+      ohTrack.changeCycles.shift();
+    }
+  }
+  const rapidOverheadFlick = ohTrack.changeCycles.length >= 2;
   if (!pressureContext.magicPressureAvailable) candidates.delete("magic");
   if (candidates.size > 1) pressureContext.preferredStyle = "hybrid";
 
@@ -577,8 +606,14 @@ function maybeRunPressureCombatScript(context) {
       Number(profile?.offPrayerAccuracy ?? profile?.nextHitStyleSwitchChance ?? profile?.switchChance ?? 0.5) +
       (currentProtected && !candidateProtected ? 0.1 : 0));
     if (Math.random() > switchChance) {
-      schedulePressureCheck(state, nowMs, PRESSURE_FAILURE_COOLDOWN_MS);
-      return { handled: false, forcedCombatType: null };
+      // Upgrade 6: never stall attacking when a style switch roll misses or opponent flicks overheads;
+      // commit and attack with the current style instead.
+      if (currentCandidate) {
+        bestCandidate = currentCandidate;
+      } else if (!rapidOverheadFlick) {
+        schedulePressureCheck(state, nowMs, PRESSURE_FAILURE_COOLDOWN_MS);
+        return { handled: false, forcedCombatType: null };
+      }
     }
   }
   if (

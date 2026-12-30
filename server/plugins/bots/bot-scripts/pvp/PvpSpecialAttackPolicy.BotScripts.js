@@ -12,10 +12,125 @@ const {
   getWeaponId,
   invalidatePvpCombatSnapshot,
   resolveInventorySlotByItemId,
+  START_COMBAT_POTION_NAMES,
   SUPPORTED_SPEC_WEAPONS,
   SUPPORTED_KO_WEAPONS,
   COMBAT_ITEM_IDS,
 } = require("./PvpCombatRuntimeCache.BotScripts");
+
+const SAFE_FAKE_EAT_POTIONS = new Set(["Super restore", "Sanfew serum", ...START_COMBAT_POTION_NAMES]);
+const SPEC_DECEPTION_COOLDOWN_MIN_TICKS = 12;
+const SPEC_DECEPTION_COOLDOWN_MAX_TICKS = 20;
+
+function currentWorldCycle(nowMs = Date.now()) {
+  const S = server();
+  if (typeof S.worldCycle === "function") return Number(S.worldCycle() ?? 0);
+  return Math.floor(nowMs / Number(data().tickMs ?? 600));
+}
+
+function findSafeFakeEatPotionSlot(player) {
+  const S = server();
+  const items = S.inventory(player) ?? [];
+  for (let slot = 0; slot < items.length; slot += 1) {
+    const item = items[slot];
+    if (!item || item.id <= 0) continue;
+    const potName = data().potionName(item.id);
+    // Never sip a Saradomin brew as a pot-trick right before a KO spec (drains combat stats).
+    if (potName && SAFE_FAKE_EAT_POTIONS.has(potName)) {
+      return { slot, itemId: item.id, name: potName };
+    }
+  }
+  return null;
+}
+
+/**
+ * Upgrade 2: Occasional 1-tick delayed attack or pot-trick fake-eat before a KO spec (Hard/Elite).
+ * Strictly gated: only when bot's own HP is safe, opponent is not holding a KO spec threat,
+ * bot is not retreating, and on a 12-20 tick cooldown so it never looks like lag.
+ * Returns { hold: boolean, releaseNow: boolean }.
+ */
+function maybePlanSpecDeception(player, target, state, profile, nowMs) {
+  const pvp = state?.pvp;
+  if (!player || !target || !pvp || !profile) return { hold: false, releaseNow: false };
+  const S = server();
+  const cycle = currentWorldCycle(nowMs);
+  const targetUsername = typeof S.name === "function" ? S.name(target) : null;
+
+  const pending = pvp.pendingDelayedSpec;
+  if (pending) {
+    if (
+      pending.targetUsername !== targetUsername ||
+      pvp.retreat ||
+      cycle > pending.expiresCycle
+    ) {
+      pvp.pendingDelayedSpec = null;
+      return { hold: false, releaseNow: false };
+    }
+    if (cycle < pending.readyCycle) {
+      pvp.specDelayActiveCycle = cycle;
+      return { hold: true, releaseNow: false };
+    }
+    // Ready: clear and fire the KO spec immediately without chaining another delay.
+    pvp.pendingDelayedSpec = null;
+    pvp.specDelayActiveCycle = -1;
+    return { hold: false, releaseNow: true };
+  }
+
+  const delayChance = Number(profile?.specDelayChance ?? 0);
+  const fakeEatChance = Number(profile?.specFakeEatChance ?? 0);
+  if (delayChance <= 0 && fakeEatChance <= 0) return { hold: false, releaseNow: false };
+  if (pvp.retreat) return { hold: false, releaseNow: false };
+  if (cycle < Number(pvp.nextSpecDeceptionCycle ?? 0)) return { hold: false, releaseNow: false };
+
+  // Safety gate: only deceive when own HP is safely at or above safeHpRatio and target is not holding a KO weapon.
+  const ownHpRatio = Number(S.healthRatio(player) ?? 0);
+  const safeHpRatio = Number(profile?.safeHpRatio ?? profile?.eatAtHpRatio ?? 0.7);
+  if (ownHpRatio < safeHpRatio) return { hold: false, releaseNow: false };
+  const targetWeaponId = getWeaponId(target);
+  if (targetWeaponId > 0 && SUPPORTED_KO_WEAPONS.includes(targetWeaponId)) {
+    return { hold: false, releaseNow: false };
+  }
+
+  if (pvp.lastSpecDeceptionRollCycle === cycle) return { hold: false, releaseNow: false };
+  pvp.lastSpecDeceptionRollCycle = cycle;
+
+  // Try pot-trick fake-eat first (sip a safe non-brew potion so the drink animation masks the upcoming spec)
+  const potionBlocked = typeof S.timerActive === "function" ? S.timerActive(player, "potion") : false;
+  if (fakeEatChance > 0 && !potionBlocked && Math.random() < fakeEatChance) {
+    const pot = findSafeFakeEatPotionSlot(player);
+    if (pot) {
+      PvpEffects.itemAction(player, pot.itemId, pot.slot);
+      pvp.pendingDelayedSpec = {
+        targetUsername,
+        readyCycle: cycle + 1,
+        expiresCycle: cycle + 2,
+        kind: "pot_trick",
+      };
+      pvp.specDelayActiveCycle = cycle;
+      pvp.lastSpecFakeEatAt = nowMs;
+      pvp.nextSpecDeceptionCycle =
+        cycle + randomInRange(SPEC_DECEPTION_COOLDOWN_MIN_TICKS, SPEC_DECEPTION_COOLDOWN_MAX_TICKS);
+      return { hold: true, releaseNow: false };
+    }
+  }
+
+  // Otherwise try a rare 1-tick calculated delay before the KO spec
+  if (delayChance > 0 && Math.random() < delayChance) {
+    pvp.pendingDelayedSpec = {
+      targetUsername,
+      readyCycle: cycle + 1,
+      expiresCycle: cycle + 2,
+      kind: "delay",
+    };
+    pvp.specDelayActiveCycle = cycle;
+    pvp.lastSpecDelayAt = nowMs;
+    pvp.nextSpecDeceptionCycle =
+      cycle + randomInRange(SPEC_DECEPTION_COOLDOWN_MIN_TICKS, SPEC_DECEPTION_COOLDOWN_MAX_TICKS);
+    return { hold: true, releaseNow: false };
+  }
+
+  return { hold: false, releaseNow: false };
+}
 
 const POST_SPEC_SWITCHBACK_DELAY_MIN_MS = 700;
 const POST_SPEC_SWITCHBACK_DELAY_MAX_MS = 1300;
@@ -357,12 +472,17 @@ function tryActivateSpecial(player, target, profile = null) {
   const afterActivated = S.specialActive(player);
   const afterPercentage = S.specialEnergy(player);
   const afterQueued = S.specialQueued(player);
-  return (
+  const ok =
     before !== afterActivated ||
     afterActivated === true ||
     afterQueued !== beforeQueued ||
-    afterPercentage < beforePercentage
-  );
+    afterPercentage < beforePercentage;
+  // Upgrade 7: ensure the newly equipped spec weapon swings on this tick when the bot had
+  // dropped combat targeting (e.g. after standing/stepping/eating), so appearance & attack align.
+  if (ok && typeof S.target === "function" && S.target(player) !== target) {
+    PvpEffects.attack(player, target);
+  }
+  return ok;
 }
 
 /**
@@ -550,21 +670,52 @@ function maybeUseSpecialAttack(context) {
   if (pvp.backstep && S.attackDelay(player) > 1) return false;
   if (pvp.backstep) pvp.nextSpecReviewAt = 0;
 
+  // Upgrade 3: hold KO specs while respecting an observed opponent Vengeance (within cap).
+  const observedVeng = pvp.observedTargetVeng;
+  if (
+    observedVeng &&
+    typeof S.name === "function" &&
+    observedVeng.targetUsername === S.name(target) &&
+    Number(profile?.respectVengeanceChance ?? 0) > 0 &&
+    observedVeng.stallTicksUsed < observedVeng.maxStallTicks
+  ) {
+    return false;
+  }
+
+  // Upgrade 2: if a 1-tick delayed KO spec is already scheduled, check whether to hold or release it.
+  let releasingDelayedSpec = false;
+  if (pvp.pendingDelayedSpec) {
+    const deception = maybePlanSpecDeception(player, target, state, profile, nowMs);
+    if (deception.hold) {
+      return true;
+    }
+    releasingDelayedSpec = deception.releaseNow;
+  }
+
   const canCheckOneTick =
+    !releasingDelayedSpec &&
     canUseOneTickProfile(profile) &&
     nowMs >= Number(pvp.lastOneTickAt ?? 0) + Math.max(600, Number(profile?.oneTickCooldownMs ?? 2400)) &&
     nowMs >= Number(pvp.nextOneTickCheckAt ?? 0);
   if (canCheckOneTick && maybeUseOneTickAttack(context, profile)) {
     return true;
   }
-  if (nowMs < Number(pvp.nextSpecReviewAt ?? 0)) {
+  if (!releasingDelayedSpec && nowMs < Number(pvp.nextSpecReviewAt ?? 0)) {
     return false;
   }
 
   const currentWeaponId = getWeaponId(player);
   const currentSpecial = S.special(player) ?? getSpecialForWeaponId(currentWeaponId);
+  const currentIsFinisher =
+    currentSpecial && isSpecFinisher(player, target, state, currentSpecial, currentWeaponId, profile);
 
   if (shouldUseSpecNow(player, target, state, profile, currentSpecial, currentWeaponId, nowMs)) {
+    if (!releasingDelayedSpec && currentIsFinisher) {
+      const deception = maybePlanSpecDeception(player, target, state, profile, nowMs);
+      if (deception.hold) {
+        return true;
+      }
+    }
     const activated = tryActivateSpecial(player, target, profile);
     if (activated) {
       markSpecUsed(pvp, nowMs);
@@ -585,6 +736,12 @@ function maybeUseSpecialAttack(context) {
     (finisher || Math.random() <= switchChance) &&
     shouldUseSpecNow(player, target, state, profile, inventorySpec.special, inventorySpec.weaponId, nowMs)
   ) {
+    if (!releasingDelayedSpec && finisher) {
+      const deception = maybePlanSpecDeception(player, target, state, profile, nowMs);
+      if (deception.hold) {
+        return true;
+      }
+    }
     if (equipWeaponFromInventory(player, state, inventorySpec.slot, inventorySpec.weaponId)) {
       const specAmmoId = Number(pvp.generatedSpecAmmoId ?? -1);
       if (specAmmoId > 0) {
@@ -621,5 +778,6 @@ module.exports = {
   trackSpecWeaponHold,
   tryGmaulFollowUpStack,
   maybeSwitchBackToPrimaryWeapon,
+  maybePlanSpecDeception,
   maybeUseSpecialAttack,
 };

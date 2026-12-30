@@ -49,6 +49,200 @@ const MANAGED_OFFENSIVE_PRAYERS = lazy(() => Object.freeze([
   ...MAGIC_OFFENSIVE_PRAYERS,
 ]));
 const STYLES = new Set(["melee", "ranged", "magic"]);
+const STYLE_LIST = Object.freeze(["melee", "ranged", "magic"]);
+const VENGEANCE_CAST_ANIMATION = 8316;
+const VENGEANCE_CAST_GRAPHIC = 726;
+const VENGEANCE_OBSERVED_MAX_AGE_TICKS = 15;
+const HABIT_RECENT_WINDOW = 8;
+const RAPID_WEAPON_FLIP_WINDOW_TICKS = 4;
+const RAPID_WEAPON_FLIP_THRESHOLD = 3;
+
+function createEmptyOpponentHabits(targetUsername) {
+  return {
+    targetUsername,
+    lastObservedCycle: -1,
+    lastStyle: null,
+    styleHoldTicks: 0,
+    styleChangeCycles: [],
+    rapidWeaponFlips: false,
+    justFlashedFake: false,
+    lastCommittedStyle: null,
+    lastCommittedCycle: -1,
+    totalCommitted: 0,
+    attackCounts: { melee: 0, ranged: 0, magic: 0 },
+    afterFakeCounts: { melee: 0, ranged: 0, magic: 0 },
+    transitions: {
+      melee: { melee: 0, ranged: 0, magic: 0 },
+      ranged: { melee: 0, ranged: 0, magic: 0 },
+      magic: { melee: 0, ranged: 0, magic: 0 },
+    },
+    recentStyles: [],
+  };
+}
+
+/**
+ * Per-opponent visible habit tracker (Upgrade 1 & Upgrade 6): learns which styles the opponent
+ * actually commits to, which style tends to follow a 1-tick weapon fake, and whether the opponent
+ * is rapidly flickering weapons to bait prayers. Uses visible weapon/cast state only.
+ */
+function observeOpponentHabits(state, targetUsername, actualStyle, cycle) {
+  const pvp = state?.pvp;
+  if (!pvp || !targetUsername) return null;
+  let habits = pvp.opponentHabits;
+  if (!habits || habits.targetUsername !== targetUsername) {
+    habits = createEmptyOpponentHabits(targetUsername);
+    pvp.opponentHabits = habits;
+  }
+  const c = Number.isFinite(cycle) ? cycle : habits.lastObservedCycle + 1;
+  if (habits.lastObservedCycle === c) {
+    return habits;
+  }
+  habits.lastObservedCycle = c;
+
+  if (!STYLES.has(actualStyle)) {
+    return habits;
+  }
+
+  const prevStyle = habits.lastStyle;
+  if (prevStyle == null) {
+    habits.lastStyle = actualStyle;
+    habits.styleHoldTicks = 1;
+    habits.justFlashedFake = false;
+    return habits;
+  }
+
+  if (actualStyle === prevStyle) {
+    habits.styleHoldTicks += 1;
+    // Holding a style for 2 ticks (or every 4 ticks of camping) counts as a committed style.
+    if (habits.styleHoldTicks === 2 || (habits.styleHoldTicks > 2 && habits.styleHoldTicks % 4 === 2)) {
+      if (habits.lastCommittedCycle !== c) {
+        habits.attackCounts[actualStyle] += 1;
+        habits.totalCommitted += 1;
+        if (habits.lastCommittedStyle && habits.transitions[habits.lastCommittedStyle]) {
+          habits.transitions[habits.lastCommittedStyle][actualStyle] += 1;
+        }
+        if (habits.justFlashedFake) {
+          habits.afterFakeCounts[actualStyle] += 1;
+          habits.justFlashedFake = false;
+        }
+        habits.recentStyles.push(actualStyle);
+        if (habits.recentStyles.length > HABIT_RECENT_WINDOW) {
+          habits.recentStyles.shift();
+        }
+        habits.lastCommittedStyle = actualStyle;
+        habits.lastCommittedCycle = c;
+      }
+    }
+  } else {
+    // Style changed! A 1-tick hold before switching is a visible weapon flash / fake.
+    habits.justFlashedFake = habits.styleHoldTicks === 1;
+    habits.lastStyle = actualStyle;
+    habits.styleHoldTicks = 1;
+    habits.styleChangeCycles.push(c);
+    while (
+      habits.styleChangeCycles.length > 0 &&
+      c - habits.styleChangeCycles[0] > RAPID_WEAPON_FLIP_WINDOW_TICKS
+    ) {
+      habits.styleChangeCycles.shift();
+    }
+    habits.rapidWeaponFlips = habits.styleChangeCycles.length >= RAPID_WEAPON_FLIP_THRESHOLD;
+  }
+  return habits;
+}
+
+/** Predict the opponent's next attack style from observed fight habits (returns null until >= 2 commits). */
+function predictOpponentCombatStyle(habits) {
+  if (!habits || habits.totalCommitted < 2) return null;
+  if (habits.justFlashedFake) {
+    let bestFakeStyle = null;
+    let bestFakeCount = 0;
+    for (const style of STYLE_LIST) {
+      const count = habits.afterFakeCounts[style] ?? 0;
+      if (count > bestFakeCount) {
+        bestFakeCount = count;
+        bestFakeStyle = style;
+      }
+    }
+    if (bestFakeStyle) return bestFakeStyle;
+  }
+  const scores = { melee: 0, ranged: 0, magic: 0 };
+  for (let i = 0; i < habits.recentStyles.length; i += 1) {
+    const style = habits.recentStyles[i];
+    // Slightly weight more recent attacks
+    scores[style] += 1 + i * 0.15;
+  }
+  if (habits.lastCommittedStyle && habits.transitions[habits.lastCommittedStyle]) {
+    const row = habits.transitions[habits.lastCommittedStyle];
+    for (const style of STYLE_LIST) {
+      scores[style] += (row[style] ?? 0) * 1.5;
+    }
+  }
+  let bestStyle = null;
+  let bestScore = 0;
+  for (const style of STYLE_LIST) {
+    if (scores[style] > bestScore) {
+      bestScore = scores[style];
+      bestStyle = style;
+    }
+  }
+  return bestStyle;
+}
+
+/**
+ * Client-visible opponent Vengeance tracker (Upgrade 3): watches only the cast animation (8316)
+ * and spotanim graphic (726) that any player sees on screen. Never calls hasVengeance(target).
+ */
+function observeOpponentVengeance(state, target, targetUsername, cycle, confidenceTier = 0) {
+  const pvp = state?.pvp;
+  if (!pvp || !target || !targetUsername) return null;
+  const S = server();
+  const c = Number.isFinite(cycle) ? cycle : 0;
+  const hpRatio = Number(S.healthRatio(target) ?? 1);
+  const anim = typeof S.animation === "function" ? Number(S.animation(target) ?? -1) : -1;
+  const gfx = typeof S.graphic === "function" ? Number(S.graphic(target) ?? -1) : -1;
+
+  if (anim === VENGEANCE_CAST_ANIMATION || gfx === VENGEANCE_CAST_GRAPHIC) {
+    const existing = pvp.observedTargetVeng;
+    if (existing && existing.targetUsername === targetUsername && existing.castCycle === c) {
+      return existing;
+    }
+    pvp.observedTargetVeng = {
+      targetUsername,
+      castCycle: c,
+      targetHpRatio: hpRatio,
+      stallTicksUsed: 0,
+      maxStallTicks: confidenceTier >= 4 ? 3 : 2,
+      lastRollCycle: -1,
+    };
+    return pvp.observedTargetVeng;
+  }
+
+  const current = pvp.observedTargetVeng;
+  if (!current) return null;
+  if (
+    current.targetUsername !== targetUsername ||
+    hpRatio < current.targetHpRatio - 0.001 ||
+    hpRatio <= 0 ||
+    (c > 0 && c - current.castCycle > VENGEANCE_OBSERVED_MAX_AGE_TICKS)
+  ) {
+    pvp.observedTargetVeng = null;
+    return null;
+  }
+  // Track upward HP changes (if opponent eats, Vengeance is still up until they take damage).
+  if (hpRatio > current.targetHpRatio) {
+    current.targetHpRatio = hpRatio;
+  }
+  return current;
+}
+
+function isObservedOpponentVengeanceActive(state, targetUsername, cycle) {
+  const current = state?.pvp?.observedTargetVeng;
+  if (!current || !targetUsername || current.targetUsername !== targetUsername) return false;
+  if (Number.isFinite(cycle) && cycle > 0 && cycle - current.castCycle > VENGEANCE_OBSERVED_MAX_AGE_TICKS) {
+    return false;
+  }
+  return true;
+}
 
 /** v2: chance per tier to read a close-in melee threat (opponent within 1 tile / under the bot). */
 const CLOSE_MELEE_PRAYER_CHANCE = Object.freeze({ 1: 0.25, 2: 0.5, 3: 0.8, 4: 0.98 });
@@ -396,6 +590,13 @@ class PvpCombatExecutionNode {
       nowMs,
       resolvedProfile
     );
+    const cycle = currentWorldCycle() ?? Math.floor(nowMs / Number(data().tickMs ?? 600));
+    const actualStyle = normalizeCombatType(pvp.cachedActualPrayerTargetCombatType) ?? targetCombatType;
+    const habits = observeOpponentHabits(state, targetUsername, actualStyle, cycle);
+    const predictedStyle = predictOpponentCombatStyle(habits);
+    pvp.predictedTargetCombatType = predictedStyle;
+    observeOpponentVengeance(state, target, targetUsername, cycle, confidenceTier);
+
     const smiting =
       (smiteOnly || this.shouldSmite(player, state, target, resolvedProfile, targetUsername, nowMs)) &&
       server().canPray(player, PRAYERS.SMITE);
@@ -404,13 +605,31 @@ class PvpCombatExecutionNode {
       : smiteOnly
         ? null
         : this.resolveProtectionPrayer(player, target, confidenceTier, targetCombatType);
+
+    // Upgrade 1 (Predictive prayer): Hard (0.15) & Elite (0.35) pre-switch to the opponent's
+    // learned habit style before a 1-tick switch lands. Respects Edgeville smiteOnly rule.
+    const predictiveChance = Number(resolvedProfile?.predictivePrayerChance ?? 0);
+    if (!smiting && !smiteOnly && predictiveChance > 0 && predictedStyle) {
+      const predictedPrayer = data().protectingPrayer(predictedStyle);
+      if (predictedPrayer != null && server().canPray(player, predictedPrayer)) {
+        if (pvp.predictivePrayerRollCycle !== cycle) {
+          pvp.predictivePrayerRollCycle = cycle;
+          pvp.predictivePrayerHit = Math.random() < predictiveChance;
+        }
+        if (pvp.predictivePrayerHit) {
+          desiredProtectionPrayer = predictedPrayer;
+          pvp.lastPredictivePrayerCycle = cycle;
+        }
+      }
+    }
+
     // v2 close-in melee read: an opponent within 1 tile (or standing under the bot) holding a
     // melee weapon or melee KO weapon is about to hit with melee, so lean to Protect from Melee.
     // Smite-only fights (Edgeville melee / veng kits) keep their Smite-only behaviour.
-    if (!smiting && !smiteOnly && this.isCloseMeleeThreat(player, target)) {
+    const closeMeleeThreat = !smiting && !smiteOnly && this.isCloseMeleeThreat(player, target);
+    if (closeMeleeThreat) {
       const meleePrayer = data().protectingPrayer("melee");
       if (desiredProtectionPrayer !== meleePrayer) {
-        const cycle = currentWorldCycle() ?? Math.floor(nowMs / Number(data().tickMs ?? 600));
         if (pvp.closeMeleeReadCycle !== cycle) {
           pvp.closeMeleeReadCycle = cycle;
           const chance = CLOSE_MELEE_PRAYER_CHANCE[confidenceTier] ?? 0.5;
@@ -421,6 +640,34 @@ class PvpCombatExecutionNode {
         }
       }
     }
+
+    // Upgrade 6 (Anti-baiting): rapid 1-tick weapon flips cannot make the bot flicker prayers
+    // back and forth every tick. Enforce a short hold and lean on learned habits when baited.
+    if (
+      !smiting &&
+      !smiteOnly &&
+      !closeMeleeThreat &&
+      habits?.rapidWeaponFlips &&
+      desiredProtectionPrayer != null
+    ) {
+      const minHoldTicks = confidenceTier >= 3 ? 1 : 2;
+      const prevPrayer = pvp.cachedProtectionPrayerId;
+      const lastSwitchCycle = Number(pvp.lastProtectionSwitchCycle ?? -999);
+      if (
+        prevPrayer != null &&
+        PROTECTION_PRAYERS.includes(prevPrayer) &&
+        desiredProtectionPrayer !== prevPrayer &&
+        cycle - lastSwitchCycle <= minHoldTicks
+      ) {
+        desiredProtectionPrayer = prevPrayer;
+      } else if (predictedStyle) {
+        const habitPrayer = data().protectingPrayer(predictedStyle);
+        if (habitPrayer != null && server().canPray(player, habitPrayer)) {
+          desiredProtectionPrayer = habitPrayer;
+        }
+      }
+    }
+
     if (!smiting && !smiteOnly && desiredProtectionPrayer != null) {
       desiredProtectionPrayer = this.applyPrayerMistake(
         state,
@@ -442,6 +689,9 @@ class PvpCombatExecutionNode {
     const shouldRefreshProtectionPrayers = !protectionStable;
     if (desiredProtectionPrayer != null) {
       if (shouldRefreshProtectionPrayers) {
+        if (pvp.cachedProtectionPrayerId !== desiredProtectionPrayer) {
+          pvp.lastProtectionSwitchCycle = cycle;
+        }
         activateFirstAvailablePrayer(player, [desiredProtectionPrayer]);
         deactivatePrayerSet(player, OVERHEAD_PRAYERS, desiredProtectionPrayer);
       }
@@ -716,6 +966,15 @@ class PvpCombatExecutionNode {
     }
 
     const profile = this.getProfile?.(state) ?? null;
+    const tickCycle = currentWorldCycle() ?? Math.floor(nowMs / Number(data().tickMs ?? 600));
+    const targetUsername = S.name(target);
+    const observedVeng = observeOpponentVengeance(
+      state,
+      target,
+      targetUsername,
+      tickCycle,
+      Number(profile?.confidenceTier ?? 0)
+    );
     this.reviewItemProtection(player, state, target, profile);
     if (this.drinkPrayerPotion(player, profile) || this.drinkStartCombatPotion(player, state)) {
       // Do not skip overhead prayer review on potion-sipping ticks (B17).
@@ -729,6 +988,32 @@ class PvpCombatExecutionNode {
         this.reviewPrayers(player, state, target, nowMs, profile)
       );
     }
+
+    // Upgrade 3 (Respect Vengeance): when Hard/Elite observed the opponent cast Vengeance
+    // (client-visible anim 8316 / graphic 726), heal or step/hold off instead of swinging
+    // straight into it. Strictly capped at maxStallTicks (2t Hard / 3t Elite) so fights never stall.
+    const respectVengChance = Number(profile?.respectVengeanceChance ?? 0);
+    if (
+      observedVeng &&
+      respectVengChance > 0 &&
+      observedVeng.stallTicksUsed < observedVeng.maxStallTicks &&
+      S.attackReadyIn(player, 1)
+    ) {
+      if (observedVeng.lastRollCycle !== tickCycle) {
+        observedVeng.lastRollCycle = tickCycle;
+        if (Math.random() < respectVengChance) {
+          observedVeng.stallTicksUsed += 1;
+          pvp.respectVengeanceStallCycle = tickCycle;
+          if (S.healthRatio(player) < 0.9) {
+            pvp.respectVengeanceHealRequested = true;
+          }
+          PvpEffects.stand(player);
+          this.setPhase?.(state, this.pvpPhase?.COMBAT ?? "combat");
+          return "running";
+        }
+      }
+    }
+
     server().measure("bot.pvp.combat_execution.spec", () =>
       this.maybeUseSpecialAttack?.({
         player,
@@ -817,4 +1102,10 @@ class PvpCombatExecutionNode {
 module.exports = {
   PvpCombatExecutionNode,
   equipmentGrandExchangeValue,
+  observeOpponentHabits,
+  predictOpponentCombatStyle,
+  observeOpponentVengeance,
+  isObservedOpponentVengeanceActive,
+  VENGEANCE_CAST_ANIMATION,
+  VENGEANCE_CAST_GRAPHIC,
 };

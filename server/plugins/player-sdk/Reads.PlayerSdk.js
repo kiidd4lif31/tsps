@@ -32,7 +32,7 @@
 const CLIENT_READS = [
   // who and where
   "name", "index", "npcId", "online", "connected", "location", "playerNamed", "self", "isPlayer",
-  "nearbyPlayers", "localPlayers", "healthRatio", "overheadPrayers", "teleporting", "forceMoving", "busy", "dying",
+  "nearbyPlayers", "localPlayers", "healthRatio", "overheadPrayers", "teleporting", "forceMoving", "busy", "dying", "animation", "graphic",
   // the player's own state
   "hitpoints", "level", "experience", "maxLevel", "runEnergy", "running", "runToggled", "frozen",
   "inventory", "itemAmount", "inventorySlot", "inventoryFull", "equipment", "spellbook", "attribute",
@@ -94,7 +94,7 @@ const READ_SOURCES = {
   own: ["client", "forceChat", "setAttribute", "attribute", "log"],
   server: [
     "name", "index", "npcId", "online", "connected", "location", "playerNamed", "self", "isPlayer", "nearbyPlayers", "localPlayers",
-    "healthRatio", "overheadPrayers", "teleporting", "forceMoving", "busy", "dying", 
+    "healthRatio", "overheadPrayers", "teleporting", "forceMoving", "busy", "dying", "animation", "graphic",
     "runToggled", "frozen", "spellbook", "bankAmount", "bankItems", "presetsOpen",
     "autoRetaliate", "clanChannel", "target", "attacker", "interacting", "following", "combatFollowing", "combatStyle",
     "weaponInterface", "staffEquipped", "castingSpell", "autocastSpell", "specialQueued", "special", 

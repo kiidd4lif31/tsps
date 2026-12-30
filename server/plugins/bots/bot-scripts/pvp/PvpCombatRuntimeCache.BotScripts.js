@@ -104,10 +104,31 @@ function equipTankGear(player, options = {}) {
   const tankSlots = new Set([slots.body, slots.legs, slots.shield, slots.head].filter((s) => Number.isInteger(s) && s >= 0));
   const maxEquips = Math.max(1, Math.floor(Number(options?.maxSwitches ?? 3)));
 
+  const expectedStyle =
+    options?.expectedStyle === "melee" ||
+    options?.expectedStyle === "ranged" ||
+    options?.expectedStyle === "magic"
+      ? options.expectedStyle
+      : null;
+
   const defenceScore = (item) => {
     const b = item.bonuses ?? [];
-    // Sum stab, slash, crush, magic, ranged defence bonuses
-    return (b[5] ?? 0) + (b[6] ?? 0) + (b[7] ?? 0) + (b[8] ?? 0) + (b[9] ?? 0);
+    const stab = b[5] ?? 0;
+    const slash = b[6] ?? 0;
+    const crush = b[7] ?? 0;
+    const magic = b[8] ?? 0;
+    const ranged = b[9] ?? 0;
+    if (expectedStyle === "magic") {
+      return magic * 3 + (stab + slash + crush + ranged) * 0.15;
+    }
+    if (expectedStyle === "ranged") {
+      return ranged * 3 + (stab + slash + crush) * 0.25 + magic * 0.1;
+    }
+    if (expectedStyle === "melee") {
+      return stab + slash + crush + ranged * 0.2 + magic * 0.1;
+    }
+    // Default balanced sum: stab, slash, crush, magic, ranged defence bonuses
+    return stab + slash + crush + magic + ranged;
   };
 
   const bestBySlot = new Map();

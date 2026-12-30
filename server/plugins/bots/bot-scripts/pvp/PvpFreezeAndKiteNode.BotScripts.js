@@ -114,7 +114,7 @@ class PvpFreezeAndKiteNode {
     const opponentReach = S.attackReach(target);
     const opponentMelee = opponentReach.style === "melee";
     const opponentRange = opponentReach.distance;
-    const freezeTicks = FreezeMemory.freezeTicksLeft(target);
+    const freezeTicks = FreezeMemory.freezeTicksLeft(target, nowMs);
     // Judge the position now, not a guaranteed escape from every possible chase.
     const inMeleeReach = (tile) => {
       const dx = Math.abs(tile.x - targetLoc.x);
@@ -134,8 +134,22 @@ class PvpFreezeAndKiteNode {
     if (lastStep) lastStep.holding = false;
 
     const steppingOut = distance === 0;
+    const isHybrid = state.pvp.preferredCombatStyle === "hybrid";
+    const targetHpRatio = S.healthRatio(target);
+    const meleeFinisherSoon =
+      targetHpRatio <= Number(profile?.nextHitMeleeFinisherHpRatio ?? profile?.specKoHpRatio ?? 0.45);
     const canDeathDot = Number(profile?.stepUnderChance ?? 0) > 0 &&
-      state.pvp.preferredCombatStyle === "hybrid" && distance <= 1 && freezeTicks > 1;
+      isHybrid && distance <= 1 && freezeTicks > 1;
+    const freezeSpacingMax = Math.min(5, Math.max(2, range));
+    const canFreezeSpace =
+      Number(profile?.freezeSpacingChance ?? 0) > 0 &&
+      isHybrid &&
+      !melee &&
+      !meleeFinisherSoon &&
+      freezeTicks > 2 &&
+      delay > 1 &&
+      distance >= 1 &&
+      distance <= freezeSpacingMax;
     let reason;
     if (canDeathDot && delay > 1) {
       if (steppingOut) {
@@ -145,6 +159,8 @@ class PvpFreezeAndKiteNode {
       reason = "pvp_death_dot";
     } else if (steppingOut) {
       reason = "pvp_death_dot_step_out";
+    } else if (canFreezeSpace && (distance < 2 || distance > 5 || (opponentMelee && distance <= 2) || delay > 2)) {
+      reason = "pvp_freeze_spacing";
     } else if (melee && delay > 2 && distance <= 2) {
       reason = "pvp_reposition";
     } else if (!melee && delay > 1 && opponentMelee && distance <= 2) {
@@ -160,7 +176,12 @@ class PvpFreezeAndKiteNode {
     // A two-tile run can cross an adjacent opponent and finish behind them.
     // Keep both the outward route and melee return within one movement tick.
     const stride = S.runToggled(player) ? 2 : 1;
-    const radius = reason === "pvp_reposition" || reason === "pvp_kite" ? stride : 1;
+    const radius =
+      reason === "pvp_freeze_spacing"
+        ? Math.min(3, Math.max(stride, 2))
+        : reason === "pvp_reposition" || reason === "pvp_kite"
+          ? stride
+          : 1;
     const offsets = [];
     for (let dx = -radius; dx <= radius; dx++) {
       for (let dy = -radius; dy <= radius; dy++) {
@@ -180,6 +201,12 @@ class PvpFreezeAndKiteNode {
         // Melee needs a shared edge; ranged/magic can step diagonally to avoid melee.
         if (candidate.distance !== 1 || (melee && candidate.diagonal)) return false;
         if (!melee && opponentMelee && opponentRange === 1 && !candidate.diagonal) return false;
+      } else if (reason === "pvp_freeze_spacing") {
+        // Keep NH spacing strictly 2-5 tiles (inside casting range, never looks like fleeing).
+        if (candidate.distance < 2 || candidate.distance > freezeSpacingMax) return false;
+        if (opponentMelee && inMeleeReach(candidate.tile)) return false;
+        if (lastStep?.target === target && candidate.tile.x === lastStep.fromX &&
+            candidate.tile.y === lastStep.fromY) return false;
       } else {
         if (candidate.distance === 0 || candidate.distance > (melee ? 2 : range)) return false;
         if (melee && candidate.returnSteps > stride) return false;
@@ -200,7 +227,9 @@ class PvpFreezeAndKiteNode {
       state.pvp.movementReview = { target, attackCycle };
       const moveChance = reason === "pvp_death_dot"
         ? Number(profile?.stepUnderChance ?? profile?.combatMoveChance ?? 0)
-        : Number(profile?.combatMoveChance ?? 0);
+        : reason === "pvp_freeze_spacing"
+          ? Number(profile?.freezeSpacingChance ?? profile?.combatMoveChance ?? 0)
+          : Number(profile?.combatMoveChance ?? 0);
       if (Math.random() > moveChance) return false;
     }
     while (candidates.length > 0) {
