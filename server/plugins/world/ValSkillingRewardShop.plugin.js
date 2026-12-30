@@ -108,6 +108,8 @@ const STOCK = [
   ...BAGS.map(([id, name, price]) => ({ id, name, price, group: "Skilling bags" })),
   // Auto-note gathering scroll (custom item 50012, ValAutoNoteGathering plugin), last.
   { id: 50012, name: "Auto-note gathering scroll", price: 150, group: "Scrolls" },
+  { id: 25090, name: "Trailblazer tool ornament kit", price: 250, group: "Cosmetics" },
+  { id: 50050, name: "Skilling pet mystery box", price: 1000, group: "Pets" },
 ];
 
 const XP_PER_PIECE = 0.02;
@@ -583,6 +585,98 @@ function skillpointsCommand({ player }) {
   return true;
 }
 
+
+const SKILLING_PET_BOX_ID = 50050;
+const SKILLING_PET_BOX_NAME = "Skilling pet mystery box";
+const SKILLING_PET_BOX_PRICE = 1_000;
+const TRAILBLAZER_TOOL_KIT_ID = 25090;
+const TRAILBLAZER_TOOL_KIT_PRICE = 250;
+const DUPE_REFUND_MIN = 200;
+const DUPE_REFUND_MAX = 300;
+
+/** Exact 8-pet pool for Skilling pet mystery box (MAR-220). */
+const SKILLING_PET_POOL = Object.freeze([
+  Object.freeze({ id: 13322, name: "Beaver" }),
+  Object.freeze({ id: 13320, name: "Heron" }),
+  Object.freeze({ id: 13321, name: "Rock golem" }),
+  Object.freeze({ id: 20659, name: "Giant squirrel" }),
+  Object.freeze({ id: 20663, name: "Rocky" }),
+  Object.freeze({ id: 20661, name: "Tangleroot" }),
+  Object.freeze({ id: 20665, name: "Rift guardian" }),
+  Object.freeze({ id: 13323, name: "Baby chinchompa" }),
+]);
+
+function playerOwnsSkillingPet(player, petId) {
+  if (!player) return false;
+  // 1. Standard Pets plugin check: follower, inventory, bank, POH menagerie, insured
+  const req = { player, itemId: petId, owns: false };
+  api?.emitCustomEvent?.("pets:owns", req);
+  if (req.owns === true) return true;
+  // 2. Direct inventory/bank fallback (in case Pets plugin wasn't loaded in an isolated test)
+  if (player.getInventory?.()?.contains?.(petId)) return true;
+  const banks = player.getBanks?.() ?? (player.getBank?.() ? [player.getBank()] : []);
+  for (const b of banks) {
+    if (b?.contains?.(petId)) return true;
+  }
+  // 3. Collection log check
+  const clog = player.getAttribute?.("collection-log:obtained") ?? player.getAttribute?.("collection-log");
+  if (clog && typeof clog === "object") {
+    if (Array.isArray(clog) && clog.includes(petId)) return true;
+    if (clog instanceof Set && clog.has(petId)) return true;
+    if (Number(clog[petId] ?? clog[String(petId)] ?? 0) > 0) return true;
+    if (clog.items && Number(clog.items[petId] ?? clog.items[String(petId)] ?? 0) > 0) return true;
+  }
+  return false;
+}
+
+function openSkillingPetBox(player, rng = random) {
+  if (!isEnabled() || !player) return null;
+  const inv = player.getInventory?.();
+  if (!inv?.contains?.(SKILLING_PET_BOX_ID)) return null;
+  inv.deleteNumber?.(SKILLING_PET_BOX_ID, 1) ?? inv.delete?.(SKILLING_PET_BOX_ID, 1);
+
+  const idx = Math.min(SKILLING_PET_POOL.length - 1, Math.floor(rng() * SKILLING_PET_POOL.length));
+  const pet = SKILLING_PET_POOL[idx];
+
+  if (playerOwnsSkillingPet(player, pet.id)) {
+    const refund = DUPE_REFUND_MIN + Math.floor(rng() * (DUPE_REFUND_MAX - DUPE_REFUND_MIN + 1));
+    giveTokens(player, refund);
+    player.sendMessage(
+      `<col=006600>[Skilling Pet Box]</col> You rolled a duplicate <col=ff981f>${pet.name}</col>, so you receive <col=ff981f>${refund}</col> Skilling tokens instead!`
+    );
+    return { duplicate: true, pet, refund };
+  }
+
+  const awardReq = { player, itemId: pet.id, source: SKILLING_PET_BOX_NAME, awarded: false };
+  api?.emitCustomEvent?.("pets:award", awardReq);
+  if (awardReq.awarded !== true) {
+    // Fallback if Pets plugin did not handle it: inventory else bank
+    const item = new core.Item(pet.id, 1);
+    if ((inv.getFreeSlots?.() ?? 0) > 0) {
+      inv.addItem ? inv.addItem(item) : inv.adds(pet.id, 1);
+    } else {
+      const bank = player.getBank?.(0) ?? player.getBank?.();
+      bank?.addItem ? bank.addItem(item) : bank?.adds?.(pet.id, 1);
+    }
+  }
+  player.sendMessage(
+    `<col=006600>[Skilling Pet Box]</col> Congratulations! You unlocked the <col=ff981f>${pet.name}</col> skilling pet!`
+  );
+  return { duplicate: false, pet, refund: 0 };
+}
+
+function registerPetBoxItem() {
+  if (!api?.registerCustomItem) return;
+  api.registerCustomItem(SKILLING_PET_BOX_ID, {
+    baseId: 6199,
+    name: SKILLING_PET_BOX_NAME,
+    examine: "A mystery box containing one of the eight classic skilling pets.",
+    stackable: false,
+    tradeable: false,
+    actions: ["Open", null, null, null, "Drop"],
+  });
+}
+
 function onStartup() {
   core = api.core ?? core;
   registerShop();
@@ -604,6 +698,8 @@ module.exports = {
   register(pluginApi) {
     api = pluginApi;
     core = pluginApi.core;
+    registerPetBoxItem();
+    api.onItemAction?.(SKILLING_PET_BOX_NAME, { Open: ({ player }) => { openSkillingPetBox(player); } });
     api.onServerStartup(onStartup);
     api.onCustomEvent("skills:experience-gained", onExperienceGained);
     api.onCanGainExperience(onCanGainExperience);
@@ -630,6 +726,8 @@ module.exports = {
     onStorageGather, onFarmingPick, onHunterRewards, onSmeltOutcome, onConstructionMaterials, onScatterConsumption,
     onThievingLoot, onRunecraftSuccess, spawnNpc, isOurNpc, registerShop, openShop, talkToWithShop, showStatus,
     skillpointsCommand, onStartup, creditBuyer,
+    SKILLING_PET_BOX_ID, SKILLING_PET_BOX_NAME, SKILLING_PET_BOX_PRICE, TRAILBLAZER_TOOL_KIT_ID, TRAILBLAZER_TOOL_KIT_PRICE,
+    SKILLING_PET_POOL, DUPE_REFUND_MIN, DUPE_REFUND_MAX, playerOwnsSkillingPet, openSkillingPetBox,
     PET_BOOST, PET_ROLL_EVENTS, boostPetRoll, prioritizePetHooks, installPhoenixBoost, phoenixBoosted, fullOutfitWorn,
     setRandom: (fn) => { random = fn ?? Math.random; },
     setNow: (fn) => { now = fn ?? (() => Date.now()); },

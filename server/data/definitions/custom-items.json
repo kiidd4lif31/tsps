@@ -2768,5 +2768,30 @@
       "lowAlch": 0,
       "dropValue": 0
     }
+  },
+  {
+    "id": 50050,
+    "baseItemId": 6199,
+    "objType": {
+      "name": "Skilling pet mystery box",
+      "examine": "A mystery box containing one of the eight classic skilling pets.",
+      "inventoryActions": [
+        "Open",
+        null,
+        null,
+        null,
+        "Drop"
+      ],
+      "note": -1,
+      "notedId": -1,
+      "unnotedId": -1,
+      "placeholder": -1,
+      "isTradable": false,
+      "isUntradable": true
+    },
+    "itemDef": {
+      "tradeable": false,
+      "sellable": false
+    }
   }
 ]

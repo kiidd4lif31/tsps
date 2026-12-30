@@ -210,6 +210,21 @@
           null
         ]
       }
+    },
+    {
+      "kind": "loc",
+      "id": 65010,
+      "baseId": 172,
+      "fields": {
+        "name": "Crystal chest",
+        "actions": [
+          "Open",
+          "Check-loot",
+          null,
+          null,
+          null
+        ]
+      }
     }
   ]
 }
