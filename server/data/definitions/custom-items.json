@@ -2796,21 +2796,61 @@
   },
   {
     "id": 50051,
-    "name": "Echo orb",
-    "examine": "A crackling universal orb that awakens an Echo boss for one encounter.",
-    "tradeable": true,
-    "stackable": true,
-    "dropable": true,
-    "sellable": true,
-    "value": 5000000,
-    "highAlch": 0,
-    "lowAlch": 0,
-    "weight": 0.1,
-    "equipmentType": "NONE",
+    "baseItemId": 30393,
     "objType": {
-      "cloneFrom": 30393,
       "name": "Echo orb",
-      "isStackable": 1
+      "examine": "A crackling universal orb that awakens an Echo boss for one encounter.",
+      "isStackable": 1,
+      "isTradable": true,
+      "isUntradable": false
+    },
+    "itemDef": {
+      "tradeable": true,
+      "stackable": true,
+      "sellable": true,
+      "value": 5000000
+    }
+  },
+  {
+    "id": 50052,
+    "baseItemId": 8851,
+    "objType": {
+      "name": "Boss token",
+      "examine": "Earned from defeating bosses and raids. Spend at the Boss Reward Shop.",
+      "isStackable": 1,
+      "isTradable": false,
+      "isUntradable": true
+    },
+    "itemDef": {
+      "tradeable": false,
+      "stackable": true,
+      "sellable": false,
+      "value": 1
+    }
+  },
+  {
+    "id": 50053,
+    "baseItemId": 6199,
+    "objType": {
+      "name": "Cosmetic ornament kit mystery box",
+      "examine": "A mystery box containing a random cosmetic ornament kit, whip mix, or dye.",
+      "inventoryActions": [
+        "Open",
+        null,
+        null,
+        null,
+        "Drop"
+      ],
+      "note": -1,
+      "notedId": -1,
+      "unnotedId": -1,
+      "placeholder": -1,
+      "isTradable": false,
+      "isUntradable": true
+    },
+    "itemDef": {
+      "tradeable": false,
+      "sellable": false
     }
   }
 ]

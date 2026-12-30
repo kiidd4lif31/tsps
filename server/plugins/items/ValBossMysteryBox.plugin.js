@@ -68,11 +68,14 @@ const TIERS = [
     [[11832, "Bandos chestplate"]], [[11834, "Bandos tassets"]], [[11826, "Armadyl helmet"]], [[11828, "Armadyl chestplate"]],
     [[11830, "Armadyl chainskirt"]], [[13239, "Primordial boots"]], [[13237, "Pegasian boots"]], [[13235, "Eternal boots"]],
     [[12902, "Toxic staff (uncharged)"]], [[13576, "Dragon warhammer"]], [[13263, "Abyssal bludgeon"]],
+    [[12526, "Fury ornament kit"]], [[23237, "Berserker necklace ornament kit"]],
   ] },
   { name: "Rare", weight: 12, entries: [
     [[12924, "Toxic blowpipe (empty)"]], [[13652, "Dragon claws"]], [[19553, "Amulet of torture"]],
     [[19547, "Necklace of anguish"]], [[19544, "Tormented bracelet"]], [[19550, "Ring of suffering"]],
     [[22477, "Avernic defender hilt"]], [[21006, "Kodai wand"]],
+    [[20062, "Torture ornament kit"]], [[22246, "Anguish ornament kit"]], [[23348, "Tormented ornament kit"]],
+    [[20065, "Occult ornament kit"]], [[29781, "Coagulated venom"]],
   ] },
   { name: "Mega-rare", weight: 2, entries: [
     [[20997, "Twisted bow"]], [[22486, "Scythe of Vitur (uncharged)"]], [[27277, "Tumeken's shadow (uncharged)"]],

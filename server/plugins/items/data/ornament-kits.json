@@ -1278,7 +1278,13 @@
    "name": "Ancient blood ornament kit",
    "consumeKit": false,
    "revertable": false,
-   "materials": [{ "id": 565, "amount": 20000, "name": "blood runes" }]
+   "materials": [
+    {
+     "id": 565,
+     "amount": 20000,
+     "name": "blood runes"
+    }
+   ]
   },
   {
    "kit": 28336,
@@ -1287,7 +1293,13 @@
    "name": "Ancient blood ornament kit",
    "consumeKit": false,
    "revertable": false,
-   "materials": [{ "id": 565, "amount": 20000, "name": "blood runes" }]
+   "materials": [
+    {
+     "id": 565,
+     "amount": 20000,
+     "name": "blood runes"
+    }
+   ]
   },
   {
    "kit": 28336,
@@ -1296,7 +1308,13 @@
    "name": "Ancient blood ornament kit",
    "consumeKit": false,
    "revertable": false,
-   "materials": [{ "id": 565, "amount": 20000, "name": "blood runes" }]
+   "materials": [
+    {
+     "id": 565,
+     "amount": 20000,
+     "name": "blood runes"
+    }
+   ]
   },
   {
    "kit": 28684,
@@ -1644,7 +1662,13 @@
    "result": 30777,
    "name": "Purifying sigil",
    "consumeKit": false,
-   "materials": [{ "id": 30843, "amount": 2500, "name": "aether runes" }]
+   "materials": [
+    {
+     "id": 30843,
+     "amount": 2500,
+     "name": "aether runes"
+    }
+   ]
   },
   {
    "kit": 30793,
@@ -1652,7 +1676,13 @@
    "result": 30779,
    "name": "Purifying sigil",
    "consumeKit": false,
-   "materials": [{ "id": 30843, "amount": 2500, "name": "aether runes" }]
+   "materials": [
+    {
+     "id": 30843,
+     "amount": 2500,
+     "name": "aether runes"
+    }
+   ]
   },
   {
    "kit": 30793,
@@ -1660,7 +1690,13 @@
    "result": 30781,
    "name": "Purifying sigil",
    "consumeKit": false,
-   "materials": [{ "id": 30843, "amount": 2500, "name": "aether runes" }]
+   "materials": [
+    {
+     "id": 30843,
+     "amount": 2500,
+     "name": "aether runes"
+    }
+   ]
   },
   {
    "kit": 30793,
@@ -1668,7 +1704,13 @@
    "result": 33340,
    "name": "Purifying sigil",
    "consumeKit": false,
-   "materials": [{ "id": 30843, "amount": 2500, "name": "aether runes" }]
+   "materials": [
+    {
+     "id": 30843,
+     "amount": 2500,
+     "name": "aether runes"
+    }
+   ]
   },
   {
    "kit": 30793,
@@ -1676,7 +1718,20 @@
    "result": 33445,
    "name": "Purifying sigil",
    "consumeKit": false,
-   "materials": [{ "id": 30843, "amount": 2500, "name": "aether runes" }]
+   "materials": [
+    {
+     "id": 30843,
+     "amount": 2500,
+     "name": "aether runes"
+    }
+   ]
+  },
+  {
+   "kit": 29781,
+   "base": 29801,
+   "result": 29804,
+   "name": "Coagulated venom",
+   "refund": true
   }
  ]
 }
