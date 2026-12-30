@@ -70,7 +70,7 @@ const pipeByItem = new Map();
 function initializePipes() {
   const I = core.ItemIdentifiers;
   const toxic = {
-    name: "Toxic blowpipe", scales: true, venom: true, attack: 30, strength: 20,
+    name: "Toxic blowpipe", scales: true, venom: true, attack: 60, strength: 40,
     weapon: core.RangedWeapon.TOXIC_BLOWPIPE,
     pairs: [[I.TOXIC_BLOWPIPE_EMPTY_, I.TOXIC_BLOWPIPE], [I.BLAZING_BLOWPIPE_EMPTY_, I.BLAZING_BLOWPIPE]],
   };
@@ -918,6 +918,27 @@ function bonusProviderApply(event) {
     kind.strength + getToxicBlowpipeDartStrength(dartId) - getDefinitionBonus(blowpipeItem, 10 + core.BonusManager.RANGED_STRENGTH);
 }
 
+
+const TOXIC_BLOWPIPE_ACCURACY_NUM = 103;
+const TOXIC_BLOWPIPE_DAMAGE_NUM = 103;
+const TOXIC_BLOWPIPE_BOOST_DEN = 100;
+
+function hasToxicBlowpipeEquipped(character) {
+  if (!character?.isPlayer?.()) return false;
+  const item = BlowpipeState.equipped(character.getAsPlayer());
+  return Boolean(item && isChargedBlowpipeItemId(item.getId()) && kindOf(item)?.scales === true);
+}
+
+function toxicBlowpipeAccuracyBoost(attacker, _victim, value) {
+  if (!hasToxicBlowpipeEquipped(attacker) || !(value > 0)) return value;
+  return Math.floor((value * TOXIC_BLOWPIPE_ACCURACY_NUM) / TOXIC_BLOWPIPE_BOOST_DEN);
+}
+
+function toxicBlowpipeDamageBoost(attacker, _victim, value) {
+  if (!hasToxicBlowpipeEquipped(attacker) || !(value > 0)) return value;
+  return Math.floor((value * TOXIC_BLOWPIPE_DAMAGE_NUM) / TOXIC_BLOWPIPE_BOOST_DEN);
+}
+
 function combatMethodResolverResolve(attacker) {
   if (!attacker?.isPlayer?.()) {
     return null;
@@ -1025,6 +1046,8 @@ module.exports = {
     api.registerRangedAmmoResolver({ resolve: rangedAmmoResolverResolve });
     api.registerRangedAmmoHandler({ checkAmmo: rangedAmmoHandlerCheckAmmo, decrementAmmo: rangedAmmoHandlerDecrementAmmo });
     api.registerBonusProvider({ apply: bonusProviderApply });
+    api.registerRangedAttackAccuracyModifier(toxicBlowpipeAccuracyBoost);
+    api.registerRangedHitModifier(toxicBlowpipeDamageBoost);
     api.registerCombatMethodResolver({ resolve: combatMethodResolverResolve });
     api.onItemOnItem(itemOnItem);
     api.onGroundItemPickup(pickupIntoBlowpipe);
@@ -1054,5 +1077,5 @@ module.exports = {
     api.onInterfaceActionButton(CONFIRM_BUTTON, confirmPrompt);
     api.onCustomEvent("destroy-item:prompt", forgetPrompt);
   },
-  _test: { dartShot, BlowpipeState, checkBlowpipe, removeDarts, removeEverything, fillCharges, dismantleBlowpipe, pickupIntoBlowpipe, itemOnItem, unloadBlowpipe, combatMethod, spendArmedShot, CONFIRM_GROUP_ID },
+  _test: { toxicBlowpipeAccuracyBoost, toxicBlowpipeDamageBoost, hasToxicBlowpipeEquipped, dartShot, BlowpipeState, checkBlowpipe, removeDarts, removeEverything, fillCharges, dismantleBlowpipe, pickupIntoBlowpipe, itemOnItem, unloadBlowpipe, combatMethod, spendArmedShot, CONFIRM_GROUP_ID },
 };
