@@ -317,7 +317,7 @@ function buildGeneratedKit(player, state) {
     name: `PvP ${definition.id}`,
     inventory: built.inventory(magicPackage),
     equipment: built.equipment(magicPackage),
-    stats: kitStats(definition, profile),
+    stats: (state?.pvp?.valCombatLevels ? require("../../ValPkCombatLevels.plugin").loadoutStats(definition, profile, state) : null) ?? kitStats(definition, profile),
     spellbook: magicPackage?.spellbook ?? built.spellbook ?? "normal",
     autocast: magicPackage?.autocastSpell ?? built.autocastSpell ?? null,
   };

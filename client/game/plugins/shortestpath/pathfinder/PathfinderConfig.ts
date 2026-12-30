@@ -29,6 +29,7 @@ export type PathfinderConfig = {
     /** Every loaded transport's destination, usable or not (isTransportDestination). */
     readonly transportDestinations: ReadonlySet<number>;
     readonly avoidWilderness: boolean;
+    readonly shiftedWilderness?: boolean;
     readonly unreachableTargetDistance: number;
     readonly collisionAwareBlockedTargets: boolean;
     readonly calculationCutoffMillis: number;

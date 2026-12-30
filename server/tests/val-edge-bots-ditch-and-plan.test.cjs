@@ -16,10 +16,10 @@ const PVM_PLAN = JSON.parse(
   fs.readFileSync(path.join(ROOT, "plugins/bots/plans/val-wilderness-pvm.json"), "utf8")
 );
 
-test("val-wilderness-pk & val-wilderness-pvm plans: 29 PK + 6 PvM bots, clean unique OSRS usernames, Edgeville layout", () => {
-  assert.ok(PK_PLAN.rows.length <= 12, "PK plan stays within MAX_ROWS (12)");
+test("val-wilderness-pk & val-wilderness-pvm plans: 48 PK + 6 PvM bots, clean unique OSRS usernames, Edgeville layout", () => {
+  assert.equal(PK_PLAN.rows.length, 14, "PK plan has 12 ordinary rows and two combat-120 rows");
   const pkTotal = PK_PLAN.rows.reduce((s, r) => s + r.count, 0);
-  assert.equal(pkTotal, 29, "29 PK bots total");
+  assert.equal(pkTotal, 48, "48 PK bots total");
 
   const byHotspot = { edge_low: 0, edge_mid: 0, edge_mains: 0, roaming: 0 };
   const byTier = { novice: 0, standard: 0, veteran: 0, elite: 0 };
@@ -47,14 +47,14 @@ test("val-wilderness-pk & val-wilderness-pvm plans: 29 PK + 6 PvM bots, clean un
     }
   }
 
-  assert.deepEqual(byHotspot, { edge_low: 7, edge_mid: 6, edge_mains: 9, roaming: 7 });
-  assert.deepEqual(byTier, { novice: 8, standard: 8, veteran: 7, elite: 6 });
+  assert.deepEqual(byHotspot, { edge_low: 10, edge_mid: 9, edge_mains: 22, roaming: 7 });
+  assert.deepEqual(byTier, { novice: 14, standard: 15, veteran: 10, elite: 9 });
 
   for (const row of PVM_PLAN.rows) {
     assert.ok(Array.isArray(row.names) && row.names.length >= row.count, "explicit names for PvM row " + row.prefix);
     for (const n of row.names) assertCleanName(n);
   }
-  assert.equal(allNames.size, 35, "35 unique clean usernames across PK + PvM plans");
+  assert.equal(allNames.size, 54, "54 unique clean usernames across PK + PvM plans");
 });
 
 test("Real headless server: Edgeville spawns walkable, ditch recrossing from south, death recovery, keep:true replacement & real-player name collision guard", async () => {
@@ -67,6 +67,8 @@ test("Real headless server: Edgeville spawns walkable, ditch recrossing from sou
   PM.pluginConfigCache = {
     "Bots:allowedActivities": ["bounty-hunter", "last-man-standing", "castle-wars", "soul-wars", "pest-control", "developer"],
     "Val:edgevillePracticeRing": true,
+    "Val:pkCombatLevels": true,
+    "Val:wildernessStartsAt7": true,
   };
 
   const savedConsole = {};
@@ -200,10 +202,113 @@ test("Real headless server: Edgeville spawns walkable, ditch recrossing from sou
     const Control = req("plugins/bots/Control.Bots");
     const run = Control.actions["plan-deploy"]({ id: "val-wilderness-pk", source: "control" });
     tickServer(4);
-    assert.equal(run.bots.length, 29, "val-wilderness-pk deploys all 29 bots");
+    assert.equal(run.bots.length, 48, "val-wilderness-pk deploys all 48 bots");
     assert.ok(run.bots.includes("PureKaleb"), "2nd bot in edge_low row got its clean OSRS name");
     assert.ok(run.bots.includes("BarrageBen"), "edge_mains Elite bot got its clean OSRS name");
-    assert.ok(run.bots.every((n) => !/\bbot\b|\d+$/i.test(n)), "all 29 deployed bots have clean OSRS names: " + run.bots.join(", "));
+    assert.ok(run.bots.every((n) => !/\bbot\b|\d+$/i.test(n)), "all 48 deployed bots have clean OSRS names: " + run.bots.join(", "));
+    assert.deepEqual([...run.bots].sort(), PK_PLAN.rows.flatMap((r) => r.names).sort(), "every planned PK bot logs in with its own name");
+    {
+      const DeployedSeasons = req("plugins/world/ValMonthlySeasons.plugin");
+      const { hotspotContainsLocation } = req("plugins/bots/bot-scripts/pvp/WildernessHotspotRegistry.BotScripts");
+      for (const row of PK_PLAN.rows) {
+        for (const name of row.names) {
+          const e = Host.entryOf(name);
+          assert.ok(e, "deployed bot exists: " + name);
+          assert.equal(e.state.pvp.profileId, row.params.profile, "correct tier: " + name);
+          assert.equal(e.player.isPlayerBot(), true, name);
+          assert.equal(e.player.getAttribute("bot-skip-persistence"), true, name);
+          if (typeof DeployedSeasons._test?.isBot === "function") assert.equal(DeployedSeasons._test.isBot(e.player), true, name);
+          if (row.params.hotspot !== "roaming") {
+            assert.equal(e.state.pvp.hotspotId, row.params.hotspot, "correct hotspot: " + name);
+            assert.ok(hotspotContainsLocation(getWildernessHotspot(row.params.hotspot), new Location(row.location.x, row.location.y, row.location.z)), "spawn inside assigned hotspot: " + name);
+            assert.ok(e.player.getLocation().getY() >= 3525, "deployed north of ditch: " + name);
+            assert.equal(RegionManager.blocked(e.player.getLocation(), null), false, "deployed on walkable tile: " + name);
+            assert.ok(e.player.getEquipment().get(3)?.getId() > 0, "deployed bot is geared: " + name);
+          }
+        }
+      }
+    }
+    {
+      const Kits = req("plugins/bots/bot-scripts/pvp/PvpKits.BotScripts");
+      const { getPvpProfile: profileOf } = req("plugins/bots/bot-scripts/pvp/PvpProfileRegistry.BotScripts");
+      const { ItemDefinition } = req("dist/game/definition/ItemDefinition");
+      const Levels = req("plugins/bots/ValPkCombatLevels.plugin");
+      const snapshot = [];
+      const edge = { novice: 0, standard: 0, veteran: 0, elite: 0 };
+      for (const row of PK_PLAN.rows) {
+        const hard = ["veteran", "elite"].includes(row.params.profile);
+        if (hard) assert.equal(row.params.combatLevels, "120-126");
+        if (row.params.hotspot !== "roaming") edge[row.params.profile] += row.count;
+        for (const name of row.names) {
+          const e = Host.entryOf(name);
+          const level = e.player.getSkillManager().getCombatLevel();
+          const kit = Kits.getKit(e.state.pvp.kitId);
+          assert.ok(kit, name);
+          if (row.params.combatLevels === "120") {
+            assert.equal(level, 120, name + " is combat 120");
+            assert.equal(kit.gearTier, Kits.PROFILE_GEAR_TIERS[row.params.profile], name + " wears its own tier's kit");
+          } else if (hard) {
+            assert.ok(level >= 120 && level <= 126, name + " Hard/Elite combat " + level);
+          } else {
+            assert.equal(e.state.pvp.valCombatLevels, undefined, name + " keeps its usual combat level");
+          }
+          const stats = [0, 1, 2, 3, 4, 5, 6].map((i) => e.player.getSkillManager().getMaxLevels(i));
+          if (row.params.combatLevels) {
+            const original = Kits.kitStats(kit, profileOf(row.params.profile));
+            stats.forEach((v, i) => assert.ok(v >= original[i] && v <= 99, name + " stat " + i + ": " + v + " from " + original[i]));
+          }
+          const gear = [];
+          for (const item of e.player.getEquipment().getItems()) {
+            if (!item || item.getId() <= 0) continue;
+            const def = ItemDefinition.forId(item.getId());
+            gear.push(def.getName());
+            if (row.params.combatLevels) {
+              (def.getRequirements() ?? []).forEach((required, skill) => {
+                if (required > 0 && skill < 7) assert.ok(stats[skill] >= required, name + " can wear " + def.getName());
+              });
+              if (def.getCombatRequirement?.()) assert.ok(level >= def.getCombatRequirement(), name + " combat requirement for " + def.getName());
+            }
+          }
+          const loc = e.player.getLocation();
+          snapshot.push({ name, profile: e.state.pvp.profileId, hotspot: e.state.pvp.hotspotId, combat: level, kit: kit.id, gearTier: kit.gearTier, stats, gear, x: loc.getX(), y: loc.getY() });
+        }
+      }
+      assert.deepEqual(edge, { novice: 13, standard: 13, veteran: 8, elite: 7 });
+      // Repeated draws: every tier remains in its requested band with legal, non-decreasing stats.
+      for (const profile of ["novice", "standard", "veteran", "elite"]) {
+        const mode = ["novice", "standard"].includes(profile) ? "120" : "120-126";
+        for (let i = 0; i < 30; i++) {
+          const state = { pvp: {} };
+          Levels.assign(state, { profile, hotspot: "edge_mains", combatLevels: mode });
+          const setup = req("plugins/bots/bot-scripts/pvp/PvpLoadoutPolicy.BotScripts").stateKitSetup(state);
+          const level = req("plugins/bots/bot-scripts/pvp/Game.BotScripts").data().combatLevel(["attack", "defence", "strength", "hitpoints", "ranged", "prayer", "magic"].map((k) => setup.skills[k]));
+          assert.ok(mode === "120" ? level === 120 : level >= 120 && level <= 126, profile + " drew " + state.pvp.kitId + " combat " + level);
+        }
+      }
+      const normal = Host.deploy({ script: "pvp_fighter", count: 1, params: { profile: "novice", hotspot: "edge_low", chatter: "off" }, at: { x: 3071, y: 3532, z: 0 }, names: ["PlainPerks"], prefix: "Plain" });
+      tickServer(2);
+      assert.equal(Host.entryOf(normal[0]).state.pvp.valCombatLevels, undefined, "bots outside the plan rows are unchanged");
+      Host.remove(normal[0]);
+      tickServer(2);
+      assert.throws(() => Plan.normalize({ ...PK_PLAN, id: "another-plan" }), /needs 1-12 rows/);
+      Plan.normalize(PK_PLAN);
+
+      const { Wilderness } = req("dist/game/content/wilderness/Wilderness");
+      const Wild = req("plugins/areas/Wilderness.plugin");
+      const wildSwitch = req("plugins/areas/ValWildernessStart.plugin");
+      assert.equal(Wilderness.getLevelOffset(), 6);
+      assert.equal(Wilderness.levelAt(3090, 3502), 0);
+      assert.equal(Wilderness.levelAt(3090, 3525), 7);
+      assert.equal(Wilderness.levelAt(3090, 9920), 7);
+      const high = Host.entryOf("RuneRowan").player;
+      const other = Host.entryOf("BarrageBen").player;
+      for (const [x, y] of [[3108, 3531], [3110, 3531]]) assert.equal(Wilderness.levelAt(x, y), 8);
+      assert.equal(Wild.canAttackByWildernessLevel(high, other), true, "combat 120 can fight the Elite bot at Edgeville");
+      const sent = [];
+      wildSwitch._test.sync({ isPlayerBot: () => false, getPacketSender: () => ({ sendConfig: (id, value) => sent.push([id, value]) }) });
+      assert.deepEqual(sent, [[6249, 1]]);
+      if (process.env.EDGE_BOTS_PREVIEW_JSON) fs.writeFileSync(process.env.EDGE_BOTS_PREVIEW_JSON, JSON.stringify(snapshot, null, 2));
+    }
     // Confirm real deployed bot with player-like OSRS name stays excluded from Monthly Seasons & persistence (hiscores)
     const Seasons = req("plugins/world/ValMonthlySeasons.plugin");
     const sampleBot = Host.entryOf("BarrageBen").player;
@@ -223,9 +328,9 @@ test("Real headless server: Edgeville spawns walkable, ditch recrossing from sou
         // Run keeper pass (KEEP_EVERY_TICKS = 15, so 25 ticks triggers it and logs in replacement)
     tickServer(25);
     const afterList = Host.entryList();
-    assert.equal(afterList.length, 29, "keep:true kept all 29 PK bots alive after death");
+    assert.equal(afterList.length, 48, "keep:true kept all 48 PK bots alive after death");
     const edgeLowBots = afterList.filter((e) => e.state?.pvp?.hotspotId === "edge_low");
-    assert.equal(edgeLowBots.length, 7, "all 7 edge_low bots present after death replacement");
+    assert.equal(edgeLowBots.length, 10, "all 10 edge_low bots present after death replacement");
     for (const e of edgeLowBots) {
       assert.ok(!/\s|\bbot\b|\d+$/i.test(e.username), "replacement has clean OSRS name: " + e.username);
       assert.ok(e.player.getLocation().getY() >= 3525, "edge_low bot is north of ditch: " + e.username + " at " + e.player.getLocation().toString());
@@ -265,6 +370,32 @@ test("Real headless server: Edgeville spawns walkable, ditch recrossing from sou
       assert.equal(messages.at(-1), "Removed " + name);
     }
     tickServer(2);
+
+    // 8. The admin commands start PK and PvM plans separately.
+    const admin = { ...fakeAdmin };
+    Control.command({ player: admin, parts: ["bot", "plan", "run", "val-wilderness-pvm"] });
+    tickServer(3);
+    const pvmNames = Host.entryList().map((e) => e.username);
+    assert.equal(pvmNames.length, 6, "separate command starts the 6 PvM bots: " + messages.at(-1));
+    for (const row of PVM_PLAN.rows) for (const name of row.names.slice(0, row.count)) assert.ok(Host.entryOf(name), name);
+    Control.command({ player: admin, parts: ["bot", "plan", "stop", "val-wilderness-pvm"] });
+    tickServer(2);
+
+    // 9. Both switches off: the additional combat-120 rows stay out and other bots use normal levels.
+    PM.pluginConfigCache["Val:pkCombatLevels"] = false;
+    PM.pluginConfigCache["Val:wildernessStartsAt7"] = false;
+    try {
+      Control.command({ player: admin, parts: ["bot", "plan", "run", "val-wilderness-pk"] });
+      tickServer(4);
+      const disabled = Host.entryList();
+      assert.equal(disabled.length, 41, "disabled high-combat switch still deploys 41 bots: " + messages.at(-1));
+      for (const e of disabled) assert.equal(e.state.pvp.valCombatLevels ?? null, null, e.username);
+      Control.command({ player: admin, parts: ["bot", "plan", "stop", "val-wilderness-pk"] });
+      tickServer(2);
+    } finally {
+      PM.pluginConfigCache["Val:pkCombatLevels"] = true;
+      PM.pluginConfigCache["Val:wildernessStartsAt7"] = true;
+    }
   } finally {
     Object.assign(console, savedConsole);
   }

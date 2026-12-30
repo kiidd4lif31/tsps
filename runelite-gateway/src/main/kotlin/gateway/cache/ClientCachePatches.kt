@@ -45,6 +45,35 @@ object ClientCachePatches {
         }
     }
 
+    // Val: Wilderness starts at 7. Cache script 384 returns the level used by the displayed
+    // level and combat range. The server's varp 6249 turns the offset on; default is unchanged.
+    private val wildernessLevelOffset = FilePatch.of(CLIENTSCRIPT_ARCHIVE, 384, 0) { script ->
+        val hash = java.security.MessageDigest.getInstance("SHA-256").digest(script)
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        if (hash != "011978875eb79dd659d61eb905227fab0142180154cad0ed2f0febdfc737c007") {
+            script
+        } else {
+            // Before return at instruction 156: only a positive level is raised by 6 when varp 6249 is nonzero.
+            val at = 829
+            val extra = ByteBuffer.allocate(45)
+                .putShort(33).putInt(0)
+                .putShort(0).putInt(0)
+                .putShort(31).putInt(5)
+                .putShort(1).putInt(6249)
+                .putShort(0).putInt(0)
+                .putShort(8).putInt(2)
+                .putShort(0).putInt(6)
+                .putShort(4000).put(0)
+                .array()
+            val input = ByteBuffer.wrap(script)
+            val switchLength = input.getShort(script.size - 2).toInt() and 0xffff
+            val footer = script.size - 2 - switchLength - 16
+            val patched = script.copyOfRange(0, at) + extra + script.copyOfRange(at, script.size)
+            ByteBuffer.wrap(patched).putInt(footer + extra.size, input.getInt(footer) + 8)
+            patched
+        }
+    }
+
     /** Every world's patches; a league world's content data comes on top ([ServedCache]). */
-    val ALL: List<FilePatch> = listOf(groupingWorlds, spellQuestBypass)
+    val ALL: List<FilePatch> = listOf(groupingWorlds, spellQuestBypass, wildernessLevelOffset)
 }

@@ -114,7 +114,7 @@ test("WildernessPvmScript escape state machine handles cave exit, Escape Caves, 
 
 test("Saved Wilderness PK and PvM plans match Val's exact counts, tiers, lairs, and non-persistence", () => {
   const pkTotal = PK_PLAN.rows.reduce((sum, r) => sum + r.count, 0);
-  assert.equal(pkTotal, 29, "29 Wilderness PKers");
+  assert.equal(pkTotal, 48, "48 Wilderness PKers");
   const tierCounts = { novice: 0, standard: 0, veteran: 0, elite: 0 };
   const prefixes = new Set();
   for (const row of PK_PLAN.rows) {
@@ -124,7 +124,7 @@ test("Saved Wilderness PK and PvM plans match Val's exact counts, tiers, lairs, 
     prefixes.add(row.prefix);
     tierCounts[row.params.profile] += row.count;
   }
-  assert.deepEqual(tierCounts, { novice: 8, standard: 8, veteran: 7, elite: 6 });
+  assert.deepEqual(tierCounts, { novice: 14, standard: 15, veteran: 10, elite: 9 });
 
   const pvmTotal = PVM_PLAN.rows.reduce((sum, r) => sum + r.count, 0);
   assert.equal(pvmTotal, 6, "6 Wilderness PvMers");

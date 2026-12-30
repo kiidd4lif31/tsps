@@ -223,6 +223,7 @@ function mountPvpIcons(player) {
   const sender = player.getPacketSender();
   // Cache script 387 adds 15 to the displayed range when bit 2 marks a PvP world.
   sender.sendConfig(VARP_MAP_FLAGS_CACHED, mapFlags(player));
+  if ((Wilderness.getLevelOffset?.() ?? 0) > 0) sender.sendConfig(6249, 1);
   sender.sendSubInterface(PVP_ICONS_TARGET_UID, PVP_ICONS_INTERFACE, 1);
   // The cache leaves this badge visible by default. It is only valid inside Ferox.
   sender.sendInterfaceDisplayState(PVPW_SAFE_UID, true);
@@ -311,6 +312,7 @@ function syncPvpLayout(player, facts, force = false) {
   // Script 388 fills the level and range, including the PvP-world bonus.
   const sender = player.getPacketSender();
   sender.sendConfig(VARP_MAP_FLAGS_CACHED, mapFlags(player));
+  if ((Wilderness.getLevelOffset?.() ?? 0) > 0) sender.sendConfig(6249, 1);
   sender.sendClientScript(PVP_LAYOUT_SCRIPT);
   sender.sendClientScript(PVP_LEVEL_SCRIPT, PVP_LEVEL_UID);
 }

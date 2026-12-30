@@ -96,7 +96,7 @@ export class MultiLinesPlugin extends Plugin {
         return {
             plane: p.plane,
             multi: multiBorders(this.boxes, p.plane, w),
-            wilderness: this.config.showWildernessLines() ? wildernessLines(w) : [],
+            wilderness: this.config.showWildernessLines() ? wildernessLines(w, (this.osrsClient as any)?.varManager?.getVarp(6249) === 1 ? 6 : 0) : [],
         };
     }
 }

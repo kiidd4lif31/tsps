@@ -8,6 +8,7 @@ import { applyMinimapZoomToggleFix } from "../../rs/cs2/minimapZoomToggle";
 import { type Script as Cs2Script, parseScriptFromBytes } from "../../rs/cs2/Script";
 import { applySortCallbacks } from "../../rs/cs2/sortCallbacks";
 import { applySpellQuestBypass } from "../../rs/cs2/spellQuestBypass";
+import { applyWildernessLevelOffset } from "../../rs/cs2/wildernessLevelOffset";
 import { applySlayerBlockSlotsUnlock } from "../../rs/cs2/slayerBlockSlotsUnlock";
 import { applySlayerRewardCosts } from "../../rs/cs2/slayerRewardCosts";
 import { applyZoomCallbacks } from "../../rs/cs2/zoomCallbacks";
@@ -137,6 +138,7 @@ export class ClientScriptLoader {
         }
         applySortCallbacks(script);
         applySpellQuestBypass(script);
+        applyWildernessLevelOffset(script);
         applySlayerBlockSlotsUnlock(script);
         applySlayerRewardCosts(script);
         applyZoomCallbacks(script);

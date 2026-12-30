@@ -66,6 +66,17 @@ export class Wilderness {
         return Wilderness.isInLocation(character?.getLocation?.());
     }
 
+    private static levelOffset = 0;
+
+    /** Val: added to every existing Wilderness level; 0 keeps the original levels. */
+    public static setLevelOffset(offset: number): void {
+        Wilderness.levelOffset = Number.isInteger(offset) && offset > 0 ? offset : 0;
+    }
+
+    public static getLevelOffset(): number {
+        return Wilderness.levelOffset;
+    }
+
     /**
      * Wilderness levels only exist on the original Wilderness map - the surface strip and the
      * caves beneath it, the same boxes cache script 384 measures the overlay level from. A PvP
@@ -73,6 +84,11 @@ export class Wilderness {
      * not inherit a level from its y.
      */
     public static levelAt(x: number, y: number): number {
+        const level = Wilderness.baseLevelAt(x, y);
+        return level > 0 ? level + Wilderness.levelOffset : level;
+    }
+
+    private static baseLevelAt(x: number, y: number): number {
         for (const source of Wilderness.levelSources.values()) {
             const level = source(x, y);
             if (level != null) {

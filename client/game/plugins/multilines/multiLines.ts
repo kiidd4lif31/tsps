@@ -13,7 +13,7 @@ export function multiBoxes(zones: readonly any[]): Box[] {
 /** Wilderness.LEVELLED_AREAS' surface strip: level = floor((y - 3520) / 8) + 1, from x 2944 to 3391. */
 const WILDERNESS = { minX: 2944, maxX: 3391, minY: 3520 };
 /** The y of the first tile of a Wilderness level (the line below it). */
-export const wildernessLineY = (level: number) => WILDERNESS.minY + (level - 1) * 8;
+export const wildernessLineY = (level: number, offset = 0) => WILDERNESS.minY + Math.max(0, level - 1 - offset) * 8;
 
 export type Window = { minX: number; maxX: number; minY: number; maxY: number };
 
@@ -47,8 +47,8 @@ export function multiBorders(boxes: readonly Box[], z: number, w: Window): Segme
 }
 
 /** The level 20 and 30 lines (the edge of those levels' first tile row), clipped to the window. */
-export function wildernessLines(w: Window): Segment[] {
+export function wildernessLines(w: Window, offset = 0): Segment[] {
     const x1 = Math.max(w.minX, WILDERNESS.minX);
     const x2 = Math.min(w.maxX + 1, WILDERNESS.maxX + 1);
-    return [20, 30].map(wildernessLineY).filter((y) => y >= w.minY && y <= w.maxY + 1 && x2 > x1).map((y) => ({ x1, y1: y, x2, y2: y }));
+    return [20, 30].map((level) => wildernessLineY(level, offset)).filter((y) => y >= w.minY && y <= w.maxY + 1 && x2 > x1).map((y) => ({ x1, y1: y, x2, y2: y }));
 }

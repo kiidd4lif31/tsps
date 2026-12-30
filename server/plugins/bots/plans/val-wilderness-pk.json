@@ -1,7 +1,7 @@
 {
   "id": "val-wilderness-pk",
-  "name": "Kirk Scape Wilderness PKers (29)",
-  "description": "29 mixed-skill Wilderness PK bots (8 Easy, 8 Medium, 7 Hard, 6 Elite): 22 lively fighters across Edgeville Wildy (7 Easy on edge_low, 6 Medium on edge_mid, 5 Hard and 4 Elite on edge_mains) plus 7 roaming patrols across the Wilderness and its boss caves. Gear follows skill: Easy bots wear budget kits, Medium mid, Hard strong, Elite top-end, with some overlap. Non-persistent and excluded from leaderboards.",
+  "name": "Kirk Scape Wilderness PKers (48)",
+  "description": "48 mixed-skill Wilderness PK bots (14 Easy, 15 Medium, 10 Hard, 9 Elite): 41 lively fighters across Edgeville Wildy (13 Easy, 13 Medium, 8 Hard, 7 Elite), including 3 Easy and 4 Medium combat-120 bots on edge_mains, plus 7 roaming patrols across the Wilderness and its boss caves. Hard and Elite bots are combat 120-126. Gear follows skill: Easy bots wear budget kits, Medium mid, Hard strong, Elite top-end, with some overlap. Non-persistent and excluded from leaderboards.",
   "category": "combat",
   "requires": {
     "scripts": [
@@ -11,7 +11,7 @@
   "rows": [
     {
       "script": "pvp_fighter",
-      "count": 4,
+      "count": 5,
       "params": {
         "profile": "novice",
         "hotspot": "edge_low",
@@ -29,12 +29,13 @@
         "GmaulTimmy",
         "PureKaleb",
         "DdsDanny",
-        "RangeRory"
+        "RangeRory",
+        "LongbowLou"
       ]
     },
     {
       "script": "pvp_fighter",
-      "count": 3,
+      "count": 5,
       "params": {
         "profile": "novice",
         "hotspot": "edge_low",
@@ -51,12 +52,14 @@
       "names": [
         "ObbyOwen",
         "ScimmySam",
-        "MaulMilo"
+        "MaulMilo",
+        "KnivesNate",
+        "ScimSteve"
       ]
     },
     {
       "script": "pvp_fighter",
-      "count": 6,
+      "count": 9,
       "params": {
         "profile": "standard",
         "hotspot": "edge_mid",
@@ -76,17 +79,21 @@
         "VengVictor",
         "RuneRicky",
         "BarrowsBen",
-        "DscimDean"
+        "DscimDean",
+        "CrossCam",
+        "RuneReid",
+        "ZerkZane"
       ]
     },
     {
       "script": "pvp_fighter",
-      "count": 5,
+      "count": 8,
       "params": {
         "profile": "veteran",
         "hotspot": "edge_mains",
         "chatter": "normal",
-        "retreatChance": 45
+        "retreatChance": 45,
+        "combatLevels": "120-126"
       },
       "location": {
         "x": 3105,
@@ -100,17 +107,21 @@
         "ClawCaleb",
         "SmiteSeth",
         "VengVince",
-        "PietyPaul"
+        "PietyPaul",
+        "SwordLeo",
+        "MaulMason",
+        "AnchorAndy"
       ]
     },
     {
       "script": "pvp_fighter",
-      "count": 4,
+      "count": 7,
       "params": {
         "profile": "elite",
         "hotspot": "edge_mains",
         "chatter": "normal",
-        "retreatChance": 55
+        "retreatChance": 55,
+        "combatLevels": "120-126"
       },
       "location": {
         "x": 3111,
@@ -123,7 +134,10 @@
         "BarrageBen",
         "TribridTy",
         "IceIvan",
-        "BlitzBlake"
+        "BlitzBlake",
+        "BloodBoris",
+        "BurstBrady",
+        "TribridTom"
       ]
     },
     {
@@ -153,7 +167,8 @@
         "profile": "veteran",
         "hotspot": "roaming",
         "chatter": "minimal",
-        "retreatChance": 50
+        "retreatChance": 50,
+        "combatLevels": "120-126"
       },
       "location": {
         "x": 3182,
@@ -174,7 +189,8 @@
         "hotspot": "roaming",
         "style": "hybrid",
         "chatter": "minimal",
-        "retreatChance": 60
+        "retreatChance": 60,
+        "combatLevels": "120-126"
       },
       "location": {
         "x": 3222,
@@ -234,7 +250,8 @@
         "profile": "veteran",
         "hotspot": "roaming",
         "chatter": "minimal",
-        "retreatChance": 50
+        "retreatChance": 50,
+        "combatLevels": "120-126"
       },
       "location": {
         "x": 3095,
@@ -255,7 +272,8 @@
         "hotspot": "roaming",
         "style": "hybrid",
         "chatter": "minimal",
-        "retreatChance": 60
+        "retreatChance": 60,
+        "combatLevels": "120-126"
       },
       "location": {
         "x": 3160,
@@ -266,6 +284,53 @@
       "prefix": "DeepElite",
       "names": [
         "VoidVance"
+      ]
+    },
+    {
+      "script": "pvp_fighter",
+      "count": 3,
+      "params": {
+        "profile": "novice",
+        "hotspot": "edge_mains",
+        "chatter": "normal",
+        "retreatChance": 30,
+        "combatLevels": "120"
+      },
+      "location": {
+        "x": 3104,
+        "y": 3528,
+        "z": 0
+      },
+      "keep": true,
+      "prefix": "EdgeHighE",
+      "names": [
+        "RuneRowan",
+        "ScimSilas",
+        "DdsDeclan"
+      ]
+    },
+    {
+      "script": "pvp_fighter",
+      "count": 4,
+      "params": {
+        "profile": "standard",
+        "hotspot": "edge_mains",
+        "chatter": "normal",
+        "retreatChance": 35,
+        "combatLevels": "120"
+      },
+      "location": {
+        "x": 3112,
+        "y": 3534,
+        "z": 0
+      },
+      "keep": true,
+      "prefix": "EdgeHighM",
+      "names": [
+        "WhipWesley",
+        "DharokDoug",
+        "KarilKyle",
+        "VengVera"
       ]
     }
   ]

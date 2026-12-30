@@ -440,6 +440,7 @@ export class ShortestPathPlugin extends Plugin {
             bankVisitCost: Math.max(0, Number(this.setting("costBankVisit")) || 0),
             transportDestinations: [...destinations],
             avoidWilderness: !!this.setting("avoidWilderness"),
+            shiftedWilderness: (this.osrsClient as any)?.varManager?.getVarp(6249) === 1,
             unreachableTargetDistance: Number(this.setting("unreachableTargetDistanceThreshold")) || 0,
             collisionAwareBlockedTargets: !!this.setting("collisionAwareBlockedTargets"),
             calculationCutoffMillis: (Number(this.setting("calculationCutoff")) || 0) * 600,

@@ -27,6 +27,13 @@ const ANY = "any";
 
 /** The bot's PvP assignment with the parameters' pins applied over what it has (or a fresh draw); true when its kit changed. */
 function assign(state, params) {
+  if (params.combatLevels && params.combatLevels !== ANY || state.pvp.valCombatLevels) {
+    const overridden = require("../ValPkCombatLevels.plugin").assign(state, params);
+    if (overridden !== null) {
+      state.pvp.fightsPerHour = params.fightsPerHour ?? null;
+      return overridden;
+    }
+  }
   state.pvp.fightsPerHour = params.fightsPerHour ?? null; // null: the hotspot's
   const pinned = (name) => params[name] != null && params[name] !== ANY;
   if (state.pvp.kitId && !["profile", "kit", "style", "hotspot"].some(pinned)) return false;
@@ -66,6 +73,7 @@ const pvpFighter = {
     hotspot: { type: "choice", label: "Hotspot", choices: [ANY, "roaming", ...listWildernessHotspots().map((hotspot) => hotspot.id)], default: ANY },
     until: { type: "choice", label: "Until", choices: ["forever", "fight over"], default: "forever" },
     briefing: Briefing.PARAM,
+    combatLevels: { type: "choice", label: "Combat levels (Val Wilderness PK plan)", choices: [ANY, "120", "120-126"], default: ANY, hidden: true },
     retreatChance: { type: "number", label: "Chance (percent) it teleports away when it retreats; empty for the default", min: 0, max: 100 },
     fightsPerHour: { type: "number", label: "Fights it starts per hour; empty for its hotspot's", min: 0, max: 3600, integer: false },
     chatter: { type: "choice", label: "PvP chatter", choices: ["normal", "minimal", "off"], default: "normal" },

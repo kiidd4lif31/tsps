@@ -35,6 +35,10 @@ const path = require("node:path");
 const { choiceKey } = require("../Script.PlayerSdk");
 
 const MAX_ROWS = 12;
+/** Only Val's Wilderness PK plan may carry the extra combat-120 rows, kept even when its switch is off. */
+function rowLimit(id) {
+  return String(id).trim().toLowerCase() === "val-wilderness-pk" ? 14 : MAX_ROWS;
+}
 const MAX_SAVED = 50;
 const MAX_COUNT = 100;
 const ID = /^[a-z][a-z0-9_-]{0,47}$/;
@@ -494,7 +498,7 @@ function normalize(given, known = {}) {
   if (!ID.test(id)) fail(`Plan ids are 1-48 lowercase letters, digits, - or _: '${given.id ?? ""}'`);
   const name = String(given.name ?? id).trim().slice(0, 48) || id;
   const rows = Array.isArray(given.rows) ? given.rows : fail(`Plan ${id} needs rows`);
-  if (!rows.length) fail(`Plan ${id} needs 1-${MAX_ROWS} rows`);
+  if (!rows.length) fail(`Plan ${id} needs 1-${rowLimit(id)} rows`);
   const variables = normalizeVariables(given.variables, id);
   const trigger = normalizeTrigger(given.trigger, id, known, variables);
   if (given.category !== undefined && given.category !== null && !CATEGORIES.includes(given.category)) fail(`Plan ${id}: category must be one of ${CATEGORIES.join(", ")}`);
@@ -529,7 +533,7 @@ function normalize(given, known = {}) {
     return { ...normalizeLeaf(row, where, known, declared), ...common };
   });
   const tidied = tidy(rows, variables ?? {}, "", 1);
-  if (leaves(tidied).length > MAX_ROWS) fail(`Plan ${id} needs 1-${MAX_ROWS} rows`);
+  if (leaves(tidied).length > rowLimit(id)) fail(`Plan ${id} needs 1-${MAX_ROWS} rows`);
   return {
     id, name, description: String(given.description ?? "").slice(0, 200), ...(given.category ? { category: given.category } : {}), ...(variables ? { variables } : {}),
     ...(given.auto === true ? { auto: true } : {}),
@@ -703,6 +707,9 @@ function deploy(id, { location, deploy: deployBots, play, setup: setUp = null, s
   const picked = chosen(base, given);
   const values = resolveVariables(picked, variables);
   const plan = { ...picked, rows: expand(picked, values) };
+  if (base.id === "val-wilderness-pk" && !require("../../bots/ValPkCombatLevels.plugin").isEnabled()) {
+    plan.rows = plan.rows.filter((row) => !(row.script === "pvp_fighter" && row.params?.combatLevels === "120"));
+  }
   for (const [index, row] of plan.rows.entries()) {
     if (!row.players && (!Number.isInteger(row.count) || row.count < 0 || row.count > maxCount(row))) fail(`Plan ${plan.id} row ${index + 1}: count must be 0-${maxCount(row)}`);
   }

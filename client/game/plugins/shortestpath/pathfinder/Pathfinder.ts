@@ -366,8 +366,8 @@ export class Pathfinder {
         let level = this.wildernessLevel[idx];
         if (level <= 0) return;
         // Overlapping boundaries: outside level 30 means 0-29, outside level 20 means 0-19.
-        if (level > 30 && !isInLevel30Wilderness(packed)) level = 30;
-        if (level > 20 && !isInLevel20Wilderness(packed)) level = 20;
+        if (level > 30 && !isInLevel30Wilderness(packed, this.config.shiftedWilderness === true)) level = 30;
+        if (level > 20 && !isInLevel20Wilderness(packed, this.config.shiftedWilderness === true)) level = 20;
         if (level > 0 && !isInWilderness(packed)) level = 0;
         this.wildernessLevel[idx] = level;
     }

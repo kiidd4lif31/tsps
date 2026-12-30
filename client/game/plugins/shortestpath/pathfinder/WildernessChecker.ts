@@ -32,12 +32,22 @@ export function anyInWilderness(points: Iterable<number>): boolean {
     return false;
 }
 
-export function isInLevel20Wilderness(packed: number): boolean {
+// Val: Wilderness levels start at 7, so the level 20 and 30 lines are 48 tiles further south.
+const SHIFTED_ABOVE_GROUND_LEVEL_20 = area(2944, 3632, 448, 496);
+const SHIFTED_ABOVE_GROUND_LEVEL_30 = area(2944, 3712, 448, 496);
+const SHIFTED_UNDERGROUND_LEVEL_20 = area(2944, 10027, 518, 349);
+const SHIFTED_UNDERGROUND_LEVEL_30 = area(2944, 10107, 518, 269);
+
+export function isInLevel20Wilderness(packed: number, shifted = false): boolean {
+    if (shifted) return distanceToArea2D(packed, SHIFTED_ABOVE_GROUND_LEVEL_20) === 0
+        || distanceToArea2D(packed, SHIFTED_UNDERGROUND_LEVEL_20) === 0;
     return distanceToArea2D(packed, WILDERNESS_ABOVE_GROUND_LEVEL_20) === 0
         || distanceToArea2D(packed, WILDERNESS_UNDERGROUND_LEVEL_20) === 0;
 }
 
-export function isInLevel30Wilderness(packed: number): boolean {
+export function isInLevel30Wilderness(packed: number, shifted = false): boolean {
+    if (shifted) return distanceToArea2D(packed, SHIFTED_ABOVE_GROUND_LEVEL_30) === 0
+        || distanceToArea2D(packed, SHIFTED_UNDERGROUND_LEVEL_30) === 0;
     return distanceToArea2D(packed, WILDERNESS_ABOVE_GROUND_LEVEL_30) === 0
         || distanceToArea2D(packed, WILDERNESS_UNDERGROUND_LEVEL_30) === 0;
 }

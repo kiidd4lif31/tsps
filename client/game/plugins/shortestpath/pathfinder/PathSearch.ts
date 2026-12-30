@@ -16,6 +16,7 @@ export type PathSearchRequest = {
     readonly transports: readonly PathTransport[];
     readonly transportDestinations: readonly number[];
     readonly avoidWilderness: boolean;
+    readonly shiftedWilderness?: boolean;
     readonly unreachableTargetDistance: number;
     readonly collisionAwareBlockedTargets: boolean;
     readonly calculationCutoffMillis: number;
@@ -75,6 +76,7 @@ export function toPathfinderConfig(map: CollisionMap, request: PathSearchRequest
         teleports,
         transportDestinations: new Set(request.transportDestinations),
         avoidWilderness: request.avoidWilderness,
+        shiftedWilderness: request.shiftedWilderness === true,
         unreachableTargetDistance: request.unreachableTargetDistance,
         collisionAwareBlockedTargets: request.collisionAwareBlockedTargets,
         calculationCutoffMillis: request.calculationCutoffMillis,
