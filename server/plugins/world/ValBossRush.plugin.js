@@ -1127,7 +1127,7 @@ function createBossCombatMethod(bossDef) {
         meta.attackCount = (meta.attackCount || 0) + 1;
         const run = findRunById(meta.runId);
         if (run && run.players.length > 1) {
-          const alive = run.players.filter((p) => p && !p.isDying?.() && (p.getHitpoints?.() ?? 1) > 0);
+          const alive = run.players.filter((p) => p && !run.downedUsers?.has(userKeyOf(p)) && !p.isDying?.() && (p.getHitpoints?.() ?? 1) > 0);
           if (alive.length > 1 && (!alive.includes(target) || meta.attackCount % 2 === 0)) {
             const others = alive.filter((p) => p !== target);
             const next = others[Math.floor(rngFn() * others.length)] ?? alive[0];
@@ -1319,7 +1319,7 @@ function triggerSignatureAttack(run, npc, bossDef, target) {
   const list = BOSS_SIGNATURE_ATTACKS[bossDef.id];
   if (!list || list.length === 0) return null;
   const sig = list[Math.floor(rngFn() * list.length)] ?? list[0];
-  const alive = run.players.filter((p) => p && !p.isDying?.() && (p.getHitpoints?.() ?? 1) > 0);
+  const alive = run.players.filter((p) => p && !run.downedUsers?.has(userKeyOf(p)) && !p.isDying?.() && (p.getHitpoints?.() ?? 1) > 0);
   if (alive.length === 0) return null;
 
   const Animation = getCore()?.Animation;
@@ -1376,7 +1376,7 @@ function triggerSignatureAttack(run, npc, bossDef, target) {
   scheduleBossRushTicks(sig.windupTicks || 3, () => {
     if (run.ended || run.phase !== "fighting" || run.bossNpc !== npc) return;
     result.resolved = true;
-    const currentAlive = run.players.filter((p) => p && !p.isDying?.() && (p.getHitpoints?.() ?? 1) > 0);
+    const currentAlive = run.players.filter((p) => p && !run.downedUsers?.has(userKeyOf(p)) && !p.isDying?.() && (p.getHitpoints?.() ?? 1) > 0);
     for (const tile of markedTiles) {
       sendTileGraphicToPlayers(currentAlive, tile, sig.impactGfx);
     }
@@ -2035,6 +2035,7 @@ function unregisterPlayerFromRun(run, player) {
   if (key && activeRunsByUser.get(key) === run) activeRunsByUser.delete(key);
   run.players = run.players.filter((p) => p !== player && userKeyOf(p) !== key);
   run.readyUsers.delete(key);
+  run.downedUsers?.delete(key);
   if (run.area) {
     try { run.area.remove?.(player); } catch { /* mock */ }
   }
@@ -2189,6 +2190,8 @@ function spawnWaveBoss(run, wave) {
   run.currentBoss = bossInfo;
   run.bossNpc = npc;
   run.readyUsers.clear();
+  run.downedUsers.clear();
+  run.reviveUsedThisWave = false;
   run.waveStartedAt = nowFn();
 
   if (hasUpgrade(run, "swift_spec")) {
@@ -2274,6 +2277,8 @@ function startRun(player, options = {}) {
     activeUpgrades: [],
     pendingChallenge: null,
     activeChallenge: null,
+    downedUsers: new Map(),
+    reviveUsedThisWave: false,
     allowInternalMove: false,
     ended: false,
   };
@@ -2444,6 +2449,12 @@ function onBossKilled(run, killedNpc) {
   run.bossNpc = null;
   run.phase = "intermission";
   run.readyUsers.clear();
+  if (run.downedUsers && run.downedUsers.size > 0) {
+    for (const entry of [...run.downedUsers.values()]) {
+      reviveDownedBossRushPlayer(run, entry.player, 0.5);
+    }
+    run.downedUsers.clear();
+  }
 
   // Add wave rewards to EACH surviving human participant's own pot (bots excluded)
   const reward = rewardForWave(wave, run.players.length, Boolean(run.hardMode));
@@ -2735,9 +2746,87 @@ function promptRopeForfeit(player) {
   return true;
 }
 
+
+function isTeammateReviveActive() {
+  try {
+    const rev = require("./ValTeammateRevive.plugin");
+    return Boolean(rev?.isEnabled?.());
+  } catch {
+    return false;
+  }
+}
+
+function reviveDownedBossRushPlayer(run, player, hpRatio = 0.5) {
+  if (!run || !player) return false;
+  const key = userKeyOf(player);
+  if (!run.downedUsers?.has(key)) return false;
+  run.downedUsers.delete(key);
+  try { player.setUntargetable?.(false); } catch { /* mock */ }
+  try { player.setNpcTransformationId?.(-1); } catch { /* mock */ }
+  try { player.getMovementQueue?.()?.setBlockMovement?.(false); } catch { /* mock */ }
+  try {
+    const Skill = getCore()?.Skill;
+    const sm = player.getSkillManager?.();
+    if (Skill?.HITPOINTS && sm) {
+      const maxHp = Number(sm.getMaxLevel?.(Skill.HITPOINTS) ?? 99);
+      sm.setCurrentLevel?.(Skill.HITPOINTS, Math.max(1, Math.round(maxHp * hpRatio)), true);
+    }
+    if (Skill?.PRAYER && sm) {
+      const maxPr = Number(sm.getMaxLevel?.(Skill.PRAYER) ?? 99);
+      sm.setCurrentLevel?.(Skill.PRAYER, Math.max(1, Math.round(maxPr * hpRatio)), true);
+    }
+  } catch { /* mock */ }
+  tell(player, "<col=00cc66>[Boss Rush Revive]</col> You have been revived at " + Math.round(hpRatio * 100) + "% HP!");
+  return true;
+}
+
 function handleSafeDeath(player) {
   const run = activeRunOf(player);
   if (!run) return false;
+  const key = userKeyOf(player);
+
+  // In 2-4 player fights, first death per wave enters revivable downed state if a living teammate remains.
+  if (
+    isTeammateReviveActive() &&
+    run.phase === "fighting" &&
+    !run.reviveUsedThisWave &&
+    !run.downedUsers.has(key) &&
+    run.players.length >= 2
+  ) {
+    const livingTeammates = run.players.filter((p) => p !== player && !run.downedUsers.has(userKeyOf(p)) && !p.isDying?.());
+    if (livingTeammates.length >= 1) {
+      run.downedUsers.set(key, { player, tile: player.getLocation?.(), downedAt: nowFn() });
+      try { player.setUntargetable?.(true); } catch { /* mock */ }
+      try { player.getCombat?.()?.reset?.(); } catch { /* mock */ }
+      try { player.getMovementQueue?.()?.setBlockMovement?.(true); } catch { /* mock */ }
+      try {
+        const Skill = getCore()?.Skill;
+        const sm = player.getSkillManager?.();
+        if (Skill?.HITPOINTS && sm) sm.setCurrentLevel?.(Skill.HITPOINTS, 1, true);
+      } catch { /* mock */ }
+      tell(player, "<col=ff7000>[Boss Rush Revive]</col> You are down! A teammate can stand beside you and type <col=ffff00>::revive</col> (1 revive per wave).");
+      for (const mate of livingTeammates) {
+        tell(mate, "<col=00ffff>[Boss Rush Revive]</col> " + usernameOf(player) + " is down! Stand within 2 tiles and type <col=ffff00>::revive</col> (3s channel, 1 per wave).");
+      }
+      if (run.bossNpc) {
+        try { run.bossNpc.getCombat?.()?.attack?.(livingTeammates[0]); } catch { /* mock */ }
+      }
+      return true;
+    }
+  }
+
+  // If this death causes a team wipe while another teammate was downed, safely exit downed teammates too.
+  const remainingLiving = run.players.filter((p) => p !== player && !run.downedUsers.has(userKeyOf(p)));
+  if (remainingLiving.length === 0 && run.downedUsers.size > 0) {
+    const downedPlayers = [...run.downedUsers.values()].map((e) => e.player).filter((p) => p !== player);
+    run.downedUsers.clear();
+    for (const dp of downedPlayers) {
+      try { dp.setUntargetable?.(false); } catch { /* mock */ }
+      try { dp.getMovementQueue?.()?.setBlockMovement?.(false); } catch { /* mock */ }
+      exitPlayerFromRun(dp, "death");
+    }
+  }
+
   exitPlayerFromRun(player, "death");
   return true;
 }
@@ -3146,6 +3235,10 @@ function guardIntermissionAttack(event) {
   const runT = activeRunOf(event?.target);
   if ((runA && runA.phase === "intermission") || (runT && runT.phase === "intermission")) {
     event.allow = false;
+    return;
+  }
+  if (runA && runA.downedUsers?.has(userKeyOf(event?.attacker))) {
+    event.allow = false;
   }
 }
 
@@ -3335,6 +3428,7 @@ module.exports = {
   handleEscapeRopeClick,
   claimPendingRewards,
   handleSafeDeath,
+  reviveDownedBossRushPlayer,
   handleDisconnectOrLogout,
   getLeaderboardEntries,
   sortLeaderboard,
