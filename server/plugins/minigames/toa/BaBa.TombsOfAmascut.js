@@ -76,7 +76,8 @@ const PIT_MIN_Y = 5406;
 const BOULDER_LIFE = 16;
 const BOULDER_SIZE = 3;
 const BOULDER_PUSH = 6;
-const BOULDER_SETS = 10;
+const BOULDER_SETS_SOLO = 7;
+const BOULDER_SETS_MAX = 10;
 const THROW_TO_ROLL = 2;
 const THROW_INTERVAL = 8;
 const THROW_INTERVAL_DASH = 6;
@@ -706,7 +707,8 @@ class BaBaRoom extends Raid.Room {
       baba.setUntargetable(false);
     }]);
     const interval = this.settingsCache.dash ? THROW_INTERVAL_DASH : THROW_INTERVAL;
-    for (let wave = 0; wave < BOULDER_SETS; wave++) {
+    const sets = Math.min(BOULDER_SETS_MAX, BOULDER_SETS_SOLO + Math.max(0, this.teamSize - 1));
+    for (let wave = 0; wave < sets; wave++) {
       script.push([THROW_TO_ROLL, () => {
         for (const player of this.challengePlayers()) Shared.sound(player, SOUND.BOULDERS);
         for (const start of BOULDER_STARTS) {
@@ -902,24 +904,42 @@ function babaDowned(event) {
   else if (npc.__toaBoulder) room.boulderDestroyed(npc);
 }
 
-/** Who last hit a boulder (for the tasks); melee on Ba-Ba ends the boulders (Wiki). */
+function isSpecialAttack(attacker, hit) {
+  if (!attacker?.isPlayer?.()) return false;
+  if (attacker.isSpecialActivated?.() === true) return true;
+  const specMethod = attacker.getCombatSpecial?.()?.getCombatMethod?.();
+  return !!specMethod && hit?.getCombatMethod?.() === specMethod;
+}
+
+/** Who last hit a boulder (for the tasks); specials one-hit rolling boulders; melee on Ba-Ba ends the boulders (Wiki). */
 function boulderStruck(event) {
   const npc = event.npc;
   const room = babaRoom(npc);
   if (!room) return;
   const attacker = event.hit.getAttacker?.();
-  if (npc.__toaBoulder) npc.__toaLastHit = attacker;
+  if (npc.__toaBoulder) {
+    npc.__toaLastHit = attacker;
+    if (isSpecialAttack(attacker, event.hit)) {
+      const hp = Math.max(1, npc.getHitpoints());
+      const first = event.hit.getHits?.()?.[0];
+      if (first && event.hit.getTotalDamage() < hp) {
+        first.setDamage(hp);
+        event.hit.updateTotalDamage();
+      }
+    }
+  }
   if (npc.__toaBaba && room.state?.boulders && attacker?.isPlayer?.()
     && event.hit.getCombatType?.() === Shared.core().CombatType.MELEE) room.endBoulders();
 }
 
-/** Baboons always take a maximum hit (Wiki, June 2025); so does a cracked boulder from ranged. */
+/** Baboons always take a maximum hit (Wiki, June 2025); so does a cracked boulder from ranged or any boulder from a special attack. */
 function certainHits(roll) {
   const npc = roll.target;
   if (!roll.attacker?.isPlayer?.() || !babaRoom(npc)) return;
   const baboon = npc.__toaCover?.kind === "baboon";
   const cracked = npc.__toaBoulder?.cracked && roll.combatType === Shared.core().CombatType.RANGED;
-  if (baboon || cracked) {
+  const boulderSpec = !!npc.__toaBoulder && roll.attacker.isSpecialActivated?.() === true;
+  if (baboon || cracked || boulderSpec) {
     roll.forceAccurate = true;
     roll.forceMaxHit = true;
   }
