@@ -221,3 +221,57 @@ test('bank fallback: pulls protection coins from bank when inventory is short', 
     assert.ok(f.said.some((m) => /from your bank/i.test(m)), 'mentions bank payment: ' + f.said.join(' | '));
     enabled = false;
 });
+
+// Val (Dec 30): inventory and bank coins combine for automatic protection.
+test('combined coins: inventory coins are taken first and the remainder from the bank', () => {
+    enabled = true;
+    try {
+        const patch = patchOf('HERB');
+        const f = fixture({ mock: { method() {} } }, patch, [['Coins', 100]]);
+        const bank = new core.Bank(f.player);
+        f.player.setBank(0, bank);
+        bank.add(new core.Item(COINS, 100), false);
+        const crop = Data.CROPS.get('GUAM');
+        const cost = Val._test.protectionCost(crop);
+        assert.equal(cost, 250);
+        const state = f.state();
+        state.crop = crop.key;
+        state.protected = false;
+        // 100 + 100 < 250: still unprotected, nothing taken, message talks about the combined coins.
+        assert.equal(Val._test.onPlanted({ player: f.player, patch, crop: crop.key }), false);
+        assert.equal(state.protected, false);
+        assert.equal(coins(f), 100);
+        assert.equal(bank.getAmount(COINS), 100);
+        assert.ok(f.said.some((m) => m.includes('inventory and bank combined')), f.said.join(' | '));
+
+        bank.add(new core.Item(COINS, 100), false); // bank now 200; 100 + 200 >= 250
+        assert.equal(Val._test.onPlanted({ player: f.player, patch, crop: crop.key }), true);
+        assert.equal(state.protected, true);
+        assert.equal(coins(f), 0, 'inventory coins used first');
+        assert.equal(bank.getAmount(COINS), 200 - (cost - 100), 'remainder from the bank');
+        assert.ok(f.said.some((m) => m.includes('100 from your inventory and 150 from your bank')), f.said.join(' | '));
+    } finally {
+        enabled = false;
+    }
+});
+
+test('combined coins: when the bank alone covers the fee, inventory coins are still used first', () => {
+    enabled = true;
+    try {
+        const patch = patchOf('HERB');
+        const f = fixture({ mock: { method() {} } }, patch, [['Coins', 100]]);
+        const bank = new core.Bank(f.player);
+        f.player.setBank(0, bank);
+        bank.add(new core.Item(COINS, 1000), false);
+        const crop = Data.CROPS.get('GUAM');
+        const cost = Val._test.protectionCost(crop);
+        const state = f.state();
+        state.crop = crop.key;
+        state.protected = false;
+        assert.equal(Val._test.onPlanted({ player: f.player, patch, crop: crop.key }), true);
+        assert.equal(coins(f), 0);
+        assert.equal(bank.getAmount(COINS), 1000 - (cost - 100));
+    } finally {
+        enabled = false;
+    }
+});

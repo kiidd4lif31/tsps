@@ -10,7 +10,9 @@
  * Herbs, flowers and the other crops no gardener protects have no payment item; they pay a modest flat coin cost
  * by tier (NO_PAYMENT_COSTS).
  *
- * Without enough coins in the inventory the crop stays planted and unprotected, and the player is told how many
+ * Coins come from the inventory first; when the inventory is short, the bank pays (the whole fee when the bank alone
+ * covers it, otherwise the remainder after the inventory coins). Without enough coins in the inventory and bank
+ * combined the crop stays planted and unprotected, and the player is told how many
  * coins the automatic protection needed. Crops that never get diseased (poison ivy, grapes, anima and crystal
  * trees, Hespori), crops a league relic already keeps from disease, and patches already protected cost nothing.
  *
@@ -206,8 +208,17 @@ function onPlanted(event) {
   if (invCoins >= cost) {
     inventory.deleteNumber(COINS, cost);
     inventory.refreshItems?.();
-  } else if (bankCoins >= cost) {
+  } else if (invCoins + bankCoins >= cost) {
+    // Inventory short but inventory + bank together cover it: take the inventory coins first, the rest from the bank.
     let left = cost;
+    if (invCoins > 0) {
+      inventory.deleteNumber(COINS, invCoins);
+      inventory.refreshItems?.();
+      left -= invCoins;
+      paidFrom = "inventory and bank";
+    } else {
+      paidFrom = "bank";
+    }
     for (const bank of banks) {
       if (left <= 0) break;
       const take = Math.min(left, bank.getAmount?.(COINS) ?? 0);
@@ -216,18 +227,18 @@ function onPlanted(event) {
       bank.refreshItems?.();
       left -= take;
     }
-    paidFrom = "bank";
   } else {
     const haveText = bankCoins > 0
       ? format(invCoins) + " in your inventory and " + format(bankCoins) + " in your bank"
       : format(invCoins);
-    player.sendMessage("You need " + format(cost) + " coins in your inventory or bank for automatic farmer protection, but you have "
+    player.sendMessage("You need " + format(cost) + " coins in your inventory and bank combined for automatic farmer protection, but you have "
       + haveText + ". Your crop is planted unprotected.");
     return false;
   }
   state.protected = true;
   const basis = crop.payment?.length ? " (the value of " + paymentDescription(crop, Data) + ")" : "";
-  const sourceNote = paidFrom === "bank" ? " from your bank" : "";
+  const sourceNote = paidFrom === "bank" ? " from your bank"
+    : paidFrom === "inventory and bank" ? " (" + format(invCoins) + " from your inventory and " + format(cost - invCoins) + " from your bank)" : "";
   player.sendMessage("You pay " + format(cost) + " coins" + sourceNote + basis + " and a farmer automatically protects your crop.");
   Patches.syncPatch?.(player, patch);
   api.core.PluginManager.emitCustomEvent("farming:protected", { player, npc: null, patch, crop: crop.key });

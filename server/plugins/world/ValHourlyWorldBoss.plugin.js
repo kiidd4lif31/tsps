@@ -341,9 +341,29 @@ function spawnBoss(variant, options = {}) {
   return { ok: true, spawn: active };
 }
 
-function removeBossNpc(spawn) {
+/**
+ * A boss that died in combat is removed by the engine's own NPCDeathTask, which queues it for removal once its death
+ * animation ends. Removing it here as well (the death hook runs just before that) left the queued removal to find an
+ * unregistered NPC and log remove_queue_unregistered (npcId 50021, Graardor). So on the death path a dying, already
+ * queued or already unregistered boss is left to the engine; a live boss (timeout, admin despawn, shutdown) is removed.
+ */
+function deathPathOwnsRemoval(npc) {
+  try {
+    if (typeof npc.isRegistered === "function" && !npc.isRegistered()) return true;
+    if (typeof npc.isDyingFunction === "function" && npc.isDyingFunction()) return true;
+    const queue = core()?.World?.getRemoveNPCQueue?.();
+    if (Array.isArray(queue) && queue.includes(npc)) return true;
+  } catch { /* treat as ours to remove */ }
+  return false;
+}
+
+function removeBossNpc(spawn, { deathPath = false } = {}) {
   const npc = spawn?.npc;
   if (!npc) return;
+  if (deathPath && deathPathOwnsRemoval(npc)) {
+    spawn.npc = null;
+    return;
+  }
   try {
     npc.__skipDefaultRespawn = true;
     if (hooks.removeNpc) hooks.removeNpc(npc);
@@ -372,7 +392,7 @@ function bossKilled(spawn = active, killer = null) {
   spawn.settled = true;
   active = null;
   const result = rewardSpawn(spawn, killer);
-  removeBossNpc(spawn);
+  removeBossNpc(spawn, { deathPath: true });
   spawn.damage.clear();
   spawn.players.clear();
   return result;

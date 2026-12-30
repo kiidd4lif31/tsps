@@ -877,3 +877,57 @@ test("Chaos Elemental (50024) uses attack animation 3146 instead of 669-tick dea
   assert.equal(chaosEle.attackAnim, 3146, "attackAnim is 3146, not death anim 3147");
   assert.equal(chaosEle.range.anim, 3146, "range.anim is 3146, not death anim 3147");
 });
+
+// Val (Dec 30): a world boss that died in combat is removed once, by the engine's NPCDeathTask.
+test("death path leaves a dying or already queued boss to the engine's own removal; live despawn still removes", (t) => {
+  setup(t);
+  const removals = [];
+  const removeQueue = [];
+  T.setHooks({
+    spawnNpc: (def) => { const npc = makeNpc(def); spawned.push({ def, npc }); return npc; },
+    removeNpc: (npc) => { removals.push(npc); npc.remove(); },
+  });
+  const baseApi = { core: { ...core, World: { getPlayers: () => [], getPlayerByName: () => null, getNpcs: () => ({ remove() {} }), getRemoveNPCQueue: () => removeQueue } } };
+  T.setApi(baseApi);
+
+  // Dying boss (death animation still running): the plugin must not remove it.
+  T.spawnBoss("safe");
+  let spawn = T.getActive();
+  let npc = spawn.npc;
+  let dying = true;
+  npc.isDyingFunction = () => dying;
+  npc.setHitpoints(0);
+  T.npcDied({ npc });
+  assert.equal(T.getActive(), null);
+  assert.equal(removals.length, 0, "dying boss left to NPCDeathTask");
+  assert.equal(npc.isRegistered(), true);
+
+  // Death animation over: NPCDeathTask set dying false and queued the removal.
+  dying = false;
+  T.spawnBoss("safe");
+  spawn = T.getActive();
+  npc = spawn.npc;
+  npc.isDyingFunction = () => false;
+  npc.setHitpoints(0);
+  removeQueue.push(npc);
+  T.bossKilled(spawn);
+  assert.equal(removals.length, 0, "queued boss left to the remove queue");
+
+  // Timeout of a live boss still removes it.
+  removeQueue.length = 0;
+  T.spawnBoss("safe");
+  npc = T.getActive().npc;
+  npc.isDyingFunction = () => false;
+  assert.equal(T.despawnBoss("timeout"), true);
+  assert.equal(removals.length, 1, "live boss removed on timeout");
+  assert.equal(npc.isRegistered(), false);
+
+  // A dead boss nobody else will remove (not dying, not queued, still registered) is still removed.
+  T.spawnBoss("safe");
+  spawn = T.getActive();
+  npc = spawn.npc;
+  npc.isDyingFunction = () => false;
+  npc.setHitpoints(0);
+  T.bossKilled(spawn);
+  assert.equal(removals.length, 2, "dead but unowned boss removed");
+});
