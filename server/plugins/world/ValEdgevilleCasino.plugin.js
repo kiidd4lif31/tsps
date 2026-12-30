@@ -168,6 +168,15 @@ function isGambaArenaEnabled() {
   return process.env.NODE_TEST_CONTEXT === undefined;
 }
 
+function isPracticeRingEnabled() {
+  const pm = pluginManager();
+  if (pm && typeof pm.getPluginConfig === "function") {
+    const configured = pm.getPluginConfig("Val:edgevillePracticeRing", undefined);
+    if (typeof configured === "boolean") return configured;
+  }
+  return process.env.NODE_TEST_CONTEXT === undefined;
+}
+
 function isNearCasino(player) {
   const loc = player?.getLocation?.();
   if (!loc) return true;
@@ -175,7 +184,7 @@ function isNearCasino(player) {
   const y = typeof loc.getY === "function" ? loc.getY() : loc.y;
   const z = typeof loc.getZ === "function" ? loc.getZ() : loc.z;
   if (z !== HOUSE_CENTER.z) return false;
-  if (Math.max(Math.abs(x - HOUSE_CENTER.x), Math.abs(y - HOUSE_CENTER.y)) <= 12) return true;
+  if (!isPracticeRingEnabled() && Math.max(Math.abs(x - HOUSE_CENTER.x), Math.abs(y - HOUSE_CENTER.y)) <= 12) return true;
   if (isGambaArenaEnabled() && x >= 3350 && x <= 3390 && y >= 3255 && y <= 3288) return true;
   return false;
 }
@@ -195,7 +204,7 @@ function canSpawnNpc(event) {
 }
 
 function clearHouseAndSpawnTables(core) {
-  if (!isEnabled() || !core) return { clearedObjects: 0, clearedNpcs: 0, spawned: false };
+  if (!isEnabled() || isPracticeRingEnabled() || !core) return { clearedObjects: 0, clearedNpcs: 0, spawned: false };
   const { GameObject, Location, ObjectManager, RegionManager, MapObjects, World } = core;
 
   if (RegionManager?.loadMapFiles) {
@@ -1909,6 +1918,8 @@ module.exports = {
     isInsideHouse,
     canSpawnNpc,
     clearHouseAndSpawnTables,
+    isNearCasino,
+    isPracticeRingEnabled,
     getBalance,
     validateBet,
     deductBet,

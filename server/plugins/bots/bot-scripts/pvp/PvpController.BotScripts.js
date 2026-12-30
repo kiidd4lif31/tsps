@@ -1158,7 +1158,12 @@ class PvpController {
     // The Wilderness combat-level range applies through the whole fight, not just when the
     // target is picked. A reactive seed (a jump-on-kill or a retaliation) or either side
     // changing depth can leave a bot holding a player it may no longer attack (#5329).
-    if (!S.inLevelRange(player, target)) {
+    // Outside the Wilderness (e.g. safe 1v1 practice rings), defer to S.canAttack instead.
+    if (S.inWilderness(player) || S.inWilderness(target)) {
+      if (!S.inLevelRange(player, target)) {
+        return false;
+      }
+    } else if (!S.canAttack(player, target)) {
       return false;
     }
     return true;
