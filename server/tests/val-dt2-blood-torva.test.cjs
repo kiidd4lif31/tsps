@@ -489,3 +489,27 @@ test("the Ancient blood ornament kit turns Torva 26382/26384/26386 into Sanguine
     assert.equal(entry.consumeKit, false, "one kit ornaments all three pieces");
   }
 });
+
+test("DT2 bosses (regular and awakened) drop finished Magus, Venator, Bellator, and Ultor rings instead of vestiges", (t) => {
+  const { ItemDefinition } = require("../dist/game/definition/ItemDefinition");
+  const Dt2 = require("../plugins/world/ValDt2AndBloodTorva.plugin");
+  const expected = [
+    [28281, 28313, "Magus ring"],
+    [28283, 28310, "Venator ring"],
+    [28279, 28316, "Bellator ring"],
+    [28285, 28307, "Ultor ring"],
+  ];
+  setSwitch(t, true);
+  for (const [vestigeId, ringId, ringName] of expected) {
+    assert.equal(ItemDefinition.forId(ringId)?.getName(), ringName);
+    const ev = { drops: [{ itemId: vestigeId, amount: 1, noted: false }, { itemId: 995, amount: 50000 }] };
+    Dt2._test.replaceVestigeDropsWithRings(ev);
+    assert.equal(ev.drops[0].itemId, ringId, `${vestigeId} -> ${ringId}`);
+    assert.equal(ev.drops[0].amount, 1);
+    assert.equal(ev.drops[1].itemId, 995, "other drops untouched");
+  }
+  setSwitch(t, false);
+  const offEv = { drops: [{ itemId: 28281, amount: 1 }] };
+  Dt2._test.replaceVestigeDropsWithRings(offEv);
+  assert.equal(offEv.drops[0].itemId, 28281, "switch off leaves vestige unchanged");
+});

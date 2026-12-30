@@ -317,6 +317,30 @@ function onLogin({ player } = {}) {
   if (player) checkUnlock(player);
 }
 
+
+// ---------------------------------------------------------------- DT2 direct ring drops (MAR-230)
+// Replace vestiges with the finished tradeable rings at the exact same rate (regular + awakened).
+const VESTIGE_TO_RING = new Map([
+  [28281, 28313], // Magus vestige -> Magus ring (Duke Sucellus)
+  [28283, 28310], // Venator vestige -> Venator ring (The Leviathan)
+  [28279, 28316], // Bellator vestige -> Bellator ring (The Whisperer)
+  [28285, 28307], // Ultor vestige -> Ultor ring (Vardorvis)
+]);
+
+function replaceVestigeDropsWithRings(event) {
+  if (!isEnabled() || !Array.isArray(event?.drops)) return;
+  for (const drop of event.drops) {
+    if (!drop || typeof drop !== "object") continue;
+    const key = Number.isInteger(drop.itemId) ? "itemId" : Number.isInteger(drop.id) ? "id" : null;
+    if (!key) continue;
+    const ringId = VESTIGE_TO_RING.get(drop[key]);
+    if (ringId === undefined) continue;
+    drop[key] = ringId;
+    drop.amount = 1;
+    if (drop.noted) drop.noted = false;
+  }
+}
+
 function bloodTorvaCommand({ player } = {}) {
   if (!player) return true;
   if (!isEnabled()) {
@@ -366,6 +390,8 @@ module.exports = {
     api.onNpcDeath?.(onNpcDeath);
     api.onPlayerLogin?.(onLogin);
     api.onCustomEvent?.("player:bootstrap-complete", onLogin);
+    api.onCustomEvent?.("npc-drops:roll", replaceVestigeDropsWithRings);
+    api.onCustomEvent?.("drops:rolled", replaceVestigeDropsWithRings);
     api.registerCommand?.("bloodtorva", bloodTorvaCommand, undefined, "Show Blood Torva progress and reclaim the Ancient blood ornament kit");
     api.registerCommand?.("claimbloodtorva", bloodTorvaCommand, undefined, "Show Blood Torva progress and reclaim the Ancient blood ornament kit");
   },
@@ -373,6 +399,6 @@ module.exports = {
   isEnabled,
   _test: {
     syncTeleports, wrapQuestChecks, wrapAllQuestChecks, beforeNpcInteraction, onNpcDeath, onLogin, bloodTorvaCommand,
-    checkUnlock, progress, eligible, bossKc, giveKit, kitCount, BOSSES, DESTINATIONS, KIT, AWARDED, REQUIRED_KC, FRAGMENT,
+    checkUnlock, progress, eligible, bossKc, giveKit, kitCount, replaceVestigeDropsWithRings, VESTIGE_TO_RING, BOSSES, DESTINATIONS, KIT, AWARDED, REQUIRED_KC, FRAGMENT,
   },
 };
