@@ -65,7 +65,7 @@ test("Universal Echo orb (50051) drops at 1/75 from bosses and 1/15 from raids, 
   const api = makeMockApi(true);
   ValEcho._test.setApi(api);
   const p = makeMockPlayer("Val");
-  const bossNpc = { getDefinition: () => ({ getHitpoints: () => 500 }), getAttribute: () => null };
+  const bossNpc = { getId: () => 8061, getDefinition: () => ({ getId: () => 8061, getHitpoints: () => 750, isBoss: () => true }), getAttribute: () => null };
 
   // Hit at 0.01 < 1/75 (0.01333)
   const dropsHit = [];
@@ -157,7 +157,7 @@ test("Echo dry-streak protection: config, 150 boss / 30 raid orb guarantees, 100
   };
 
   // 149 boss kills with bad RNG -> 0 orbs; 150th boss kill -> guaranteed orb and counter resets to 0
-  const bossNpc = { getMaxHitpoints: () => 300 };
+  const bossNpc = { getId: () => 8061, getMaxHitpoints: () => 750, getDefinition: () => ({ getId: () => 8061, isBoss: () => true }) };
   for (let i = 1; i <= 149; i++) {
     const drops = [];
     ValEcho._test.onNpcDropsRoll({ player, npc: bossNpc, drops }, () => 0.99);
@@ -189,4 +189,21 @@ test("Echo dry-streak protection: config, 150 boss / 30 raid orb guarantees, 100
   ValEcho.handleDryCommand({ player });
   assert.ok(msgs.some((m) => m.includes("0/150")));
   assert.ok(msgs.some((m) => m.includes("0/30")));
+});
+
+test("Ordinary 150-220 HP monsters (abyssal demons, nechryaels, bloodvelds, gargoyles) do NOT drop Echo orbs or increment dry streak", () => {
+  const fakeApi = {
+    getPluginConfig: (k) => (k === ValEcho.SWITCH || k === ValEcho.DRY_SWITCH ? true : undefined),
+    core: { ItemDefinition: { forId: () => ({ isStackable: () => true, getName: () => "Echo orb" }) } },
+    emitCustomEvent: () => {},
+  };
+  ValEcho._test.setApi(fakeApi);
+  const p = makeMockPlayer("Val");
+  for (const [id, hp] of [[415, 150], [7397, 170], [7278, 205], [412, 105]]) {
+    const mob = { getId: () => id, getMaxHitpoints: () => hp, getDefinition: () => ({ getId: () => id, getHitpoints: () => hp }) };
+    const drops = [];
+    ValEcho._test.onNpcDropsRoll({ player: p, npc: mob, npcId: id, drops }, () => 0.0001);
+    assert.equal(drops.length, 0, "mob " + id + " must not drop Echo orb");
+  }
+  assert.equal(ValEcho.getState(p).dryBossOrbKills, 0, "ordinary monsters must not increment dryBossOrbKills");
 });

@@ -82,3 +82,31 @@ test("::coxsupplies grants limited starter kit once per normal CoX raid and bloc
   assert.equal(cm.ok, false);
   assert.equal(cm.reason, "challenge-mode");
 });
+
+test("customCombatLayout generates valid layouts for 2..6 combat rooms both with and without resource rooms (Raids:bossOnly + coxKeepResourceRooms)", () => {
+  const Shared = require("../plugins/minigames/cox/Shared.ChambersOfXeric");
+  const roomsPool = ["TEKTON", "VASA_NISTIRIO", "GUARDIANS", "DARK_ALTAR_ROOM", "LIZARDMEN_SHAMAN", "MUTTADILES"];
+  for (const resources of [false, true]) {
+    for (let count = 2; count <= 6; count++) {
+      const chosen = roomsPool.slice(0, count);
+      const layout = Layout.customCombatLayout(chosen, resources);
+      assert.ok(layout, "layout created for count=" + count + " resources=" + resources);
+      assert.equal(layout.floors.length, 2);
+      const size = Layout.sizeOf(layout);
+      assert.ok(size.width > 0 && size.height > 0, "valid chunk size");
+      for (const floor of layout.floors) {
+        assert.ok(floor.length >= 2, "floor has start/end");
+        for (const chunk of floor) {
+          assert.ok(chunk.room && Layout.ROOMS[chunk.room], "valid room " + chunk.room);
+          assert.ok(Layout.sourceOf(chunk).chunkX >= 0, "valid source chunk");
+        }
+      }
+      const names = layout.floors.flat().map((c) => c.room);
+      for (const r of chosen) assert.ok(names.includes(r), "includes chosen room " + r);
+    }
+  }
+  // Every ::coxsupplies item MUST be a raid item stripped on leave/logout/end
+  for (const item of ValCox.STARTER_SUPPLIES) {
+    assert.equal(Shared.isRaidItem(item.id), true, "supply item " + item.id + " (" + item.name + ") is stripped on raid exit");
+  }
+});

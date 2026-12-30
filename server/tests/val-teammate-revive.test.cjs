@@ -18,6 +18,7 @@ function makePlayer(name, loc = makeLoc(3327, 4755, 0)) {
   let hp = 99;
   let prayer = 99;
   let untargetable = false;
+  let movementBlocked = false;
   const msgs = [];
   const anims = [];
   const gfxs = [];
@@ -39,7 +40,8 @@ function makePlayer(name, loc = makeLoc(3327, 4755, 0)) {
     isUntargetable: () => untargetable,
     setNpcTransformationId: () => {},
     getCombat: () => ({ reset() {}, inCombat: () => false, attack() {} }),
-    getMovementQueue: () => ({ setBlockMovement() {} }),
+    getMovementQueue: () => ({ setBlockMovement(v) { movementBlocked = Boolean(v); } }),
+    isMovementBlocked: () => movementBlocked,
     getSkillManager: () => ({
       getMaxLevel: () => 99,
       getCurrentLevel: (s) => (s === "PRAYER" ? prayer : hp),
@@ -180,4 +182,77 @@ test("ToA allows 1 teammate revive per room via ::revive on a ghost teammate", (
   const second = Revive.startRevive(p1);
   assert.equal(second.ok, false);
   assert.match(second.error, /already used its 1 revive/);
+});
+
+test("Downed Boss Rush players can never get stuck when they forfeit or when their living teammate logs out", () => {
+  PluginManager.getPluginConfig = (k) => (k === Revive.SWITCH || k === BossRush.SWITCH ? true : undefined);
+  const fakeCore = { Skill: { HITPOINTS: "HITPOINTS", PRAYER: "PRAYER" } };
+  const makeRun = (a, b) => {
+    const fakeApi = { core: fakeCore, World: { getPlayers: () => [a, b] } };
+    BossRush._test.attach(fakeApi);
+    Revive._test.attach(fakeApi);
+    BossRush._test.setHooks({
+      spawnObject: () => {},
+      createArea: () => ({
+        add() {}, remove() {}, destroy() {},
+        playerSpawnTile: (i) => makeLoc(36 - i, 8, 0),
+        bossSpawnTile: () => makeLoc(36, 20, 0),
+        ropeTile: () => makeLoc(37, 9, 0),
+      }),
+      spawnNpc: () => ({ id: 50030, setMaxHitpoints() {}, setHitpoints() {}, setFlag() {}, getCombat: () => ({ attack() {}, reset() {} }) }),
+    });
+    BossRush.inviteToParty(a, b);
+    BossRush.acceptInvite(b);
+    return BossRush.startRun(a, { hardMode: false }).run;
+  };
+
+  // Case 1: Downed player forfeits -> untargetable & movement block are cleared
+  const p1 = makePlayer("Alive1");
+  const p2 = makePlayer("Down1");
+  makeRun(p1, p2);
+  BossRush.handleSafeDeath(p2);
+  assert.equal(p2.isUntargetable(), true);
+  assert.equal(p2.isMovementBlocked(), true);
+  BossRush.leaveRun(p2);
+  assert.equal(BossRush.isInBossRush(p2), false);
+  assert.equal(p2.isUntargetable(), false, "untargetable cleared on leave");
+  assert.equal(p2.isMovementBlocked(), false, "movement block cleared on leave");
+
+  // Case 2: Living teammate logs out while partner is downed -> downed partner is safely exited, never stranded
+  BossRush._test.resetState();
+  const p3 = makePlayer("Alive2");
+  const p4 = makePlayer("Down2");
+  makeRun(p3, p4);
+  BossRush.handleSafeDeath(p4);
+  assert.equal(BossRush.isInBossRush(p4), true);
+  BossRush.handleDisconnectOrLogout(p3, "logout");
+  assert.equal(BossRush.isInBossRush(p4), false, "downed partner safely exited when last living teammate leaves");
+  assert.equal(p4.isUntargetable(), false);
+  assert.equal(p4.isMovementBlocked(), false);
+});
+
+test("ToA revive refreshes HUD states and moves behind-barrier ghost to caster location", () => {
+  PluginManager.getPluginConfig = (k) => (k === Revive.SWITCH ? true : undefined);
+  const casterLoc = makeLoc(3550, 5140, 0);
+  const p1 = makePlayer("ToaCaster", casterLoc);
+  const p2 = makePlayer("ToaBehindBarrier", makeLoc(3551, 5140, 0));
+  Revive._test.attach({ core: { Skill: { HITPOINTS: "HITPOINTS", PRAYER: "PRAYER" } } });
+
+  const members = new Map([[p1, { ghost: false }], [p2, { ghost: true }]]);
+  let hudRefreshed = false;
+  const room = { isStarted: () => true, roomPlayers: () => [p1, p2], inChallenge: (p) => p === p1 };
+  const fakeRaid = {
+    over: false,
+    players: [p1, p2],
+    member: (p) => members.get(p),
+    roomFor: () => room,
+    revive: (p) => { members.get(p).ghost = false; },
+    refreshHudStates: () => { hudRefreshed = true; },
+  };
+  const scheduled = [];
+  Revive._test.setHooks({ scheduleTask: (ticks, fn) => scheduled.push({ ticks, fn }), getToaRaidOf: () => fakeRaid });
+  assert.equal(Revive.startRevive(p1).ok, true);
+  scheduled[0].fn();
+  assert.equal(hudRefreshed, true, "refreshed ToA HUD states after revive");
+  assert.equal(p2.getLocation().getX(), casterLoc.getX(), "moved ghost into challenge arena beside caster");
 });

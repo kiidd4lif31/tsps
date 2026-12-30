@@ -233,6 +233,11 @@ function startRevive(caster) {
           if (typeof target.setHitpoints === "function") target.setHitpoints(halfHp);
           sm.setCurrentLevel?.(Skill.HITPOINTS, halfHp, true);
         }
+        if (typeof room.inChallenge === "function" && !room.inChallenge(target)) {
+          const casterLoc = caster.getLocation?.();
+          if (casterLoc) target.moveTo?.(casterLoc.clone?.() ?? casterLoc);
+        }
+        raid.refreshHudStates?.();
       } catch { /* mock */ }
       playReviveVisuals(caster, target);
       tell(target, "<col=00cc66>[ToA Revive]</col> " + usernameOf(caster) + " revived you at 50% HP!");
@@ -284,5 +289,9 @@ module.exports = {
       startRevive(event?.player);
       return true;
     });
+    const clearChannel = ({ player }) => { if (player) activeChannels.delete(userKeyOf(player)); };
+    pluginApi.onPlayerLogout?.(clearChannel);
+    pluginApi.onPlayerDisconnect?.(clearChannel);
+    pluginApi.onPlayerDeath?.(clearChannel);
   },
 };

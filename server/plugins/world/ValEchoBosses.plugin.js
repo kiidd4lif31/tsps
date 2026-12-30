@@ -6,6 +6,8 @@
  * Switch: Val:echoBosses (ON live outside node --test; OFF under node --test; explicit boolean wins).
  */
 
+const fs = require("node:fs");
+const path = require("node:path");
 const ORBS_DATA = require("../modes/data/league-echo-orbs.json");
 
 const SWITCH = "Val:echoBosses";
@@ -31,7 +33,8 @@ const ORB_RAID_RATE = 15;   // 1/15 from any raid clear
 const BMB_RATE = 10;        // 1/10 Boss Mystery Box per Echo kill
 const ECHO_KIT_RATE = 50;   // 1/50 Echo cosmetic ornament kit per Echo kill
 const ECHO_GEAR_RATE = 100; // exact 1/100 real Echo equipment per Echo kill
-const BOSS_MIN_HP = 150;
+const NPC_BOSS_PARAM = 1361;
+let overrideBossIds = null;
 
 const ALL_ECHO_BOSSES = Object.freeze(Object.keys(ORBS_DATA.orbs || {}));
 
@@ -70,6 +73,27 @@ function echoGearChanceForDryKills(dryKills) {
   // Ramps smoothly from 1% at 100 dry kills up to ~10% at 149 dry kills, then 100% at 150
   const steps = dry - ECHO_GEAR_DRY_START + 1; // 1..50
   return Math.min(0.25, base + steps * 0.0018);
+}
+
+function overrideBosses() {
+  if (overrideBossIds) return overrideBossIds;
+  overrideBossIds = new Set();
+  try {
+    const raw = fs.readFileSync(path.join(__dirname, "../../data/definitions/npc-drop-overrides.json"), "utf8");
+    const overrides = JSON.parse(raw);
+    for (const id of Object.keys(overrides.bossNpcs ?? {}).map(Number)) {
+      if (Number.isInteger(id)) overrideBossIds.add(id);
+    }
+  } catch { /* no overrides */ }
+  return overrideBossIds;
+}
+
+function isBossNpc(npc, explicitNpcId) {
+  if (npc?.getDefinition?.()?.isBoss?.() === true) return true;
+  const id = Number(explicitNpcId ?? npc?.getId?.() ?? npc?.getDefinition?.()?.getId?.());
+  if (!Number.isInteger(id) || id < 0) return false;
+  if (overrideBosses().has(id)) return true;
+  try { return Number.isInteger(api?.core?.CacheDefinitions?.getNpc?.(id)?.params?.get?.(NPC_BOSS_PARAM)); } catch { return false; }
 }
 
 function isBot(player) {
@@ -244,8 +268,7 @@ function onNpcDropsRoll(event, random = Math.random) {
     if (state) saveState(player, state);
     return;
   }
-  const maxHp = Number(event.npc?.getDefinition?.()?.getHitpoints?.() ?? event.npc?.getMaxHitpoints?.() ?? 0);
-  if (maxHp >= BOSS_MIN_HP) {
+  if (isBossNpc(event.npc, event.npcId)) {
     const state = dryOn ? getState(player) : null;
     if (state) state.dryBossOrbKills += 1;
     const guaranteed = Boolean(state && state.dryBossOrbKills >= ORB_BOSS_DRY_CAP);
@@ -425,6 +448,7 @@ module.exports = {
   ALL_ECHO_BOSSES,
   ECHO_TITLES,
   isEnabled,
+  isBossNpc,
   getState,
   getUnlockedEchoTitles,
   _test: {

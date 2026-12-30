@@ -49,13 +49,13 @@ test("First-clear contract grants title + cosmetic box + Boss Tokens (2x on week
   const rewards = [];
   Contracts._test.setHooks({ giveItem: (_pl, id, amt) => rewards.push({ id, amt }) });
 
-  // Vorkath contract (featured week 0 -> 30 Boss Tokens + Cosmetic Box + Dragonbane title)
+  // Vorkath contract (featured week 0 -> 6 Boss Tokens [3 base x 2] + Cosmetic Box + Dragonbane title)
   assert.equal(Contracts.startContract(p, "vorkath").ok, true);
   const vorkathNpc = { getName: () => "Vorkath" };
   Contracts._test.onNpcDeath({ killer: p, npc: vorkathNpc });
 
   assert.deepEqual(rewards, [
-    { id: Contracts.BOSS_TOKEN_ID, amt: 30 },
+    { id: Contracts.BOSS_TOKEN_ID, amt: 6 },
     { id: Contracts.COSMETIC_KIT_BOX_ID, amt: 1 },
   ]);
   assert.equal(Contracts.getUnlockedContractTitles(p)[0].plain, "Dragonbane");
@@ -64,7 +64,7 @@ test("First-clear contract grants title + cosmetic box + Boss Tokens (2x on week
   rewards.length = 0;
   Contracts.startContract(p, "vorkath");
   Contracts._test.onNpcDeath({ killer: p, npc: vorkathNpc });
-  assert.deepEqual(rewards, [{ id: Contracts.BOSS_TOKEN_ID, amt: 30 }]);
+  assert.deepEqual(rewards, [{ id: Contracts.BOSS_TOKEN_ID, amt: 6 }]);
 
   // Zulrah two_styles contract fails with 1 style, succeeds with 2 styles
   rewards.length = 0;
@@ -79,4 +79,46 @@ test("First-clear contract grants title + cosmetic box + Boss Tokens (2x on week
   Contracts._test.onPlayerHitModify({ player: p, target: zulrahNpc, combatType: "MAGIC", hit: { getTotalDamage: () => 30 } });
   Contracts._test.onNpcDeath({ killer: p, npc: zulrahNpc });
   assert.equal(rewards.length, 2, "succeeded with 2 styles");
+});
+
+test("Real PluginPlayerHitModifyEvent ({ player, hit }) and onNpcHitModify ({ npc, hit }) wire damage amp, floor hazards, and two-style tracking", () => {
+  PluginManager.getPluginConfig = (k) => (k === Contracts.SWITCH ? true : undefined);
+  Contracts._test.setNow(() => 0);
+  const p = makePlayer("Val");
+  const rewards = [];
+  const scheduled = [];
+  Contracts._test.setHooks({
+    giveItem: (_pl, id, amt) => rewards.push({ id, amt }),
+    scheduleTask: (ticks, fn) => scheduled.push({ ticks, fn }),
+  });
+
+  // Real onPlayerHitModify carries { player, hit } with hit.getAttacker()
+  Contracts.startContract(p, "vorkath");
+  const vorkathNpc = { getName: () => "Vorkath" };
+  let lastDmg = 20;
+  const bossHit = {
+    getAttacker: () => vorkathNpc,
+    getTotalDamage: () => lastDmg,
+    setTotalDamage: (d) => { lastDmg = d; },
+  };
+  for (let i = 0; i < 3; i++) {
+    lastDmg = 20;
+    Contracts._test.onPlayerHitModify({ player: p, hit: bossHit });
+  }
+  assert.ok(lastDmg > 20, "real onPlayerHitModify amplified boss hit via hit.getAttacker()");
+  assert.equal(scheduled.length, 1, "3rd hit scheduled a floor hazard");
+
+  // Real onNpcHitModify tracks combat styles when player damages contracted boss
+  Contracts.startContract(p, "zulrah");
+  const zulrahNpc = { getName: () => "Zulrah" };
+  Contracts._test.onNpcHitModify({
+    npc: zulrahNpc,
+    hit: { getAttacker: () => p, getTotalDamage: () => 22, getCombatType: () => ({ name: () => "RANGED" }) },
+  });
+  Contracts._test.onNpcHitModify({
+    npc: zulrahNpc,
+    hit: { getAttacker: () => p, getTotalDamage: () => 28, getCombatType: () => ({ name: () => "MAGIC" }) },
+  });
+  Contracts._test.onNpcDeath({ killer: p, npc: zulrahNpc });
+  assert.equal(rewards[0].amt, 6, "featured Zulrah pays 6 Boss Tokens (3x2)");
 });

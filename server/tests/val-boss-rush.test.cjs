@@ -1162,7 +1162,7 @@ test("Boss Rush between-wave upgrades & challenge picks: config, every 2 waves, 
   // Clear Wave 3 -> human players receive +25 Boss Tokens (50052) in pot, GP stays exact
   const gpBefore = run.potsByUser.get("vote1").gp;
   BossRush._test.onBossKilled(run, spawned[2]);
-  assert.equal(run.potsByUser.get("vote1").boxes["50052"], 25, "challenge awards +25 Boss Tokens");
+  assert.equal(run.potsByUser.get("vote1").boxes["50052"], 6, "challenge awards +6 Boss Tokens");
   assert.equal(run.potsByUser.get("vote1").gp - gpBefore, BossRush.gpRewardForWave(3, 2, false), "GP payout unchanged");
 
   // Wave 4 cleared -> test timeout auto-defaults to Option 1 without stalling
@@ -1175,4 +1175,27 @@ test("Boss Rush between-wave upgrades & challenge picks: config, every 2 waves, 
   assert.equal(timedOutChoice.id, expectedOpt1, "timeout defaults to Option 1");
   assert.equal(BossRush.hasUpgrade(run, expectedOpt1), true);
   assert.equal(run.modifierOffer, null);
+});
+
+test("Boss Rush blocks late-joining an active run for free rewards", () => {
+  PluginManager.getPluginConfig = (k) => (k === BossRush.SWITCH ? true : undefined);
+  const hubLoc = { x: BossRush.HUB_SPAWN.x, y: BossRush.HUB_SPAWN.y, z: 0 };
+  const leader = makeFakePlayer("LateLeader", { loc: hubLoc });
+  const late = makeFakePlayer("LateJoiner", { loc: hubLoc });
+  const fakeApi = makeFakeApi([leader, late]);
+  BossRush._test.attach(fakeApi);
+  BossRush._test.setHooks({
+    spawnObject: () => {},
+    createArea: makeFakeAreaFactory([]),
+    spawnNpc: makeFakeNpcSpawner([]),
+  });
+
+  // Invite before start, then leader starts solo -> late accept MUST fail
+  BossRush.inviteToParty(leader, late);
+  const started = BossRush.startRun(leader, { hardMode: false });
+  assert.equal(started.ok, true);
+  const lateAccept = BossRush.acceptInvite(late);
+  assert.equal(lateAccept.ok, false, "cannot accept invite after leader entered active run");
+  const lateInvite = BossRush.inviteToParty(leader, late);
+  assert.equal(lateInvite.ok, false, "cannot invite while inside an active run");
 });

@@ -6,20 +6,26 @@
  * - Players opt in with ::slayerauto (or ::autoslayer) [on|off|status]. OFF by default.
  * - After killing an on-task normal Slayer monster, automatically engages the nearest alive
  *   same-type Slayer monster within 6 tiles on the same plane.
- * - Strict safety exclusions: NEVER fires for bosses (HP >= 150 or boss task), raids, private
- *   instances, PvP, Wilderness, bots, or after the Slayer task finishes.
+ * - Strict safety exclusions: NEVER fires for real bosses (npc-drop-overrides bossNpcs / cache
+ *   boss param 1361 / boss Slayer tasks), raids, private instances, PvP, Wilderness, bots, or
+ *   after the Slayer task finishes.
  *
  * Switch "Val:slayerAutoAttack": unset in world.json; ON live outside node --test, OFF under
  * node --test; explicit boolean wins.
  */
 
+const fs = require("node:fs");
+const path = require("node:path");
+
 const SWITCH = "Val:slayerAutoAttack";
 const ATTR = "val:slayerAutoAttack";
 const SEARCH_RADIUS = 6;
-const BOSS_HP_THRESHOLD = 150;
+const NPC_BOSS_PARAM = 1361;
+const BOSS_TASK_ID = 98;
 
 let api = null;
 let core = null;
+let overrideBossIds = null;
 
 const hooks = {
   getSlayerTask: null,
@@ -54,6 +60,29 @@ function getCore() {
   return pluginManager()?.getCoreApi?.() ?? null;
 }
 
+function overrideBosses() {
+  if (overrideBossIds) return overrideBossIds;
+  overrideBossIds = new Set();
+  try {
+    const raw = fs.readFileSync(path.join(__dirname, "../../data/definitions/npc-drop-overrides.json"), "utf8");
+    const overrides = JSON.parse(raw);
+    for (const id of Object.keys(overrides.bossNpcs ?? {}).map(Number)) {
+      if (Number.isInteger(id)) overrideBossIds.add(id);
+    }
+  } catch { /* no overrides */ }
+  return overrideBossIds;
+}
+
+function isBossNpc(npc) {
+  if (!npc) return false;
+  if (npc.getAttribute?.("echo-boss:encounter")) return true;
+  if (npc.getDefinition?.()?.isBoss?.() === true) return true;
+  const id = Number(npc.getId?.() ?? npc.getDefinition?.()?.getId?.());
+  if (!Number.isInteger(id) || id < 0) return false;
+  if (overrideBosses().has(id)) return true;
+  try { return Number.isInteger(getCore()?.CacheDefinitions?.getNpc?.(id)?.params?.get?.(NPC_BOSS_PARAM)); } catch { return false; }
+}
+
 function isBot(player) {
   return !player || player.isBot === true || player.isPlayerBot === true ||
     (typeof player.isPlayerBot === "function" && player.isPlayerBot()) ||
@@ -72,10 +101,28 @@ function getSlayerTasksModule() {
   try { return require("./slayer/Tasks.Slayer"); } catch { return null; }
 }
 
+function getSlayerDataModule() {
+  try { return require("./slayer/Data.Slayer"); } catch { return null; }
+}
+
 function getActiveTask(player) {
   if (hooks.getSlayerTask) return hooks.getSlayerTask(player);
   const Tasks = getSlayerTasksModule();
   return Tasks?.current?.(player) ?? null;
+}
+
+function isBossTask(task) {
+  if (!task) return false;
+  const bossTaskId = getSlayerDataModule()?.BOSS_TASK_ID ?? BOSS_TASK_ID;
+  if (task.taskId === bossTaskId) return true;
+  if (Number(task.bossId) > 0) return true;
+  if (task.boss === true || String(task.category ?? "").toLowerCase() === "boss") return true;
+  return false;
+}
+
+function taskRemainingCount(task) {
+  if (!task) return 0;
+  return Number(task.count ?? task.remaining ?? task.amount ?? 0);
 }
 
 function taskMatchesNpc(task, npc, player) {
@@ -93,10 +140,7 @@ function isBossOrExcludedArea(player, npc) {
   if (/(wilderness|chambers|cox|theatre|tob|amascut|toa|boss rush|duel|arena|pvp|raid|echo|gauntlet|inferno|fight cave)/.test(areaName)) {
     return true;
   }
-  const maxHp = Number(npc?.getDefinition?.()?.getHitpoints?.() ?? npc?.getMaxHitpoints?.() ?? 0);
-  if (maxHp >= BOSS_HP_THRESHOLD) return true;
-  if (npc?.getDefinition?.()?.isBoss?.()) return true;
-  if (npc?.getAttribute?.("echo-boss:encounter")) return true;
+  if (isBossNpc(npc)) return true;
   return false;
 }
 
@@ -127,8 +171,8 @@ function findNextSlayerTarget(player, killedNpc) {
   if (currentTarget && currentTarget.isPlayer?.()) return null;
 
   const task = getActiveTask(player);
-  if (!task || (Number(task.remaining ?? task.amount ?? 0) <= 0)) return null;
-  if (task.boss === true || String(task.category ?? "").toLowerCase() === "boss") return null;
+  if (!task || taskRemainingCount(task) <= 0) return null;
+  if (isBossTask(task)) return null;
   if (!taskMatchesNpc(task, killedNpc, player)) return null;
 
   const killedName = npcNameOf(killedNpc);
@@ -206,8 +250,11 @@ module.exports = {
   SWITCH,
   ATTR,
   SEARCH_RADIUS,
-  BOSS_HP_THRESHOLD,
+  NPC_BOSS_PARAM,
+  BOSS_TASK_ID,
   isEnabled,
+  isBossNpc,
+  isBossTask,
   isToggleOn,
   setToggle,
   findNextSlayerTarget,

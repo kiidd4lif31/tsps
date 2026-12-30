@@ -12,9 +12,11 @@ function makeLoc(x, y, z = 0) {
   return { x, y, z, getX() { return this.x; }, getY() { return this.y; }, getZ() { return this.z; } };
 }
 
-function makeNpc(name, x, y, hp = 85) {
+function makeNpc(name, x, y, hp = 85, opts = {}) {
+  const id = opts.id ?? 415;
   return {
     name,
+    getId: () => id,
     isDying: () => false,
     isRegistered: () => true,
     getHitpoints: () => hp,
@@ -22,7 +24,7 @@ function makeNpc(name, x, y, hp = 85) {
     getName: () => name,
     getLocation: () => makeLoc(x, y, 0),
     getCombat: () => ({ getTarget: () => null }),
-    getDefinition: () => ({ getName: () => name, getHitpoints: () => hp, isBoss: () => false }),
+    getDefinition: () => ({ getId: () => id, getName: () => name, getHitpoints: () => hp, isBoss: () => Boolean(opts.isBoss) }),
   };
 }
 
@@ -108,15 +110,51 @@ test("Never fires for bosses, raids, private instances, or Wilderness", () => {
   SlayerAuto._test.onNpcDeath({ killer: pWildy, npc: makeNpc("Abyssal demon", 1661, 10040, 120) });
   assert.equal(pWildy.attacked.length, 0, "blocked in Wilderness");
 
-  // Boss (>= 150 HP) blocked
+  // Real boss (isBoss / bossNpcs override) blocked
   const pBoss = makePlayer();
   SlayerAuto.setToggle(pBoss, true);
-  SlayerAuto._test.onNpcDeath({ killer: pBoss, npc: makeNpc("Abyssal Sire", 1661, 10040, 400) });
+  SlayerAuto._test.onNpcDeath({ killer: pBoss, npc: makeNpc("Abyssal Sire", 1661, 10040, 400, { id: 5886, isBoss: true }) });
   assert.equal(pBoss.attacked.length, 0, "blocked for bosses");
+
+  // Boss Slayer task (taskId === 98) blocked even for non-boss-flagged NPC
+  const pBossTask = makePlayer();
+  SlayerAuto.setToggle(pBossTask, true);
+  SlayerAuto._test.setHooks({
+    getSlayerTask: () => ({ taskId: SlayerAuto.BOSS_TASK_ID, bossId: 12, count: 15 }),
+    countsForTask: () => true,
+    getWorldNpcs: () => [near],
+  });
+  SlayerAuto._test.onNpcDeath({ killer: pBossTask, npc: makeNpc("Vorkath", 1661, 10040, 750, { id: 8061 }) });
+  assert.equal(pBossTask.attacked.length, 0, "blocked for boss Slayer tasks");
 
   // Raid / private instance blocked
   const pRaid = makePlayer({ privateArea: { id: 1 }, areaName: "Chambers of Xeric" });
   SlayerAuto.setToggle(pRaid, true);
   SlayerAuto._test.onNpcDeath({ killer: pRaid, npc: makeNpc("Abyssal demon", 1661, 10040, 120) });
   assert.equal(pRaid.attacked.length, 0, "blocked in raids/private areas");
+});
+
+test("Allows high-HP normal Slayer tasks (150-220 HP like abyssal demons, bloodvelds, nechryaels) using real task.count", () => {
+  PluginManager.getPluginConfig = (k) => (k === SlayerAuto.SWITCH ? true : undefined);
+  const p = makePlayer();
+  SlayerAuto.setToggle(p, true);
+
+  for (const [name, id, hp] of [
+    ["Abyssal demon", 415, 150],
+    ["Mutated Bloodveld", 7397, 170],
+    ["Greater Nechryael", 7278, 205],
+    ["Gargoyle", 412, 105],
+  ]) {
+    p.attacked.length = 0;
+    const killed = makeNpc(name, 1661, 10040, hp, { id });
+    const next = makeNpc(name, 1662, 10040, hp, { id });
+    SlayerAuto._test.setHooks({
+      getSlayerTask: () => ({ taskId: 42, bossId: 0, count: 12 }),
+      countsForTask: (_t, n) => n.name === name,
+      getWorldNpcs: () => [killed, next],
+    });
+    SlayerAuto._test.onNpcDeath({ killer: p, npc: killed });
+    assert.equal(p.attacked.length, 1, name + " (" + hp + " HP) should auto-attack");
+    assert.equal(p.attacked[0], next);
+  }
 });

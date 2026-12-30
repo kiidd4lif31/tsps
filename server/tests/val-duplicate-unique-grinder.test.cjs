@@ -284,19 +284,43 @@ test("Unique Grinder targeted crafting: config, KC/points/GP gates, untradeable 
 
   // Insufficient KC blocked (Elysian sigil requires 200 Corp KC)
   Grinder._test.setCraftHooks({ getBossKc: () => 50 });
-  const lowKc = Grinder.craftUnique(player, "Elysian sigil");
+  const lowKc = Grinder.craftUnique(player, "Elysian spirit shield");
   assert.equal(lowKc.ok, false);
   assert.equal(lowKc.reason, "insufficient-kc");
 
   // Meet 200 KC -> crafts untradeable Elysian sigil for 1000 pts + 200M GP
   Grinder._test.setCraftHooks({ getBossKc: () => 200 });
-  const craftedRes = Grinder.craftUnique(player, "Elysian sigil");
+  const craftedRes = Grinder.craftUnique(player, "Elysian spirit shield");
   assert.equal(craftedRes.ok, true);
   assert.equal(attrs["val:grinderPoints"], 500, "spent 1000 pts");
   assert.equal(inv.getAmount(995), 100_000_000, "spent 200M GP gold sink");
   assert.equal(craftedRes.item.isUntradeable(), true, "crafted item is untradeable");
   assert.equal(craftedRes.item.isSellable(), false, "crafted item cannot be sold to any shop");
   assert.equal(craftedRes.item.isTradeable(), false, "crafted item cannot be traded");
+
+  // Metadata survives banking (Bank.ts uses Item.clone())
+  const bankedCopy = craftedRes.item.clone();
+  assert.equal(bankedCopy.isUntradeable(), true, "UNTRADEABLE_META survives clone/banking");
+  assert.equal(bankedCopy.getMetaValue(Grinder.CRAFTED_META_KEY), true, "crafted meta survives clone/banking");
+  assert.equal(bankedCopy.isDropable(), false, "crafted item cannot be dropped/laundered");
+
+  // Real combat-achievements:count KC lookup wiring
+  Grinder._test.resetCraftHooks();
+  let seenMonster = null;
+  Grinder._test.attach({
+    core: { Item },
+    emitCustomEvent: (name, req) => {
+      if (name === "combat-achievements:count") {
+        seenMonster = req.monster;
+        req.total = 120;
+      }
+    },
+  });
+  const bgsRes = Grinder.craftUnique(player, "Bandos godsword");
+  assert.equal(seenMonster, "General Graardor", "queries real combat-achievements:count monster key");
+  assert.equal(bgsRes.ok, true, "crafts finished Bandos godsword with 120 KC");
+  assert.equal(bgsRes.item.getId(), 11804);
+  assert.equal(bgsRes.item.isUntradeable(), true);
 
   // Crafted item CANNOT be ground back into Grinder Points
   const regrind = Grinder.grindAllInInventory(player);

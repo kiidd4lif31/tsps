@@ -142,8 +142,8 @@ const RUN_UPGRADE_POOL = Object.freeze([
 ]);
 
 const RUN_CHALLENGE_POOL = Object.freeze([
-  { id: "enraged_boss", name: "[CHALLENGE] Enraged Boss", kind: "challenge", hpMult: 1.25, dmgMult: 1.15, cadenceDelta: 0, tokenReward: 25, desc: "Next boss +25% HP & +15% max hit; clear for +25 Boss Tokens." },
-  { id: "relentless_fury", name: "[CHALLENGE] Relentless Fury", kind: "challenge", hpMult: 1.20, dmgMult: 1.05, cadenceDelta: -1, tokenReward: 30, desc: "Next boss +20% HP & faster signatures; clear for +30 Boss Tokens." },
+  { id: "enraged_boss", name: "[CHALLENGE] Enraged Boss", kind: "challenge", hpMult: 1.25, dmgMult: 1.15, cadenceDelta: 0, tokenReward: 6, desc: "Next boss +25% HP & +15% max hit; clear for +6 Boss Tokens." },
+  { id: "relentless_fury", name: "[CHALLENGE] Relentless Fury", kind: "challenge", hpMult: 1.20, dmgMult: 1.05, cadenceDelta: -1, tokenReward: 8, desc: "Next boss +20% HP & faster signatures; clear for +8 Boss Tokens." },
 ]);
 
 
@@ -2190,7 +2190,10 @@ function spawnWaveBoss(run, wave) {
   run.currentBoss = bossInfo;
   run.bossNpc = npc;
   run.readyUsers.clear();
-  run.downedUsers.clear();
+  if (run.downedUsers) {
+    for (const entry of run.downedUsers.values()) clearDownedFlags(entry?.player);
+    run.downedUsers.clear();
+  }
   run.reviveUsedThisWave = false;
   run.waveStartedAt = nowFn();
 
@@ -2558,9 +2561,21 @@ function continueNextWave(player) {
   return res ?? { ok: false };
 }
 
+function clearDownedFlags(player) {
+  if (!player) return;
+  try { player.setUntargetable?.(false); } catch { /* mock */ }
+  try { player.setNpcTransformationId?.(-1); } catch { /* mock */ }
+  try { player.getMovementQueue?.()?.setBlockMovement?.(false); } catch { /* mock */ }
+}
+
 function exitPlayerFromRun(player, mode) {
   const run = activeRunOf(player);
   if (!run) return { ok: false, reason: "not-in-run" };
+  const exitingKey = userKeyOf(player);
+  if (run.downedUsers?.has(exitingKey)) {
+    run.downedUsers.delete(exitingKey);
+    clearDownedFlags(player);
+  }
 
   const keepRatio = mode === "cashout"
     ? 1.0
@@ -2603,6 +2618,19 @@ function exitPlayerFromRun(player, mode) {
     const why = mode === "cashout" ? "cashed out to the Hub" : mode === "death" ? "was defeated (safe death)" : "left the arena";
     const contText = survivingPartners.length === 1 ? "You are continuing solo!" : "Continuing with " + survivingPartners.length + " players!";
     tell(partner, "<col=ff7000>[Boss Rush Party]</col> " + usernameOf(player) + " " + why + ". " + contText);
+  }
+
+  // Prevent stranding any downed teammates if the last living player logged out, forfeited, or cashed out
+  if (!run.ended && run.downedUsers && run.downedUsers.size > 0) {
+    const stillLiving = run.players.filter((p) => p && !run.downedUsers.has(userKeyOf(p)) && !p.isDying?.());
+    if (stillLiving.length === 0) {
+      const stranded = [...run.downedUsers.values()].map((e) => e.player).filter(Boolean);
+      run.downedUsers.clear();
+      for (const dp of stranded) {
+        clearDownedFlags(dp);
+        exitPlayerFromRun(dp, "death");
+      }
+    }
   }
 
   // If the remaining partner was already marked ready during intermission, advance now!
@@ -2769,7 +2797,9 @@ function reviveDownedBossRushPlayer(run, player, hpRatio = 0.5) {
     const sm = player.getSkillManager?.();
     if (Skill?.HITPOINTS && sm) {
       const maxHp = Number(sm.getMaxLevel?.(Skill.HITPOINTS) ?? 99);
-      sm.setCurrentLevel?.(Skill.HITPOINTS, Math.max(1, Math.round(maxHp * hpRatio)), true);
+      const targetHp = Math.max(1, Math.round(maxHp * hpRatio));
+      if (typeof player.setHitpoints === "function") player.setHitpoints(targetHp);
+      sm.setCurrentLevel?.(Skill.HITPOINTS, targetHp, true);
     }
     if (Skill?.PRAYER && sm) {
       const maxPr = Number(sm.getMaxLevel?.(Skill.PRAYER) ?? 99);

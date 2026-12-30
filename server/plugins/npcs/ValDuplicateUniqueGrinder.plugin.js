@@ -92,33 +92,34 @@ const GRINDABLE_UNIQUES = new Map([
  * sold to any shop (including full-buyback shops), or ground back into Grinder Points.
  */
 const CRAFTABLE_UNIQUES = new Map([
+  // Finished equippable uniques (never raw components, because core combining plugins refuse UNTRADEABLE_META).
   // Mid Tier: 100 KC | 350 pts + 25M GP
-  [12922, { name: "Tanzanite fang", boss: "Zulrah", varp: "total_snakeboss_kills", minKc: 100, points: 350, gp: 25_000_000 }],
-  [12932, { name: "Magic fang", boss: "Zulrah", varp: "total_snakeboss_kills", minKc: 100, points: 350, gp: 25_000_000 }],
-  [12927, { name: "Serpentine visage", boss: "Zulrah", varp: "total_snakeboss_kills", minKc: 100, points: 350, gp: 25_000_000 }],
-  [13231, { name: "Primordial crystal", boss: "Cerberus", varp: "total_cerberus_kills", minKc: 100, points: 350, gp: 25_000_000 }],
-  [13227, { name: "Eternal crystal", boss: "Cerberus", varp: "total_cerberus_kills", minKc: 100, points: 350, gp: 25_000_000 }],
-  [13229, { name: "Pegasian crystal", boss: "Cerberus", varp: "total_cerberus_kills", minKc: 100, points: 350, gp: 25_000_000 }],
-  [11812, { name: "Bandos hilt", boss: "General Graardor", varp: "total_bandos_kills", minKc: 100, points: 350, gp: 25_000_000 }],
-  [11814, { name: "Saradomin hilt", boss: "Commander Zilyana", varp: "total_saradomin_kills", minKc: 100, points: 350, gp: 25_000_000 }],
-  [11816, { name: "Zamorak hilt", boss: "K'ril Tsutsaroth", varp: "total_zamorak_kills", minKc: 100, points: 350, gp: 25_000_000 }],
-  [11810, { name: "Armadyl hilt", boss: "Kree'arra", varp: "total_armadyl_kills", minKc: 100, points: 350, gp: 25_000_000 }],
-  [22006, { name: "Skeletal visage", boss: "Vorkath", varp: "total_vorkath_kills", minKc: 100, points: 350, gp: 25_000_000 }],
-  [27614, { name: "Venator shard", boss: "Phantom Muspah", varp: "total_muspah_kills", minKc: 100, points: 350, gp: 25_000_000 }],
+  [12926, { name: "Toxic blowpipe", boss: "Zulrah", minKc: 100, points: 350, gp: 25_000_000 }],
+  [12899, { name: "Trident of the Swamp", boss: "Zulrah", minKc: 100, points: 350, gp: 25_000_000 }],
+  [12931, { name: "Serpentine helm", boss: "Zulrah", minKc: 100, points: 350, gp: 25_000_000 }],
+  [13239, { name: "Primordial boots", boss: "Cerberus", minKc: 100, points: 350, gp: 25_000_000 }],
+  [13235, { name: "Eternal boots", boss: "Cerberus", minKc: 100, points: 350, gp: 25_000_000 }],
+  [13237, { name: "Pegasian boots", boss: "Cerberus", minKc: 100, points: 350, gp: 25_000_000 }],
+  [11804, { name: "Bandos godsword", boss: "General Graardor", minKc: 100, points: 350, gp: 25_000_000 }],
+  [11806, { name: "Saradomin godsword", boss: "Commander Zilyana", minKc: 100, points: 350, gp: 25_000_000 }],
+  [11808, { name: "Zamorak godsword", boss: "K'ril Tsutsaroth", minKc: 100, points: 350, gp: 25_000_000 }],
+  [11802, { name: "Armadyl godsword", boss: "Kree'arra", minKc: 100, points: 350, gp: 25_000_000 }],
+  [22002, { name: "Dragonfire ward", boss: "Vorkath", minKc: 100, points: 350, gp: 25_000_000 }],
+  [27610, { name: "Venator bow", boss: "Phantom Muspah", minKc: 100, points: 350, gp: 25_000_000 }],
 
   // High Tier: 150 KC | 600 pts + 75M GP
-  [22966, { name: "Hydra's claw", boss: "Alchemical Hydra", varp: "total_hydraboss_kills", minKc: 150, points: 600, gp: 75_000_000 }],
-  [29801, { name: "Amulet of rancour", boss: "Araxxor", varp: "total_araxxor_kills", minKc: 150, points: 600, gp: 75_000_000 }],
-  [26370, { name: "Ancient hilt", boss: "Nex", varp: "total_nex_kills", minKc: 150, points: 600, gp: 75_000_000 }],
-  [26372, { name: "Nihil horn", boss: "Nex", varp: "total_nex_kills", minKc: 150, points: 600, gp: 75_000_000 }],
-  [24511, { name: "Harmonised orb", boss: "The Nightmare", varp: "total_nightmare_kills", minKc: 150, points: 600, gp: 75_000_000 }],
-  [24514, { name: "Volatile orb", boss: "The Nightmare", varp: "total_nightmare_kills", minKc: 150, points: 600, gp: 75_000_000 }],
-  [24517, { name: "Eldritch orb", boss: "The Nightmare", varp: "total_nightmare_kills", minKc: 150, points: 600, gp: 75_000_000 }],
+  [22978, { name: "Dragon hunter lance", boss: "Alchemical Hydra", minKc: 150, points: 600, gp: 75_000_000 }],
+  [29801, { name: "Amulet of rancour", boss: "Araxxor", minKc: 150, points: 600, gp: 75_000_000 }],
+  [26233, { name: "Ancient godsword", boss: "Nex", minKc: 150, points: 600, gp: 75_000_000 }],
+  [26374, { name: "Zaryte crossbow", boss: "Nex", minKc: 150, points: 600, gp: 75_000_000 }],
+  [24423, { name: "Harmonised Nightmare staff", boss: "The Nightmare", minKc: 150, points: 600, gp: 75_000_000 }],
+  [24424, { name: "Volatile Nightmare staff", boss: "The Nightmare", minKc: 150, points: 600, gp: 75_000_000 }],
+  [24425, { name: "Eldritch Nightmare staff", boss: "The Nightmare", minKc: 150, points: 600, gp: 75_000_000 }],
 
   // Mega Tier: 200 KC | 1,000 pts + 200M GP
-  [12819, { name: "Elysian sigil", boss: "Corporeal Beast", varp: "total_corp_kills", minKc: 200, points: 1000, gp: 200_000_000 }],
-  [12827, { name: "Arcane sigil", boss: "Corporeal Beast", varp: "total_corp_kills", minKc: 200, points: 1000, gp: 200_000_000 }],
-  [12823, { name: "Spectral sigil", boss: "Corporeal Beast", varp: "total_corp_kills", minKc: 200, points: 1000, gp: 200_000_000 }],
+  [12817, { name: "Elysian spirit shield", boss: "Corporeal Beast", minKc: 200, points: 1000, gp: 200_000_000 }],
+  [12825, { name: "Arcane spirit shield", boss: "Corporeal Beast", minKc: 200, points: 1000, gp: 200_000_000 }],
+  [12821, { name: "Spectral spirit shield", boss: "Corporeal Beast", minKc: 200, points: 1000, gp: 200_000_000 }],
 ]);
 
 let api = null;
@@ -324,9 +325,10 @@ function buyBoxes(player, rawQty = 1) {
 function getBossKcForRecipe(player, recipe) {
   if (craftHooks.getBossKc) return Math.max(0, Math.floor(Number(craftHooks.getBossKc(player, recipe)) || 0));
   try {
-    const varpId = api?.core?.CacheDefinitions?.getVarpId?.(recipe.varp);
-    if (Number.isInteger(varpId) && typeof player.getVarpValue === "function") {
-      return Math.max(0, Math.floor(Number(player.getVarpValue(varpId)) || 0));
+    if (api && typeof api.emitCustomEvent === "function") {
+      const request = { player, monster: recipe.boss, total: 0 };
+      api.emitCustomEvent("combat-achievements:count", request);
+      return Math.max(0, Math.floor(Number(request.total) || 0));
     }
   } catch { /* mock */ }
   return 0;
@@ -422,10 +424,10 @@ function craftUnique(player, query) {
 }
 
 function sendCraftList(player) {
-  player.sendMessage("<col=00ffff>[Unique Grinder — Targeted Crafting (Untradeable)]</col> Usage: ::grinder craft <name or id>");
-  player.sendMessage("Mid Tier (100 KC | 350 pts + 25M GP): Zulrah fangs/visage, Cerb crystals, GWD hilts, Skeletal visage, Venator shard.");
-  player.sendMessage("High Tier (150 KC | 600 pts + 75M GP): Hydra's claw, Amulet of rancour, Ancient hilt, Nihil horn, Nightmare orbs.");
-  player.sendMessage("Mega Tier (200 KC | 1,000 pts + 200M GP): Elysian sigil, Arcane sigil, Spectral sigil.");
+  player.sendMessage("<col=00ffff>[Unique Grinder — Targeted Crafting (Untradeable Finished Uniques)]</col> Usage: ::grinder craft <name or id>");
+  player.sendMessage("Mid Tier (100 KC | 350 pts + 25M GP): Toxic blowpipe, Trident of the Swamp, Serpentine helm, Cerb boots, GWD godswords, Dragonfire ward, Venator bow.");
+  player.sendMessage("High Tier (150 KC | 600 pts + 75M GP): Dragon hunter lance, Amulet of rancour, Ancient godsword, Zaryte crossbow, Nightmare staves.");
+  player.sendMessage("Mega Tier (200 KC | 1,000 pts + 200M GP): Elysian/Arcane/Spectral spirit shields.");
 }
 
 function sendStatus(player) {

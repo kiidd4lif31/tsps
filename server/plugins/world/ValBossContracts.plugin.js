@@ -7,7 +7,7 @@
  * - Each contract adds a real gameplay rule (dodgeable floor hazard, 2-combat-style requirement, or +20-25% boss damage).
  * - Weekly rotation highlights 3 rotating bosses for 2x Boss Token bonus.
  * - First clear per boss unlocks a unique title (via val:titles:collect) + 1 Cosmetic Ornament Kit Mystery Box (50053).
- * - Repeat clears award a modest Boss Token (50052) bonus (+12 to +15, doubled to +24 to +30 on weekly rotation).
+ * - Repeat clears award a modest Boss Token (50052) bonus (+2 to +3, doubled to +4 to +6 on weekly rotation).
  * - Bots are excluded from contracts and rewards.
  *
  * Switch "Val:bossContracts": unset in world.json; ON live outside node --test, OFF under node --test;
@@ -28,7 +28,7 @@ const CONTRACTS = Object.freeze({
     contractName: "Searing Floor",
     rule: "floor_hazard",
     damageAmp: 1.15,
-    baseTokens: 15,
+    baseTokens: 3,
     title: { key: "contract-dragonbane", plain: "Dragonbane", formatted: "<col=ff5500>Dragonbane</col>", source: "Vorkath Contract" },
     desc: "Dodgeable searing floor hazards erupt during the fight (+15% boss dmg).",
   }),
@@ -39,7 +39,7 @@ const CONTRACTS = Object.freeze({
     contractName: "Twin Styles",
     rule: "two_styles",
     damageAmp: 1.15,
-    baseTokens: 15,
+    baseTokens: 3,
     title: { key: "contract-venomweaver", plain: "Venomweaver", formatted: "<col=00cc66>Venomweaver</col>", source: "Zulrah Contract" },
     desc: "Deal damage with at least 2 different combat styles during the kill (+15% boss dmg).",
   }),
@@ -50,7 +50,7 @@ const CONTRACTS = Object.freeze({
     contractName: "Hellfire Trial",
     rule: "floor_hazard",
     damageAmp: 1.20,
-    baseTokens: 15,
+    baseTokens: 3,
     title: { key: "contract-hellhound-bane", plain: "Hellhound's Bane", formatted: "<col=cc2222>Hellhound's Bane</col>", source: "Cerberus Contract" },
     desc: "Boss hits 20% harder and spawns dodgeable lava floor tiles.",
   }),
@@ -61,7 +61,7 @@ const CONTRACTS = Object.freeze({
     contractName: "Bandosian Might",
     rule: "floor_hazard",
     damageAmp: 1.25,
-    baseTokens: 12,
+    baseTokens: 2,
     title: { key: "contract-warlord-equal", plain: "Warlord's Equal", formatted: "<col=aa6622>Warlord's Equal</col>", source: "Graardor Contract" },
     desc: "Graardor hits 25% harder and triggers dodgeable ground tremors.",
   }),
@@ -72,7 +72,7 @@ const CONTRACTS = Object.freeze({
     contractName: "Saradomin's Trial",
     rule: "two_styles",
     damageAmp: 1.20,
-    baseTokens: 12,
+    baseTokens: 2,
     title: { key: "contract-lightbreaker", plain: "Lightbreaker", formatted: "<col=00ccff>Lightbreaker</col>", source: "Zilyana Contract" },
     desc: "Must damage Zilyana with at least 2 combat styles (+20% boss dmg).",
   }),
@@ -83,7 +83,7 @@ const CONTRACTS = Object.freeze({
     contractName: "Demonic Pact",
     rule: "damage_amp",
     damageAmp: 1.25,
-    baseTokens: 12,
+    baseTokens: 2,
     title: { key: "contract-demonbane", plain: "Demonbane", formatted: "<col=dd1144>Demonbane</col>", source: "K'ril Contract" },
     desc: "K'ril deals 25% increased damage throughout the fight.",
   }),
@@ -94,7 +94,7 @@ const CONTRACTS = Object.freeze({
     contractName: "Gale Force",
     rule: "floor_hazard",
     damageAmp: 1.25,
-    baseTokens: 12,
+    baseTokens: 2,
     title: { key: "contract-skybreaker", plain: "Skybreaker", formatted: "<col=66aaff>Skybreaker</col>", source: "Kree'arra Contract" },
     desc: "Kree'arra deals 25% increased damage and sends dodgeable wind blasts.",
   }),
@@ -287,6 +287,34 @@ function scheduleHazard(player, tile, maxHit) {
   if (typeof t.unref === "function") t.unref();
 }
 
+function combatStyleName(event) {
+  const raw = event?.combatType ?? event?.hit?.getCombatType?.();
+  if (!raw) return "MELEE";
+  if (typeof raw === "string") return raw.toUpperCase();
+  if (typeof raw.name === "function") return String(raw.name()).toUpperCase();
+  return String(raw).toUpperCase();
+}
+
+function recordPlayerStyleHit(player, targetNpc, event) {
+  if (!isEnabled() || !player || !targetNpc || isBot(player)) return;
+  const active = activeContracts.get(userKeyOf(player));
+  if (!active) return;
+  const contract = CONTRACTS[active.key];
+  if (!contract || !npcMatchesContract(targetNpc, contract)) return;
+  const dmg = Number(event?.hit?.getTotalDamage?.() ?? 0);
+  if (dmg > 0) {
+    active.stylesUsed.add(combatStyleName(event));
+  }
+}
+
+function onNpcHitModify(event) {
+  if (!isEnabled() || !event) return;
+  const attacker = event.attacker ?? event.hit?.getAttacker?.();
+  const target = event.npc ?? event.target;
+  if (!attacker || !target || (typeof attacker.isPlayer === "function" && !attacker.isPlayer())) return;
+  recordPlayerStyleHit(attacker, target, event);
+}
+
 function onPlayerHitModify(event) {
   if (!isEnabled() || !event) return;
   const player = event.player;
@@ -296,18 +324,15 @@ function onPlayerHitModify(event) {
   const contract = CONTRACTS[active.key];
   if (!contract) return;
 
-  // Player attacking the contracted boss -> track combat styles used
+  // Backward-compatible mock path when tests pass event.target directly
   if (event.target && npcMatchesContract(event.target, contract)) {
-    const dmg = Number(event.hit?.getTotalDamage?.() ?? 0);
-    if (dmg > 0) {
-      const style = String(event.combatType ?? event.hit?.getCombatType?.() ?? "MELEE").toUpperCase();
-      active.stylesUsed.add(style);
-    }
+    recordPlayerStyleHit(player, event.target, event);
     return;
   }
 
-  // Contracted boss hitting the player -> apply damage amp and periodic floor hazard
-  if (event.attacker && npcMatchesContract(event.attacker, contract)) {
+  // Real PluginPlayerHitModifyEvent carries { player, hit }; attacker is hit.getAttacker()
+  const attacker = event.attacker ?? event.hit?.getAttacker?.();
+  if (attacker && npcMatchesContract(attacker, contract)) {
     const dmg = Number(event.hit?.getTotalDamage?.() ?? 0);
     if (dmg > 0 && contract.damageAmp > 1) {
       try { event.hit.setTotalDamage(Math.max(dmg + 1, Math.round(dmg * contract.damageAmp))); } catch { /* mock */ }
@@ -316,7 +341,11 @@ function onPlayerHitModify(event) {
     if (contract.rule === "floor_hazard" && active.hitCount % 3 === 0) {
       const loc = player.getLocation?.();
       if (loc) {
-        const tile = { x: loc.getX(), y: loc.getY(), z: loc.getZ?.() ?? 0, getX() { return this.x; }, getY() { return this.y; }, getZ() { return this.z; } };
+        const x = loc.getX();
+        const y = loc.getY();
+        const z = loc.getZ?.() ?? 0;
+        const Location = getCore()?.Location;
+        const tile = Location ? new Location(x, y, z) : { x, y, z, getX() { return this.x; }, getY() { return this.y; }, getZ() { return this.z; } };
         const Graphic = getCore()?.Graphic;
         try { player.getPacketSender?.()?.sendGraphic?.(Graphic ? new Graphic(157) : { id: 157 }, tile); } catch { /* mock */ }
         try { player.getPacketSender?.()?.sendSoundEffect?.(156, 1, 0); } catch { /* mock */ }
@@ -422,6 +451,7 @@ module.exports = {
     setNow(fn) { nowFn = fn || (() => Date.now()); },
     setHooks(next) { Object.assign(hooks, next); },
     onPlayerHitModify,
+    onNpcHitModify,
     onNpcDeath,
     resetState() {
       activeContracts.clear();
@@ -437,6 +467,7 @@ module.exports = {
     pluginApi.registerCommand("contract", handleCommand, undefined, "Optional Boss Challenge Contracts");
     pluginApi.registerCommand("contracts", handleCommand, undefined, "Optional Boss Challenge Contracts");
     pluginApi.onPlayerHitModify?.(onPlayerHitModify);
+    pluginApi.onNpcHitModify?.(onNpcHitModify);
     pluginApi.onNpcDeath?.(onNpcDeath);
     pluginApi.onCustomEvent("val:titles:collect", (ev) => {
       if (!isEnabled() || !ev?.player || !Array.isArray(ev.titles)) return;

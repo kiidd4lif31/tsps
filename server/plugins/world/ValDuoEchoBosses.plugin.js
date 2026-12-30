@@ -4,10 +4,17 @@
  * Val (Idea 14): Duo Echo Bosses.
  *
  * - Two players form a Duo Echo party (::echoduo invite <name>, ::echoduo accept, ::echoduo decline, ::echoduo leave).
- * - Host starts a Duo Echo encounter with ::echoduo start <boss> (e.g. ::echoduo start kbd, cerberus, kq, thermy, gg, dks, amoxliatl, hespori).
- * - Default orb rule: EACH player spends 1 Universal Echo Orb (50051) and EACH surviving player gets their own full Echo reward roll.
- * - Boss HP scales by 1.65x, targets switch between both players, and Echo KBD's special breaths target each player independently.
- * - Bots are excluded from Duo Echo parties and rewards.
+ * - Host starts a REAL Duo Echo encounter with ::echoduo start <boss> (kbd, cerberus, kq, thermy, gg, dks, amoxliatl, hespori).
+ *   (Corrupted Hunllef / The Gauntlet is intentionally excluded because Gauntlet is a solo prep+boss minigame.)
+ * - Launches the real Echo boss controller via echo-boss:start so every boss runs its real Echo arena,
+ *   Actors.dress visuals/stats, phases, and mechanics — never a plain NPC copy.
+ * - Safe orb handling: leader's orb is claimed only by Sessions.EchoBosses on start (and refunded if
+ *   released before the boss spawns); partner's orb is consumed only when echo-boss:configure spawns
+ *   the real Echo boss and pulls the partner into the leader's PrivateArea.
+ * - Scales every configured Echo actor's HP by 1.65x.
+ * - On completion (echo-boss:credited for leader), grants the surviving partner their own full Echo
+ *   reward roll: Loot.EchoBosses.complete() (real Echo equipment + dry protection) AND echo-boss:credited
+ *   (10M GP, 1/10 BMB, 1/50 Echo ornament kit, Blood Torva milestone, Echo titles).
  *
  * Switch "Val:duoEchoBosses": unset in world.json; ON live outside node --test, OFF under node --test;
  * explicit boolean wins.
@@ -21,25 +28,14 @@ const INVITE_TTL_MS = 60_000;
 const RETURN_TILE = Object.freeze({ x: 3089, y: 3502, z: 0 }); // Edgeville
 
 const DUO_ECHO_BOSSES = Object.freeze({
-  "king-black-dragon": { key: "king-black-dragon", aliases: ["kbd", "king-black-dragon", "dragon"], npcId: 239, name: "Echo King Black Dragon", baseHp: 600 },
-  "cerberus": { key: "cerberus", aliases: ["cerb", "cerberus"], npcId: 5862, name: "Echo Cerberus", baseHp: 900 },
-  "kalphite-queen": { key: "kalphite-queen", aliases: ["kq", "kalphite", "kalphite-queen"], npcId: 963, name: "Echo Kalphite Queen", baseHp: 750 },
-  "thermonuclear-smoke-devil": { key: "thermonuclear-smoke-devil", aliases: ["thermy", "smoke", "thermonuclear-smoke-devil"], npcId: 499, name: "Echo Thermonuclear Smoke Devil", baseHp: 650 },
-  "grotesque-guardians": { key: "grotesque-guardians", aliases: ["gg", "guardians", "grotesque-guardians"], npcId: 7851, name: "Echo Grotesque Guardians", baseHp: 800 },
-  "dagannoth-kings": { key: "dagannoth-kings", aliases: ["dks", "dk", "dagannoth-kings"], npcId: 2265, name: "Echo Dagannoth King", baseHp: 700 },
-  "amoxliatl": { key: "amoxliatl", aliases: ["amox", "amoxliatl"], npcId: 13685, name: "Echo Amoxliatl", baseHp: 720 },
-  "hespori": { key: "hespori", aliases: ["hespori"], npcId: 8583, name: "Echo Hespori", baseHp: 650 },
-});
-
-const ARENA_TEMPLATE = Object.freeze({
-  sourceChunkX: 280,
-  sourceChunkY: 584,
-  widthChunks: 8,
-  heightChunks: 8,
-  plane: 0,
-  p1Local: { x: 36, y: 8 },
-  p2Local: { x: 35, y: 8 },
-  bossLocal: { x: 36, y: 20 },
+  "king-black-dragon": { key: "king-black-dragon", aliases: ["kbd", "king-black-dragon", "dragon"], name: "Echo King Black Dragon" },
+  "cerberus": { key: "cerberus", aliases: ["cerb", "cerberus"], name: "Echo Cerberus", requiresWinch: true },
+  "kalphite-queen": { key: "kalphite-queen", aliases: ["kq", "kalphite", "kalphite-queen"], name: "Echo Kalphite Queen" },
+  "thermonuclear-smoke-devil": { key: "thermonuclear-smoke-devil", aliases: ["thermy", "smoke", "thermonuclear-smoke-devil"], name: "Echo Thermonuclear Smoke Devil" },
+  "grotesque-guardians": { key: "grotesque-guardians", aliases: ["gg", "guardians", "grotesque-guardians"], name: "Echo Grotesque Guardians" },
+  "dagannoth-kings": { key: "dagannoth-kings", aliases: ["dks", "dk", "dagannoth-kings"], name: "Echo Dagannoth Kings" },
+  "amoxliatl": { key: "amoxliatl", aliases: ["amox", "amoxliatl"], name: "Echo Amoxliatl" },
+  "hespori": { key: "hespori", aliases: ["hespori"], name: "Echo Hespori" },
 });
 
 let api = null;
@@ -47,13 +43,13 @@ let core = null;
 let sessionSerial = 0;
 let nowFn = () => Date.now();
 
-const partiesByUser = new Map();       // lowerName -> { leaderKey, members: [p1, p2] }
-const pendingInvites = new Map();      // targetLower -> { fromPlayer, fromKey, fromName, expiresAt }
-const activeSessionsByUser = new Map();// lowerName -> session
+const partiesByUser = new Map();        // lowerName -> { leaderKey, members: [p1, p2] }
+const pendingInvites = new Map();       // targetLower -> { fromPlayer, fromKey, fromName, expiresAt }
+const activeSessionsByUser = new Map(); // lowerName -> session
 
 const hooks = {
-  createArea: null,
-  spawnNpc: null,
+  startEcho: null,
+  completeEchoLoot: null,
   creditPlayer: null,
 };
 
@@ -103,160 +99,146 @@ function tell(p, msg) {
 }
 
 function locationOf(x, y, z = 0) {
-  const Location = getCore()?.Location;
-  return Location ? new Location(x, y, z) : { x, y, z, getX: () => x, getY: () => y, getZ: () => z };
+  const L = getCore()?.Location;
+  if (L) return new L(x, y, z);
+  return { x, y, z, getX() { return this.x; }, getY() { return this.y; }, getZ() { return this.z; }, clone() { return locationOf(this.x, this.y, this.z); } };
 }
 
 function resolveBossKey(raw) {
   const q = String(raw ?? "").trim().toLowerCase();
   if (!q) return null;
-  for (const def of Object.values(DUO_ECHO_BOSSES)) {
-    if (def.key === q || def.aliases.includes(q)) return def;
+  if (DUO_ECHO_BOSSES[q]) return DUO_ECHO_BOSSES[q];
+  for (const b of Object.values(DUO_ECHO_BOSSES)) {
+    if (b.aliases.includes(q)) return b;
   }
   return null;
 }
 
 function onlinePlayerByName(name) {
-  const target = String(name ?? "").trim().toLowerCase();
-  if (!target) return null;
-  const World = getCore()?.World;
+  const targetKey = String(name ?? "").trim().toLowerCase();
+  if (!targetKey) return null;
   try {
-    const direct = World?.getPlayerByName?.(name);
-    if (direct && direct.isRegistered?.() !== false) return direct;
-  } catch { /* mock */ }
-  try {
-    for (const p of World?.getPlayers?.() ?? []) {
-      if (p && userKeyOf(p) === target && p.isRegistered?.() !== false) return p;
+    const players = getCore()?.World?.getPlayers?.() ?? [];
+    for (const p of players) {
+      if (p && !isBot(p) && userKeyOf(p) === targetKey) return p;
     }
-  } catch { /* mock */ }
+  } catch { /* ignore */ }
   return null;
 }
 
 function partyOf(player) {
-  const k = userKeyOf(player);
-  return k ? (partiesByUser.get(k) ?? null) : null;
+  return partiesByUser.get(userKeyOf(player)) ?? null;
 }
 
 function activeSessionOf(player) {
-  const k = userKeyOf(player);
-  const s = k ? (activeSessionsByUser.get(k) ?? null) : null;
-  return s && !s.ended ? s : null;
+  return activeSessionsByUser.get(userKeyOf(player)) ?? null;
 }
 
 function leaveParty(player, { silent = false } = {}) {
-  const k = userKeyOf(player);
-  if (!k) return false;
-  pendingInvites.delete(k);
-  const party = partiesByUser.get(k);
+  const key = userKeyOf(player);
+  pendingInvites.delete(key);
+  const party = partiesByUser.get(key);
   if (!party) return false;
   for (const m of party.members) {
     partiesByUser.delete(userKeyOf(m));
     if (!silent && m !== player) {
-      tell(m, "<col=ff7000>[Echo Duo]</col> " + usernameOf(player) + " left your Echo Duo party.");
+      tell(m, "<col=ff7000>[Echo Duo]</col> " + usernameOf(player) + " left your Duo Echo party.");
     }
   }
-  if (!silent) tell(player, "<col=ff7000>[Echo Duo]</col> You left your Echo Duo party.");
+  if (!silent) tell(player, "<col=ff7000>[Echo Duo]</col> You left your Duo Echo party.");
   return true;
 }
 
 function invitePartner(inviter, target) {
-  if (!isEnabled()) return { ok: false, reason: "disabled" };
+  if (!isEnabled()) {
+    tell(inviter, "Duo Echo Bosses are currently disabled.");
+    return { ok: false, reason: "disabled" };
+  }
   if (!inviter || !target || isBot(inviter) || isBot(target)) return { ok: false, reason: "invalid-player" };
   if (inviter === target || userKeyOf(inviter) === userKeyOf(target)) {
     tell(inviter, "<col=ff0000>[Echo Duo]</col> You cannot invite yourself.");
     return { ok: false, reason: "self" };
   }
+  if (partyOf(inviter) || partyOf(target)) {
+    tell(inviter, "<col=ff0000>[Echo Duo]</col> Both players must be out of a Duo Echo party first.");
+    return { ok: false, reason: "already-in-party" };
+  }
   if (activeSessionOf(inviter) || activeSessionOf(target)) {
-    tell(inviter, "<col=ff0000>[Echo Duo]</col> Both players must be out of an active Echo Duo fight.");
+    tell(inviter, "<col=ff0000>[Echo Duo]</col> Both players must be out of an active Duo Echo fight.");
     return { ok: false, reason: "in-session" };
   }
-  if (partyOf(inviter) || partyOf(target)) {
-    tell(inviter, "<col=ff0000>[Echo Duo]</col> One of you is already in an Echo Duo party.");
-    return { ok: false, reason: "in-party" };
-  }
-
-  const tk = userKeyOf(target);
-  pendingInvites.set(tk, {
+  const targetKey = userKeyOf(target);
+  pendingInvites.set(targetKey, {
     fromPlayer: inviter,
     fromKey: userKeyOf(inviter),
     fromName: usernameOf(inviter),
     expiresAt: nowFn() + INVITE_TTL_MS,
   });
-
-  tell(inviter, "<col=00cc66>[Echo Duo]</col> Sent an Echo Duo invite to " + usernameOf(target) + ".");
-  tell(target, "<col=00ffff>[Echo Duo]</col> " + usernameOf(inviter) + " invited you to Duo Echo Bosses! Type <col=ffff00>::echoduo accept</col> or <col=ffff00>::echoduo decline</col>.");
+  tell(inviter, "<col=00ffff>[Echo Duo]</col> Sent a Duo Echo invite to " + usernameOf(target) + ".");
+  tell(target, "<col=00ffff>[Echo Duo]</col> " + usernameOf(inviter) + " invited you to a Duo Echo Boss fight! Type <col=ffff00>::echoduo accept</col> or <col=ffff00>::echoduo decline</col>.");
   return { ok: true };
 }
 
 function acceptInvite(target) {
-  const tk = userKeyOf(target);
-  const inv = pendingInvites.get(tk);
+  const targetKey = userKeyOf(target);
+  const inv = pendingInvites.get(targetKey);
   if (!inv) {
-    tell(target, "<col=ff0000>[Echo Duo]</col> You have no pending Echo Duo invite.");
+    tell(target, "<col=ff0000>[Echo Duo]</col> You have no pending Duo Echo invite.");
     return { ok: false, reason: "no-invite" };
   }
-  pendingInvites.delete(tk);
+  pendingInvites.delete(targetKey);
   if (nowFn() > inv.expiresAt) {
-    tell(target, "<col=ff0000>[Echo Duo]</col> That invite expired.");
+    tell(target, "<col=ff0000>[Echo Duo]</col> That Duo Echo invite expired.");
     return { ok: false, reason: "expired" };
   }
-  if (partyOf(inv.fromPlayer) || partyOf(target)) {
-    tell(target, "<col=ff0000>[Echo Duo]</col> One of you is already in an Echo Duo party.");
-    return { ok: false, reason: "already-in-party" };
+  const leader = inv.fromPlayer;
+  if (!leader || partyOf(leader) || partyOf(target) || activeSessionOf(leader) || activeSessionOf(target)) {
+    tell(target, "<col=ff0000>[Echo Duo]</col> That invite is no longer valid.");
+    return { ok: false, reason: "invalid" };
   }
-  const party = { leaderKey: inv.fromKey, members: [inv.fromPlayer, target] };
+  const party = { leaderKey: inv.fromKey, members: [leader, target] };
   partiesByUser.set(inv.fromKey, party);
-  partiesByUser.set(tk, party);
-  tell(inv.fromPlayer, "<col=00cc66>[Echo Duo]</col> " + usernameOf(target) + " joined your Echo Duo! Start with <col=ffff00>::echoduo start kbd</col> (each player spends 1 Echo orb).");
-  tell(target, "<col=00cc66>[Echo Duo]</col> Joined " + inv.fromName + "'s Echo Duo! Waiting for the leader to start.");
+  partiesByUser.set(targetKey, party);
+  tell(leader, "<col=00cc66>[Echo Duo]</col> " + usernameOf(target) + " joined your Duo Echo party! Start with <col=ffff00>::echoduo start <boss></col> (each player spends 1 Echo orb).");
+  tell(target, "<col=00cc66>[Echo Duo]</col> Joined " + inv.fromName + "'s Duo Echo party! Waiting for the leader to start.");
   return { ok: true, party };
 }
 
 function declineInvite(target) {
-  const tk = userKeyOf(target);
-  const inv = pendingInvites.get(tk);
-  if (!inv) return { ok: false, reason: "no-invite" };
-  pendingInvites.delete(tk);
-  tell(target, "<col=ff7000>[Echo Duo]</col> Declined " + inv.fromName + "'s invite.");
-  tell(inv.fromPlayer, "<col=ff7000>[Echo Duo]</col> " + usernameOf(target) + " declined your Echo Duo invite.");
+  const targetKey = userKeyOf(target);
+  const inv = pendingInvites.get(targetKey);
+  if (!inv) {
+    tell(target, "<col=ff0000>[Echo Duo]</col> You have no pending Duo Echo invite.");
+    return { ok: false, reason: "no-invite" };
+  }
+  pendingInvites.delete(targetKey);
+  tell(target, "<col=ff7000>[Echo Duo]</col> Declined " + inv.fromName + "'s Duo Echo invite.");
+  tell(inv.fromPlayer, "<col=ff7000>[Echo Duo]</col> " + usernameOf(target) + " declined your Duo Echo invite.");
   return { ok: true };
 }
 
-function createArenaInstance(session) {
-  if (hooks.createArea) return hooks.createArea(session);
-  const c = getCore();
-  if (!c?.TemplatedInstanceArea) return null;
-  const Area = class extends c.TemplatedInstanceArea {
-    constructor() {
-      super(ARENA_TEMPLATE.widthChunks, ARENA_TEMPLATE.heightChunks);
-      for (let x = 0; x < ARENA_TEMPLATE.widthChunks; x++) {
-        for (let y = 0; y < ARENA_TEMPLATE.heightChunks; y++) {
-          this.setChunk(ARENA_TEMPLATE.plane, x, y, {
-            sourceChunkX: ARENA_TEMPLATE.sourceChunkX + x,
-            sourceChunkY: ARENA_TEMPLATE.sourceChunkY + y,
-            sourcePlane: ARENA_TEMPLATE.plane,
-            rotation: 0,
-          });
-        }
-      }
+function cleanupSession(session, { refundLeaderOrb = false, movePartnerOut = true } = {}) {
+  if (!session || session.ended) return;
+  session.ended = true;
+  activeSessionsByUser.delete(userKeyOf(session.leader));
+  activeSessionsByUser.delete(userKeyOf(session.partner));
+
+  if (refundLeaderOrb && session.leaderOrbClaimed && !session.started) {
+    try { session.leader?.getInventory?.()?.add?.(ValEcho.UNIVERSAL_ECHO_ORB_ID, 1); } catch { /* mock */ }
+    tell(session.leader, "<col=ff7000>[Echo Duo]</col> Encounter did not start — your Echo orb was refunded.");
+  }
+
+  if (movePartnerOut && session.partnerJoined && session.partner) {
+    const partner = session.partner;
+    const partnerArea = partner.getPrivateArea?.();
+    if (!session.area || partnerArea === session.area) {
+      const home = locationOf(RETURN_TILE.x, RETURN_TILE.y, RETURN_TILE.z);
+      try { session.area?.leave?.(partner, false); } catch { /* mock */ }
+      try { session.area?.remove?.(partner); } catch { /* mock */ }
+      try { partner.getCombat?.()?.reset?.(); } catch { /* mock */ }
+      try { partner.moveTo?.(home); } catch { /* mock */ }
     }
-    getName() { return "Duo Echo Arena"; }
-    isMulti() { return true; }
-    playerTile(idx) {
-      const p = idx === 1 ? ARENA_TEMPLATE.p2Local : ARENA_TEMPLATE.p1Local;
-      return this.tile(p.x, p.y, ARENA_TEMPLATE.plane);
-    }
-    bossTile() {
-      return this.tile(ARENA_TEMPLATE.bossLocal.x, ARENA_TEMPLATE.bossLocal.y, ARENA_TEMPLATE.plane);
-    }
-    postLeave(mobile, logout) {
-      super.postLeave(mobile, logout);
-      if (mobile?.isPlayer?.() && logout) {
-        leaveSession(mobile.getAsPlayer?.() ?? mobile, "logout");
-      }
-    }
-  };
-  return new Area();
+  }
 }
 
 function startDuoEcho(leader, bossArg) {
@@ -275,7 +257,7 @@ function startDuoEcho(leader, bossArg) {
   }
   const bossDef = resolveBossKey(bossArg);
   if (!bossDef) {
-    tell(leader, "<col=ff0000>[Echo Duo]</col> Unknown Echo boss. Try: kbd, cerberus, kq, thermy, gg, dks, amoxliatl, hespori.");
+    tell(leader, "<col=ff0000>[Echo Duo]</col> Unknown Echo boss. Try: kbd, cerberus, kq, thermy, gg, dks, amoxliatl, hespori (Hunllef/Gauntlet is solo-only).");
     return { ok: false, reason: "unknown-boss" };
   }
 
@@ -296,151 +278,199 @@ function startDuoEcho(leader, bossArg) {
     }
   }
 
-  // Consume 1 Universal Echo Orb from EACH player
-  for (const p of [p1, p2]) {
-    p.getInventory().delete(ValEcho.UNIVERSAL_ECHO_ORB_ID, 1);
-  }
-  // Disband lobby party
-  partiesByUser.delete(userKeyOf(p1));
-  partiesByUser.delete(userKeyOf(p2));
+  const leaderOrbsBefore = Number(p1.getInventory?.()?.getAmount?.(ValEcho.UNIVERSAL_ECHO_ORB_ID) ??
+    (p1.getInventory?.()?.contains?.(ValEcho.UNIVERSAL_ECHO_ORB_ID) ? 1 : 0));
 
   const session = {
     id: ++sessionSerial,
     bossKey: bossDef.key,
     bossDef,
-    player: p1,
+    leader: p1,
+    partner: p2,
     players: [p1, p2],
     area: null,
-    npc: null,
-    adds: [],
+    npcs: new Set(),
+    scaledNpcs: new WeakSet(),
+    token: null,
+    leaderOrbClaimed: false,
+    partnerJoined: false,
+    partnerCreditedTokens: new Set(),
+    started: false,
     ended: false,
-    completed: false,
     startedAt: nowFn(),
   };
 
-  session.area = createArenaInstance(session);
-  if (!session.area) {
-    // Refund orbs if instance allocation failed
-    for (const p of [p1, p2]) p.getInventory().add(ValEcho.UNIVERSAL_ECHO_ORB_ID, 1);
-    tell(leader, "<col=ff0000>[Echo Duo]</col> Could not create Echo Duo arena.");
-    return { ok: false, reason: "no-area" };
+  activeSessionsByUser.set(userKeyOf(p1), session);
+  activeSessionsByUser.set(userKeyOf(p2), session);
+
+  const request = { player: p1, boss: bossDef.key, handled: false, direct: true, duo: true };
+  try {
+    if (hooks.startEcho) {
+      hooks.startEcho(request, session);
+    } else {
+      api?.emitCustomEvent?.("echo-boss:start", request);
+    }
+  } catch {
+    request.handled = false;
   }
 
-  const bossTile = session.area.bossTile?.() ?? locationOf(ARENA_TEMPLATE.bossLocal.x, ARENA_TEMPLATE.bossLocal.y, 0);
-  const scaledHp = Math.max(1, Math.round(bossDef.baseHp * DUO_HP_MULTIPLIER));
-  const npc = hooks.spawnNpc
-    ? hooks.spawnNpc({ id: bossDef.npcId, x: bossTile.getX(), y: bossTile.getY(), z: bossTile.getZ?.() ?? 0, scaledHp, bossDef, session })
-    : api?.spawnNpc?.({ id: bossDef.npcId, x: bossTile.getX(), y: bossTile.getY(), z: bossTile.getZ?.() ?? 0, wanderRadius: 2 });
-
-  if (!npc) {
-    try { session.area.destroy?.(); } catch { /* mock */ }
-    for (const p of [p1, p2]) p.getInventory().add(ValEcho.UNIVERSAL_ECHO_ORB_ID, 1);
-    tell(leader, "<col=ff0000>[Echo Duo]</col> Could not spawn " + bossDef.name + ".");
-    return { ok: false, reason: "spawn-failed" };
+  const leaderOrbsAfter = Number(p1.getInventory?.()?.getAmount?.(ValEcho.UNIVERSAL_ECHO_ORB_ID) ??
+    (p1.getInventory?.()?.contains?.(ValEcho.UNIVERSAL_ECHO_ORB_ID) ? 1 : 0));
+  if (leaderOrbsAfter < leaderOrbsBefore) {
+    session.leaderOrbClaimed = true;
   }
 
-  npc.__skipDefaultRespawn = true;
-  npc.__valDuoEchoSession = session;
-  if (bossDef.key === "king-black-dragon") {
-    npc.__kbdEchoSession = session;
+  // If the real Echo boss controller did not handle or did not claim/start a session (e.g., Cerberus winch check, Slayer level, quest req),
+  // clean up WITHOUT losing any orbs and keep the party intact.
+  const claimedOrStarted = session.started || session.leaderOrbClaimed || Boolean(session.token) || Boolean(p1.getPrivateArea?.());
+  if (!request.handled || !claimedOrStarted) {
+    cleanupSession(session, { refundLeaderOrb: true, movePartnerOut: false });
+    if (!request.handled) {
+      tell(leader, "<col=ff0000>[Echo Duo]</col> Could not start " + bossDef.name + " (no orbs were consumed).");
+    } else if (bossDef.requiresWinch) {
+      tell(leader, "<col=ff7000>[Echo Duo]</col> Stand beside a Cerberus Iron Winch to start Duo Echo Cerberus (no orbs were consumed).");
+    }
+    return { ok: false, reason: "start-failed" };
   }
-  try { npc.setMaxHitpoints?.(scaledHp); } catch { /* mock */ }
-  try { npc.setHitpoints?.(scaledHp); } catch { /* mock */ }
-  try { npc.setAttribute?.("echo-boss:encounter", { boss: bossDef.key, duo: true, sessionId: session.id }); } catch { /* mock */ }
-  try { session.area.add?.(npc); } catch { /* mock */ }
-  session.npc = npc;
 
-  [p1, p2].forEach((p, idx) => {
-    activeSessionsByUser.set(userKeyOf(p), session);
-    const tile = session.area.playerTile?.(idx) ?? locationOf(ARENA_TEMPLATE.p1Local.x - idx, ARENA_TEMPLATE.p1Local.y, 0);
-    try { session.area.add?.(p); } catch { /* mock */ }
-    try { p.moveTo?.(tile); } catch { /* mock */ }
-    tell(p, "<col=00ffff>[Echo Duo]</col> Entered Duo " + bossDef.name + " (HP: " + scaledHp + " [" + DUO_HP_MULTIPLIER + "x]). Each player spent 1 Echo orb and receives their own reward roll!");
-  });
+  // Disband lobby party once the real Echo encounter is underway
+  partiesByUser.delete(userKeyOf(p1));
+  partiesByUser.delete(userKeyOf(p2));
 
-  try { npc.getCombat?.()?.attack?.(p1); } catch { /* mock */ }
   return { ok: true, session };
 }
 
-function destroySession(session) {
-  if (!session || session.ended) return;
-  session.ended = true;
-  for (const p of [...session.players]) {
-    activeSessionsByUser.delete(userKeyOf(p));
-  }
-  try {
-    session.npc?.getCombat?.()?.reset?.();
-    session.area?.remove?.(session.npc);
-    getCore()?.World?.getRemoveNPCQueue?.()?.push?.(session.npc);
-  } catch { /* mock */ }
-  if (Array.isArray(session.adds)) {
-    for (const add of session.adds) {
-      try {
-        add?.getCombat?.()?.reset?.();
-        session.area?.remove?.(add);
-        getCore()?.World?.getRemoveNPCQueue?.()?.push?.(add);
-      } catch { /* mock */ }
+function onEchoClaim(event) {
+  if (!isEnabled() || !event?.player || !event.token) return;
+  const session = activeSessionOf(event.player);
+  if (!session || session.ended || session.leader !== event.player || session.bossKey !== event.boss) return;
+  session.token = event.token;
+  session.leaderOrbClaimed = true;
+}
+
+function onEchoConfigure(event) {
+  if (!isEnabled() || !event?.configured || !event.npc || !event.player) return;
+  const session = activeSessionOf(event.player);
+  if (!session || session.ended || session.leader !== event.player || session.bossKey !== event.boss) return;
+
+  // Scale every configured Echo actor's HP by 1.65x (once per NPC instance)
+  if (!session.scaledNpcs.has(event.npc)) {
+    session.scaledNpcs.add(event.npc);
+    session.npcs.add(event.npc);
+    const baseHp = Number(event.npc.getMaxHitpoints?.() ?? event.npc.getHitpoints?.() ?? 0);
+    if (baseHp > 0) {
+      const scaledHp = Math.max(1, Math.round(baseHp * DUO_HP_MULTIPLIER));
+      try { event.npc.setMaxHitpoints?.(scaledHp); } catch { /* mock */ }
+      try { event.npc.setHitpoints?.(scaledHp); } catch { /* mock */ }
     }
-    session.adds = [];
   }
-  try { session.area?.destroy?.(); } catch { /* mock */ }
+
+  // Pull partner into the leader's REAL Echo PrivateArea and consume partner's 1 Echo orb
+  if (!session.partnerJoined) {
+    const p1 = session.leader;
+    const p2 = session.partner;
+    const area = p1.getPrivateArea?.() ?? event.npc.getPrivateArea?.() ?? null;
+    session.area = area;
+    session.started = true;
+    if (p2 && !isBot(p2) && p2.isRegistered?.() !== false && (p2.getHitpoints?.() ?? 1) > 0) {
+      const inv = p2.getInventory?.();
+      if (inv?.contains?.(ValEcho.UNIVERSAL_ECHO_ORB_ID)) {
+        inv.delete(ValEcho.UNIVERSAL_ECHO_ORB_ID, 1);
+        session.partnerJoined = true;
+        const dest = p1.getLocation?.()?.clone?.() ?? p1.getLocation?.();
+        try {
+          if (area) {
+            if (typeof area.enter === "function") area.enter(p2);
+            else if (typeof area.add === "function") area.add(p2);
+          }
+        } catch { /* mock */ }
+        if (dest) {
+          try { p2.moveTo?.(dest); } catch { /* mock */ }
+        }
+        tell(p1, "<col=00ffff>[Echo Duo]</col> " + usernameOf(p2) + " joined your real " + session.bossDef.name + " encounter (boss HP scaled " + DUO_HP_MULTIPLIER + "x)!");
+        tell(p2, "<col=00ffff>[Echo Duo]</col> Joined Duo " + session.bossDef.name + " (1 Echo orb spent, boss HP scaled " + DUO_HP_MULTIPLIER + "x). You will receive your own full Echo reward roll!");
+      } else {
+        tell(p1, "<col=ff7000>[Echo Duo]</col> " + usernameOf(p2) + " no longer has an Echo orb — continuing solo.");
+      }
+    }
+  }
+}
+
+function onEchoCredited(event) {
+  if (!isEnabled() || !event?.player || event.duo === true) return;
+  const session = activeSessionOf(event.player);
+  if (!session || session.ended || session.leader !== event.player || session.bossKey !== event.boss) return;
+  if (!session.partnerJoined || !session.partner) return;
+
+  const creditKey = String(event.token ?? session.id);
+  if (session.partnerCreditedTokens.has(creditKey)) return;
+  session.partnerCreditedTokens.add(creditKey);
+
+  const p2 = session.partner;
+  const partnerAlive = p2 && !isBot(p2) && p2.isRegistered?.() !== false && (p2.getHitpoints?.() ?? 1) > 0;
+  const sameArea = !session.area || p2.getPrivateArea?.() === session.area;
+  if (!partnerAlive || !sameArea) return;
+
+  // Give partner the EXACT same full Echo rewards as solo Echo:
+  // 1) Loot.EchoBosses.complete (real Echo equipment + dry-streak protection)
+  // 2) echo-boss:credited (10M GP, 1/10 BMB, 1/50 Echo kit, Blood Torva milestone, titles)
+  if (hooks.creditPlayer) {
+    hooks.creditPlayer(p2, session.bossKey, session);
+  } else {
+    let killCount = 1;
+    try {
+      const Loot = hooks.completeEchoLoot
+        ? { complete: hooks.completeEchoLoot }
+        : require("../modes/echobosses/Loot.EchoBosses");
+      const lootRes = Loot.complete({
+        player: p2,
+        boss: session.bossKey,
+        npcs: [...session.npcs],
+        location: p2.getLocation?.(),
+        privateArea: session.area,
+      });
+      if (lootRes?.killCount) killCount = lootRes.killCount;
+    } catch { /* mock */ }
+    api?.emitCustomEvent?.("echo-boss:credited", {
+      player: p2,
+      boss: session.bossKey,
+      token: "duo-" + creditKey + "-" + userKeyOf(p2),
+      duo: true,
+      killCount,
+      ticks: event.ticks ?? Math.max(1, Math.round((nowFn() - session.startedAt) / 600)),
+    });
+  }
+  tell(p2, "<col=00cc66>[Echo Duo]</col> Duo " + session.bossDef.name + " defeated! Your personal Echo equipment & reward rolls have been credited.");
+}
+
+function onEchoRelease(event) {
+  if (!event?.player) return;
+  const session = activeSessionOf(event.player);
+  if (!session || session.ended || session.leader !== event.player) return;
+  cleanupSession(session, { refundLeaderOrb: !session.started, movePartnerOut: true });
 }
 
 function leaveSession(player, reason = "leave") {
   const session = activeSessionOf(player);
-  if (!session) return false;
-  const k = userKeyOf(player);
-  activeSessionsByUser.delete(k);
-  session.players = session.players.filter((p) => p !== player && userKeyOf(p) !== k);
-  try { session.area?.remove?.(player); } catch { /* mock */ }
+  if (!session || session.ended) return false;
+  if (player === session.leader) {
+    cleanupSession(session, { refundLeaderOrb: false, movePartnerOut: true });
+    return true;
+  }
+  // Partner leaving mid-fight: move partner out safely; leader can finish solo
+  activeSessionsByUser.delete(userKeyOf(player));
+  session.partnerJoined = false;
   const home = locationOf(RETURN_TILE.x, RETURN_TILE.y, RETURN_TILE.z);
+  try { session.area?.leave?.(player, reason === "logout" || reason === "disconnect"); } catch { /* mock */ }
+  try { session.area?.remove?.(player); } catch { /* mock */ }
   if (reason === "logout" || reason === "disconnect") {
     try { player.setLocation?.(home); } catch { /* mock */ }
   } else {
     try { player.getCombat?.()?.reset?.(); } catch { /* mock */ }
     try { player.moveTo?.(home); } catch { /* mock */ }
   }
-  if (session.players.length === 0) {
-    destroySession(session);
-  } else {
-    const survivor = session.players[0];
-    tell(survivor, "<col=ff7000>[Echo Duo]</col> " + usernameOf(player) + " left the fight (" + reason + "). You can still finish the boss!");
-    if (session.npc) {
-      try { session.npc.getCombat?.()?.attack?.(survivor); } catch { /* mock */ }
-    }
-  }
+  tell(session.leader, "<col=ff7000>[Echo Duo]</col> " + usernameOf(player) + " left the fight (" + reason + "). You can still finish the boss!");
   return true;
-}
-
-function onNpcDeath({ npc }) {
-  const session = npc?.__valDuoEchoSession;
-  if (!session || session.ended || session.completed) return;
-  session.completed = true;
-
-  const survivors = [...session.players].filter((p) => p && !isBot(p) && p.isRegistered?.() !== false && (p.getHitpoints?.() ?? 1) > 0);
-  for (const p of survivors) {
-    if (hooks.creditPlayer) {
-      hooks.creditPlayer(p, session.bossKey, session);
-    } else {
-      api?.emitCustomEvent?.("echo-boss:credited", {
-        player: p,
-        boss: session.bossKey,
-        token: "duo-" + session.id + "-" + userKeyOf(p),
-        duo: true,
-        killCount: 1,
-        ticks: Math.max(1, Math.round((nowFn() - session.startedAt) / 600)),
-      });
-    }
-    tell(p, "<col=00cc66>[Echo Duo]</col> Duo " + session.bossDef.name + " defeated! Your personal Echo reward roll has been credited.");
-  }
-
-  // Return survivors to Edgeville cleanly
-  const home = locationOf(RETURN_TILE.x, RETURN_TILE.y, RETURN_TILE.z);
-  for (const p of [...session.players]) {
-    try { p.getCombat?.()?.reset?.(); } catch { /* mock */ }
-    try { p.moveTo?.(home); } catch { /* mock */ }
-  }
-  destroySession(session);
 }
 
 function handleCommand(event) {
@@ -464,28 +494,28 @@ function handleCommand(event) {
   if (sub === "accept") { acceptInvite(player); return true; }
   if (sub === "decline") { declineInvite(player); return true; }
   if (sub === "leave") {
-    if (!leaveSession(player, "leave") && !leaveParty(player)) {
-      tell(player, "<col=ff7000>[Echo Duo]</col> You are not in an Echo Duo party or fight.");
-    }
+    if (!leaveSession(player, "leave")) leaveParty(player);
     return true;
   }
   if (sub === "start") {
-    startDuoEcho(player, parts?.[2]);
+    startDuoEcho(player, parts.slice(2).join(" "));
     return true;
   }
-  tell(player, "<col=00ffff>[Echo Duo]</col> Commands: ::echoduo invite <name> | accept | decline | start <kbd|cerberus|kq|thermy|gg|dks|amoxliatl|hespori> | leave");
+  tell(player, "<col=00ffff>=== Duo Echo Bosses (::echoduo) ===</col>");
+  tell(player, "Commands: ::echoduo invite <player> | ::echoduo accept | ::echoduo decline | ::echoduo start <boss> | ::echoduo leave");
+  tell(player, "Bosses: kbd, cerberus, kq, thermy, gg, dks, amoxliatl, hespori (each player spends 1 Echo orb & gets full solo-equivalent Echo rewards; 1.65x HP; Gauntlet/Hunllef is solo-only).");
   return true;
 }
 
 module.exports = {
   name: "ValDuoEchoBosses",
-  description: "Duo Echo Bosses (::echoduo): 2 players each spend 1 Universal Echo orb, fight a 1.65x HP Echo boss together, and each gets their own full Echo reward roll.",
+  description: "Duo Echo Bosses (::echoduo) running real Echo boss encounters with 1.65x HP scaling, safe orb handling, and full per-player Echo rewards.",
   config: {
     [SWITCH]: {
       type: "boolean",
       label: "Enable Duo Echo Bosses",
       defaultText: "On for Val's live server when unset; off under node --test",
-      help: "Allows 2 players to fight Echo bosses together via ::echoduo (each spends 1 Echo orb and gets their own reward roll; 1.65x boss HP).",
+      help: "Allows 2 players to fight real Echo boss encounters together via ::echoduo (each spends 1 Echo orb and gets full solo-equivalent Echo equipment & bonus rolls; 1.65x boss HP).",
     },
   },
   SWITCH,
@@ -504,15 +534,18 @@ module.exports = {
     attach(pluginApi) { api = pluginApi; core = pluginApi?.core ?? null; },
     setNow(fn) { nowFn = fn || (() => Date.now()); },
     setHooks(next) { Object.assign(hooks, next); },
-    onNpcDeath,
+    onEchoClaim,
+    onEchoConfigure,
+    onEchoCredited,
+    onEchoRelease,
     resetState() {
-      for (const s of new Set(activeSessionsByUser.values())) destroySession(s);
+      for (const s of new Set(activeSessionsByUser.values())) cleanupSession(s, { refundLeaderOrb: false, movePartnerOut: false });
       activeSessionsByUser.clear();
       partiesByUser.clear();
       pendingInvites.clear();
       sessionSerial = 0;
-      hooks.createArea = null;
-      hooks.spawnNpc = null;
+      hooks.startEcho = null;
+      hooks.completeEchoLoot = null;
       hooks.creditPlayer = null;
       nowFn = () => Date.now();
     },
@@ -521,12 +554,15 @@ module.exports = {
     api = pluginApi;
     core = pluginApi?.core ?? null;
     pluginApi.registerCommand("echoduo", handleCommand, undefined, "Duo Echo Bosses (invite/accept/start/leave)");
-    pluginApi.onNpcDeath(onNpcDeath);
+    pluginApi.onCustomEvent("echo-boss:claim", onEchoClaim);
+    pluginApi.onCustomEvent("echo-boss:configure", onEchoConfigure);
+    pluginApi.onCustomEvent("echo-boss:credited", onEchoCredited);
+    pluginApi.onCustomEvent("echo-boss:release", onEchoRelease);
     pluginApi.onPlayerDeath(({ player }) => leaveSession(player, "death"));
     pluginApi.onPlayerLogout(({ player }) => { leaveParty(player, { silent: false }); leaveSession(player, "logout"); });
     pluginApi.onPlayerDisconnect(({ player }) => { leaveParty(player, { silent: false }); leaveSession(player, "disconnect"); });
     pluginApi.onServerShutdown(() => {
-      for (const s of new Set(activeSessionsByUser.values())) destroySession(s);
+      for (const s of new Set(activeSessionsByUser.values())) cleanupSession(s, { refundLeaderOrb: false, movePartnerOut: false });
     });
   },
 };
