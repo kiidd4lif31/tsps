@@ -38,6 +38,7 @@ import { GameContainer } from "./GameContainer";
 import { EdgevilleCasinoModal } from "../components/EdgevilleCasino/EdgevilleCasinoModal";
 import { GambaArenaModal } from "../components/EdgevilleCasino/GambaArenaModal";
 import { WheelOfFortuneModal } from "../components/WheelOfFortune/WheelOfFortuneModal";
+import { BossRushChoiceModal } from "../components/BossRushChoice/BossRushChoiceModal";
 import { pickRendererType } from "./GameRenderers";
 import { OsrsClient } from "./OsrsClient";
 import { GameState } from "./login/GameState";
@@ -730,6 +731,7 @@ function OsrsClientApp() {
             <EdgevilleCasinoModal />
             <GambaArenaModal />
             <WheelOfFortuneModal client={osrsClient} />
+            <BossRushChoiceModal />
             {cacheEditor ? (
                 <Suspense fallback={null}>
                     <CacheEditor client={osrsClient} />

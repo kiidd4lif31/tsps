@@ -27,6 +27,12 @@ const path = require("node:path");
 const SWITCH = "Val:bossRush";
 const SIGNATURE_SWITCH = "Val:bossRushSignatures";
 const MODIFIER_SWITCH = "Val:bossRushModifiers";
+const CHOICE_WINDOW_SWITCH = "Val:bossRushChoiceWindow";
+/** plugin_message channel for the Colosseum-style Boss Rush choice window (client/components/BossRushChoice). */
+const CHOICE_WINDOW_CHANNEL = "val-boss-rush-choice";
+/** If the client never confirms the window opened (older client build), fall back to the chatbox prompt. */
+const CHOICE_WINDOW_ACK_TIMEOUT_MS = 2500;
+let choiceOfferSerial = 0;
 const ATTRIBUTE_KEY = "val:bossRush";
 const DEFINITION_SOURCE = "val-boss-rush";
 const NO_RETREAT_FLAG = "combat:no-retreat";
@@ -531,6 +537,16 @@ function isSignaturesEnabled() {
   const pm = pluginManager();
   if (pm && typeof pm.getPluginConfig === "function") {
     const configured = pm.getPluginConfig(SIGNATURE_SWITCH, undefined);
+    if (typeof configured === "boolean") return configured;
+  }
+  return process.env.NODE_TEST_CONTEXT === undefined;
+}
+
+function isChoiceWindowEnabled() {
+  if (!isModifiersEnabled()) return false;
+  const pm = pluginManager();
+  if (pm && typeof pm.getPluginConfig === "function") {
+    const configured = pm.getPluginConfig(CHOICE_WINDOW_SWITCH, undefined);
     if (typeof configured === "boolean") return configured;
   }
   return process.env.NODE_TEST_CONTEXT === undefined;
@@ -1858,6 +1874,190 @@ function potForPlayer(run, player) {
 
 // ---- Between-Wave Upgrades & Challenges (Idea 5) -------------------------------------------------
 
+// ---- Colosseum-style choice window (plugin_message "val-boss-rush-choice") -------------------------
+
+const CHOICE_WINDOW_ICONS = Object.freeze({
+  vampiric_strikes: "blood",
+  dodge_focus: "boots",
+  executioner: "sword",
+  iron_resolve: "shield",
+  swift_spec: "spec",
+  enraged_boss: "flame",
+  relentless_fury: "skull",
+});
+
+function getEncodePluginMessage() {
+  if (api?.core?.encodePluginMessage) return api.core.encodePluginMessage;
+  try {
+    return require("../../dist/net/protocol/ClientProtocol").encodePluginMessage;
+  } catch {
+    try {
+      return require("../../src/main/typescript/elvarg/net/protocol/ClientProtocol").encodePluginMessage;
+    } catch {
+      return null;
+    }
+  }
+}
+
+/** Sends one payload to the player's client. Returns false when the client can't be reached. */
+function sendChoicePacket(player, payload) {
+  try {
+    if (typeof player?._onBossRushChoicePacket === "function") {
+      player._onBossRushChoicePacket(payload);
+      return true;
+    }
+    const encode = getEncodePluginMessage();
+    const session = player?.getSession?.();
+    if (encode && typeof session?.sendClientPacket === "function") {
+      session.sendClientPacket(encode(CHOICE_WINDOW_CHANNEL, payload));
+      return true;
+    }
+  } catch { /* client unreachable */ }
+  return false;
+}
+
+function choiceWindowPayload(run, offer, player, type) {
+  const key = userKeyOf(player);
+  const counts = [0, 0, 0];
+  for (const idx of offer.votes.values()) {
+    if (idx >= 0 && idx < counts.length) counts[idx] += 1;
+  }
+  const mine = offer.votes.has(key) ? offer.votes.get(key) + 1 : 0;
+  return {
+    type,
+    offerId: offer.id,
+    wave: offer.wave,
+    nextWave: offer.wave + 1,
+    hardMode: Boolean(run.hardMode),
+    timeoutMs: MODIFIER_TIMEOUT_MS,
+    remainingMs: Math.max(0, (offer.expiresAt ?? Date.now()) - Date.now()),
+    group: run.players.length >= 2,
+    partySize: run.players.length,
+    yourPick: mine,
+    choices: offer.choices.map((c, i) => ({
+      option: i + 1,
+      id: c.id,
+      kind: c.kind === "challenge" ? "challenge" : "upgrade",
+      name: String(c.name ?? "").replace(/^\[CHALLENGE\]\s*/, ""),
+      desc: String(c.desc ?? ""),
+      icon: CHOICE_WINDOW_ICONS[c.id] ?? (c.kind === "challenge" ? "skull" : "sword"),
+      tokenReward: c.kind === "challenge" ? (c.tokenReward ?? 0) : 0,
+      votes: counts[i] ?? 0,
+    })),
+    players: run.players.map((p) => {
+      const k = userKeyOf(p);
+      return { name: usernameOf(p), pick: offer.votes.has(k) ? offer.votes.get(k) + 1 : 0 };
+    }),
+  };
+}
+
+function sendChoiceWindow(run, offer, player, type) {
+  return sendChoicePacket(player, choiceWindowPayload(run, offer, player, type));
+}
+
+function sendModifierChatPrompt(player, choices) {
+  if (typeof api?.sendMultiChatboxPrompt !== "function") return;
+  try {
+    api.sendMultiChatboxPrompt(
+      player,
+      "Pick a Boss Rush Upgrade (or Challenge)",
+      "1: " + choices[0].name,
+      () => pickModifier(player, 1),
+      "2: " + choices[1].name,
+      () => pickModifier(player, 2),
+      "3: " + choices[2].name,
+      () => pickModifier(player, 3)
+    );
+  } catch { /* mock */ }
+}
+
+function clearChoiceAckTimer(offer) {
+  if (offer?.ackTimer) {
+    clearTimeout(offer.ackTimer);
+    offer.ackTimer = null;
+  }
+}
+
+/** Older clients ignore the unknown channel: if nobody's window confirmed, show the chatbox prompt. */
+function scheduleChoiceWindowAckCheck(run, offer) {
+  if (!offer || offer.windowUsers.size === 0) return;
+  clearChoiceAckTimer(offer);
+  offer.ackTimer = setTimeout(() => {
+    offer.ackTimer = null;
+    if (run.ended || run.modifierOffer !== offer || offer.resolved) return;
+    for (const p of run.players) {
+      const key = userKeyOf(p);
+      if (!offer.windowUsers.has(key) || offer.ackedUsers.has(key)) continue;
+      offer.windowUsers.delete(key);
+      sendChoicePacket(p, { type: "close", offerId: offer.id, reason: "no-ack" });
+      sendModifierChatPrompt(p, offer.choices);
+    }
+  }, CHOICE_WINDOW_ACK_TIMEOUT_MS);
+  if (typeof offer.ackTimer.unref === "function") offer.ackTimer.unref();
+}
+
+function broadcastChoiceWindowUpdate(run) {
+  const offer = run?.modifierOffer;
+  if (!offer || offer.resolved) return;
+  for (const p of run.players) {
+    if (offer.windowUsers.has(userKeyOf(p))) sendChoiceWindow(run, offer, p, "update");
+  }
+}
+
+function closeChoiceWindows(run, offer, reason) {
+  if (!offer) return;
+  clearChoiceAckTimer(offer);
+  for (const p of run?.players ?? []) {
+    if (offer.windowUsers.has(userKeyOf(p))) {
+      sendChoicePacket(p, { type: "close", offerId: offer.id, reason });
+    }
+  }
+  offer.windowUsers.clear();
+}
+
+function closeChoiceWindowForPlayer(run, player, reason) {
+  const offer = run?.modifierOffer;
+  if (!offer || !player) return;
+  const key = userKeyOf(player);
+  if (offer.windowUsers.has(key)) {
+    offer.windowUsers.delete(key);
+    sendChoicePacket(player, { type: "close", offerId: offer.id, reason });
+  }
+  offer.ackedUsers.delete(key);
+}
+
+function onChoiceWindowMessage(event) {
+  if (!event || event.channel !== CHOICE_WINDOW_CHANNEL) return;
+  event.handled = true;
+  const player = event.player;
+  if (!player) return;
+  const data = event.data && typeof event.data === "object" ? event.data : {};
+  const action = String(data.action ?? "");
+  const run = activeRunOf(player);
+  const offer = run?.modifierOffer;
+  const offerId = Number(data.offerId);
+
+  if (action === "ack") {
+    if (offer && !offer.resolved && offer.id === offerId) offer.ackedUsers.add(userKeyOf(player));
+    return;
+  }
+  if (action === "pick") {
+    // Server-side validation: must be in a run with this exact open offer, and option 1, 2 or 3.
+    if (!run || !offer || offer.resolved || offer.id !== offerId) {
+      sendChoicePacket(player, { type: "close", offerId: Number.isFinite(offerId) ? offerId : 0, reason: "stale" });
+      return;
+    }
+    const option = typeof data.option === "number" ? data.option : Number(String(data.option ?? "").trim());
+    if (!Number.isInteger(option) || option < 1 || option > offer.choices.length) {
+      sendChoiceWindow(run, offer, player, "update");
+      return;
+    }
+    pickModifier(player, option);
+    return;
+  }
+}
+
+
 function clearModifierTimer(run) {
   if (run?.modifierTimer) {
     clearTimeout(run.modifierTimer);
@@ -1922,6 +2122,7 @@ function resolveModifierOffer(run, { timedOut = false } = {}) {
   }
   applyChosenModifier(run, chosen);
   run.modifierOffer = null;
+  closeChoiceWindows(run, offer, "resolved");
   return chosen;
 }
 
@@ -1929,10 +2130,15 @@ function openModifierOfferForRun(run) {
   if (!run || run.ended || !isModifiersEnabled()) return null;
   const choices = rollModifierChoices(run);
   const offer = {
+    id: ++choiceOfferSerial,
     wave: run.wavesCleared,
     choices,
     votes: new Map(),
     resolved: false,
+    expiresAt: Date.now() + MODIFIER_TIMEOUT_MS,
+    windowUsers: new Set(),
+    ackedUsers: new Set(),
+    ackTimer: null,
   };
   run.modifierOffer = offer;
 
@@ -1941,20 +2147,11 @@ function openModifierOfferForRun(run) {
     choices.forEach((c, idx) => {
       tell(p, "  " + (idx + 1) + ") <col=ffff00>" + c.name + "</col> — " + c.desc);
     });
-    if (typeof api?.sendMultiChatboxPrompt === "function") {
-      try {
-        api.sendMultiChatboxPrompt(
-          p,
-          "Pick a Boss Rush Upgrade (or Challenge)",
-          "1: " + choices[0].name,
-          () => pickModifier(p, 1),
-          "2: " + choices[1].name,
-          () => pickModifier(p, 2),
-          "3: " + choices[2].name,
-          () => pickModifier(p, 3)
-        );
-      } catch { /* mock */ }
+    if (isChoiceWindowEnabled() && sendChoiceWindow(run, offer, p, "open")) {
+      offer.windowUsers.add(userKeyOf(p));
+      continue;
     }
+    sendModifierChatPrompt(p, choices);
   }
 
   clearModifierTimer(run);
@@ -1964,6 +2161,7 @@ function openModifierOfferForRun(run) {
     }
   }, MODIFIER_TIMEOUT_MS);
   if (typeof run.modifierTimer.unref === "function") run.modifierTimer.unref();
+  scheduleChoiceWindowAckCheck(run, offer);
   return offer;
 }
 
@@ -1984,6 +2182,7 @@ function pickModifier(player, optionNumber) {
   tell(player, "<col=00cc66>[Boss Rush]</col> Voted for " + picked.name + ".");
 
   const allVoted = run.players.every((p) => run.modifierOffer.votes.has(userKeyOf(p)));
+  if (!allVoted) broadcastChoiceWindowUpdate(run);
   if (allVoted) {
     const resolved = resolveModifierOffer(run, { timedOut: false });
     return { ok: true, resolved };
@@ -2018,6 +2217,7 @@ function removeRunNpc(run) {
 
 function destroyRunInstance(run) {
   if (!run) return;
+  if (run.modifierOffer) closeChoiceWindows(run, run.modifierOffer, "run-end");
   clearIntermissionTimer(run);
   clearModifierTimer(run);
   removeRunNpc(run);
@@ -2036,6 +2236,8 @@ function unregisterPlayerFromRun(run, player) {
   run.players = run.players.filter((p) => p !== player && userKeyOf(p) !== key);
   run.readyUsers.delete(key);
   run.downedUsers?.delete(key);
+  closeChoiceWindowForPlayer(run, player, "left");
+  if (run.players.length > 0) broadcastChoiceWindowUpdate(run);
   if (run.area) {
     try { run.area.remove?.(player); } catch { /* mock */ }
   }
@@ -3364,10 +3566,18 @@ module.exports = {
       defaultText: "On for Val's live server when unset; off under node --test",
       help: "Every 2 waves in Boss Rush, offers 3 choices (2 temporary run upgrades + 1 harder-boss Challenge for Boss Tokens) with group voting and a 25s auto-pick timeout.",
     },
+    [CHOICE_WINDOW_SWITCH]: {
+      type: "boolean",
+      label: "Show Boss Rush Upgrades & Challenges in a Colosseum-style Window",
+      defaultText: "On for Val's live server when unset; off under node --test",
+      help: "Shows the between-wave Boss Rush upgrade/challenge choice as a pop-up window with three cards, a countdown and group votes. Falls back to the chatbox prompt if the window can't open; ::bossrush pick 1|2|3 always works.",
+    },
   },
   SWITCH,
   SIGNATURE_SWITCH,
   MODIFIER_SWITCH,
+  CHOICE_WINDOW_SWITCH,
+  CHOICE_WINDOW_CHANNEL,
   BOSS_TOKEN_ID,
   MODIFIER_WAVE_INTERVAL,
   MODIFIER_TIMEOUT_MS,
@@ -3376,6 +3586,7 @@ module.exports = {
   BOSS_SIGNATURE_ATTACKS,
   isSignaturesEnabled,
   isModifiersEnabled,
+  isChoiceWindowEnabled,
   triggerSignatureAttack,
   pickModifier,
   resolveModifierOffer,
@@ -3495,6 +3706,7 @@ module.exports = {
     registerDefinitions,
     setHubInviteOption,
     onBossKilled,
+    onChoiceWindowMessage,
     handleCommand,
     handleObjectInteraction,
     handleHubRightClickOption,
@@ -3598,6 +3810,8 @@ module.exports = {
         tell(player, "<col=ff7000>[Boss Rush]</col> You have unclaimed Boss Rush rewards (" + formatPotSummary(st.pendingClaim) + ")! Type <col=ffff00>::bossrush claim</col>.");
       }
     });
+
+    api.onCustomEvent?.("network:plugin-message", onChoiceWindowMessage);
 
     api.onPlayerLogout(({ player }) => {
       handleDisconnectOrLogout(player, "logout");
