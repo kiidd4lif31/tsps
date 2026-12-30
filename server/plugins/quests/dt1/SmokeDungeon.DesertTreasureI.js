@@ -160,7 +160,8 @@ module.exports = function createDesertTreasureISmokeDungeon(api, { quest, stageH
   const HEAT_GLOVES = new Set([ItemIdentifiers.ICE_GLOVES, ItemIdentifiers.SMITHS_GLOVES_I_]);
 
   function wearsIceGloves(player) {
-    return HEAT_GLOVES.has(player.getEquipment().get(Equipment.HANDS_SLOT)?.getId?.());
+    const id = player.getEquipment().get(Equipment.HANDS_SLOT)?.getId?.();
+    return HEAT_GLOVES.has(id) || require("../../items/ValGoldsmithIceGloves.plugin").countsAsIceGloves(id);
   }
 
   /** The player's hit on Fareed from beside him, without ice gloves: the weapon goes to the inventory. */

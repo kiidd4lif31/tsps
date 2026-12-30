@@ -939,7 +939,8 @@ module.exports = function registerRecipeForDisasterQuest(api) {
     }
     if (npcId === NpcIdentifiers.KKLIK && value.includes("holding the brulee")) return has(player, ItemIdentifiers.BRULEE_3);
     if (npcId === NpcIdentifiers.KKLIK && value.includes("not wearing ice gloves")) {
-      return equipmentId(player, api.core.Equipment.HANDS_SLOT) !== ItemIdentifiers.ICE_GLOVES;
+      const hid = equipmentId(player, api.core.Equipment.HANDS_SLOT);
+      return hid !== ItemIdentifiers.ICE_GLOVES && !require("../../items/ValGoldsmithIceGloves.plugin").countsAsIceGloves(hid);
     }
     if (npcId === NpcIdentifiers.KKLIK && value.includes("wearing an anti-dragon shield")) {
       return equipmentId(player, api.core.Equipment.SHIELD_SLOT) === ItemIdentifiers.ANTI_DRAGON_SHIELD;
@@ -1437,8 +1438,9 @@ module.exports = function registerRecipeForDisasterQuest(api) {
   }
 
   function handleFlambeLine(event) {
+    const kklikHid = equipmentId(event.player, api.core.Equipment.HANDS_SLOT);
     if (event.npcId !== NpcIdentifiers.KKLIK || event.text !== "Sure, that's easy."
-      || equipmentId(event.player, api.core.Equipment.HANDS_SLOT) !== ItemIdentifiers.ICE_GLOVES) return;
+      || (kklikHid !== ItemIdentifiers.ICE_GLOVES && !require("../../items/ValGoldsmithIceGloves.plugin").countsAsIceGloves(kklikHid))) return;
     event.after = () => {
       if (stage(event.player) >= STAGE_OPENING_COMPLETE
         && has(event.player, ItemIdentifiers.DRAGON_TOKEN) && has(event.player, ItemIdentifiers.BRULEE_3)) {
@@ -2073,7 +2075,8 @@ module.exports = function registerRecipeForDisasterQuest(api) {
       || target.getId?.() !== NpcIdentifiers.FLAMBEED
       || !FINAL_AREA_BY_PLAYER.has(attacker) || attacker.getArea?.() !== FINAL_AREA_BY_PLAYER.get(attacker)
       || Number(attacker.getAttribute(FINAL_FIGHT_ATTRIBUTE)) !== 2
-      || equipmentId(attacker, api.core.Equipment.HANDS_SLOT) === ItemIdentifiers.ICE_GLOVES) return;
+      || equipmentId(attacker, api.core.Equipment.HANDS_SLOT) === ItemIdentifiers.ICE_GLOVES
+      || require("../../items/ValGoldsmithIceGloves.plugin").countsAsIceGloves(equipmentId(attacker, api.core.Equipment.HANDS_SLOT))) return;
     const weapon = equipmentId(attacker, api.core.Equipment.WEAPON_SLOT);
     if (weapon < 0) return;
     event.allow = false;
@@ -3623,7 +3626,8 @@ module.exports = function registerRecipeForDisasterQuest(api) {
     if (event.npcId !== NpcIdentifiers.MOUNTAIN_DWARF
       || event.itemId !== ItemIdentifiers.DWARVEN_ROCK_CAKE || stage(event.player) < STAGE_OPENING_COMPLETE) return;
     event.handled = true;
-    if (equipmentId(event.player, api.core.Equipment.HANDS_SLOT) === ItemIdentifiers.ICE_GLOVES) {
+    const cakeHid = equipmentId(event.player, api.core.Equipment.HANDS_SLOT);
+    if (cakeHid === ItemIdentifiers.ICE_GLOVES || require("../../items/ValGoldsmithIceGloves.plugin").countsAsIceGloves(cakeHid)) {
       event.player.getInventory().deleteNumber(ItemIdentifiers.DWARVEN_ROCK_CAKE, 1);
       addItem(event.player, ItemIdentifiers.DWARVEN_ROCK_CAKE_2);
       require("../QuestRuntime").startTranscript(api, event.player, event.npcId, DWARF_PAGE,

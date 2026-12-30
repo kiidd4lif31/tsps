@@ -806,7 +806,10 @@ function hasToolRequirements(player, tool) {
     return null;
   }
 
-  if (tool.worn.length > 0 && !tool.worn.some((id) => player.getEquipment().contains(id))) {
+  const hasGoldsmithIce = tool.worn.includes(ItemIds.ICE_GLOVES)
+    && require("../items/ValGoldsmithIceGloves.plugin").isEnabled()
+    && player.getEquipment().contains(ItemIds.GOLDSMITH_GAUNTLETS);
+  if (tool.worn.length > 0 && !hasGoldsmithIce && !tool.worn.some((id) => player.getEquipment().contains(id))) {
     player.sendMessage("You need to wear ice gloves to handle these eels.");
     return null;
   }

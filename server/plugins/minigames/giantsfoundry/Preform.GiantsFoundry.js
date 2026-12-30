@@ -159,7 +159,8 @@ function coolingGloves(player) {
   const { Equipment } = Shared.core();
   const gloves = player.getEquipment().get(Equipment.HANDS_SLOT);
   const id = gloves?.getId?.();
-  return COOLING_GLOVES.includes(id) ? id : null;
+  if (COOLING_GLOVES.includes(id)) return id;
+  return require("../../items/ValGoldsmithIceGloves.plugin").countsAsIceGloves(id) ? id : null;
 }
 
 /** Whether an item-on-object event names the mould jig (the map holds its multiloc). */

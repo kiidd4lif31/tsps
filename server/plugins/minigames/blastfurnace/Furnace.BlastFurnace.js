@@ -510,7 +510,9 @@ function smelt(player) {
 
 function wearsColdGloves(player) {
   const Items = core.ItemIdentifiers;
-  return [Items.ICE_GLOVES, Items.SMITHS_GLOVES_I_].includes(equipped(player, core.Equipment.HANDS_SLOT));
+  const id = equipped(player, core.Equipment.HANDS_SLOT);
+  if ([Items.ICE_GLOVES, Items.SMITHS_GLOVES_I_].includes(id)) return true;
+  return require("../../items/ValGoldsmithIceGloves.plugin").countsAsIceGloves(id);
 }
 
 function cool(player) {

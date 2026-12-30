@@ -200,7 +200,7 @@ module.exports = function registerClockTowerQuest(api) {
   function wearingIceGloves(player) {
     const gloves = player.getEquipment().get(Equipment.HANDS_SLOT);
     const id = gloves?.getId?.();
-    return id === ICE_GLOVES_ITEM_ID || id === SMITHS_GLOVES_I_ITEM_ID;
+    return id === ICE_GLOVES_ITEM_ID || id === SMITHS_GLOVES_I_ITEM_ID || require("../../items/ValGoldsmithIceGloves.plugin").countsAsIceGloves(id);
   }
 
   function waterContainer(player) {

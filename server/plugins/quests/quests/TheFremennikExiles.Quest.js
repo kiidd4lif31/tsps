@@ -632,11 +632,12 @@ module.exports = function registerTheFremennikExilesQuest(api) {
   function hasGlovesEquipped(player) {
     const gloves = player.getEquipment().get(Equipment.HANDS_SLOT);
     const id = gloves?.getId?.();
-    return id === ICE_GLOVES_ITEM || id === SMITHS_GLOVES_I_ITEM;
+    return id === ICE_GLOVES_ITEM || id === SMITHS_GLOVES_I_ITEM || require("../../items/ValGoldsmithIceGloves.plugin").countsAsIceGloves(id);
   }
 
   function hasGlovesInInventory(player) {
-    return hasItem(player, ICE_GLOVES_ITEM) || hasItem(player, SMITHS_GLOVES_I_ITEM);
+    const goldIce = require("../../items/ValGoldsmithIceGloves.plugin");
+    return hasItem(player, ICE_GLOVES_ITEM) || hasItem(player, SMITHS_GLOVES_I_ITEM) || (goldIce.isEnabled() && hasItem(player, goldIce.GOLDSMITH_GAUNTLETS));
   }
 
   function hasFishingRod(player) {

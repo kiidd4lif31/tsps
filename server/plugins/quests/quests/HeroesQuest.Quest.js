@@ -546,7 +546,7 @@ module.exports = function registerHeroesQuest(api) {
   /** Worn ice gloves, or smiths gloves (i) (Wiki: Heroes' Quest; Quest Helper). */
   function wearingIceGloves(player) {
     const id = player.getEquipment().get(Equipment.HANDS_SLOT)?.getId?.();
-    return id === ICE_GLOVES || id === SMITHS_GLOVES_I;
+    return id === ICE_GLOVES || id === SMITHS_GLOVES_I || require("../../items/ValGoldsmithIceGloves.plugin").countsAsIceGloves(id);
   }
 
   /**
