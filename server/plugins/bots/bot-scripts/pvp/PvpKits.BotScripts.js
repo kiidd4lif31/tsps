@@ -125,14 +125,50 @@ function eligibleKits({ f2p = null, band = null, style = null, profile = null } 
     (!band || (kitCombatLevel(kit, profile) >= band.min && kitCombatLevel(kit, profile) <= band.max)));
 }
 
-/** A kit drawn by weight from the ones that fit (eligibleKits), or null when none does. */
-function pickKit(options, rng = Math.random) {
+/**
+ * Gear quality by the bot's skill: each members kit names its `gearTier` (1 budget, 2 mid,
+ * 3 strong, 4 top-end; none: fits every tier, as the free-to-play kits do). A profile draws its
+ * own tier's kits at full weight and a neighbouring tier's at a small share (the overlap), never
+ * two tiers away, so Easy bots wear budget gear and Elite bots top-end gear. `minimumProfileIds`
+ * still applies first.
+ */
+const PROFILE_GEAR_TIERS = Object.freeze({ novice: 1, standard: 2, veteran: 3, elite: 4 });
+const NEIGHBOUR_GEAR_SHARE = 0.06;
+
+function gearTierWeight(kit, profile) {
+  const tier = kit.gearTier;
+  const own = PROFILE_GEAR_TIERS[profile?.id];
+  if (!Number.isInteger(tier) || !own) return 1;
+  const distance = Math.abs(tier - own);
+  return distance === 0 ? 1 : distance === 1 ? NEIGHBOUR_GEAR_SHARE : 0;
+}
+
+/**
+ * The kits a profile draws from for these options: eligibleKits, less the gear tiers two away
+ * from the profile's. When that would leave none (a band or style only budget kits reach), the
+ * gear tiers are ignored and every eligible kit stays, so no hotspot, band or style runs dry.
+ */
+function tieredKits(options = {}) {
   const kits = eligibleKits(options);
-  const total = kits.reduce((sum, kit) => sum + Math.max(0, Number(kit.weight ?? 1)), 0);
+  if (!options.gearByProfile || !PROFILE_GEAR_TIERS[options.profile?.id]) return kits;
+  const kept = kits.filter((kit) => gearTierWeight(kit, options.profile) > 0);
+  return kept.length > 0 ? kept : kits;
+}
+
+/**
+ * A kit drawn by weight from the ones that fit (eligibleKits), or null when none does.
+ * `gearByProfile` weights the draw by gear tier for the profile (tieredKits).
+ */
+function pickKit(options, rng = Math.random) {
+  const kits = tieredKits(options);
+  // Gear weighting only when the tier filter kept kits; a fallback pool is drawn as before.
+  const byGear = options?.gearByProfile === true && kits.some((kit) => gearTierWeight(kit, options.profile) > 0);
+  const weight = (kit) => Math.max(0, Number(kit.weight ?? 1)) * (byGear ? gearTierWeight(kit, options.profile) : 1);
+  const total = kits.reduce((sum, kit) => sum + weight(kit), 0);
   if (total <= 0) return kits[0] ?? null;
   let roll = rng() * total;
   for (const kit of kits) {
-    roll -= Math.max(0, Number(kit.weight ?? 1));
+    roll -= weight(kit);
     if (roll < 0) return kit;
   }
   return kits[kits.length - 1];
@@ -151,4 +187,7 @@ module.exports = {
   kitStyle,
   listKits,
   pickKit,
+  tieredKits,
+  gearTierWeight,
+  PROFILE_GEAR_TIERS,
 };

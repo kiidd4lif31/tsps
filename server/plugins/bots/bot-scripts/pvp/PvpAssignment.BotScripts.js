@@ -23,9 +23,12 @@ function kitOptions({ hotspotId = null, band = null, style = null, profile = nul
   };
 }
 
-/** A kit for these options (kitOptions), loosening the band and then the style when none fits. */
+/**
+ * A kit for these options (kitOptions), loosening the band and then the style when none fits.
+ * The draw follows the profile's gear tier (PvpKits tieredKits), unless `gearByProfile` is false.
+ */
 function drawKit(options) {
-  const wanted = kitOptions(options);
+  const wanted = { ...kitOptions(options), gearByProfile: options?.gearByProfile !== false };
   return pickKit(wanted) ?? pickKit({ ...wanted, band: null }) ?? pickKit({ ...wanted, band: null, style: null });
 }
 

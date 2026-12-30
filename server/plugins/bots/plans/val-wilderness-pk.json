@@ -1,7 +1,7 @@
 {
   "id": "val-wilderness-pk",
-  "name": "Kirk Scape Wilderness PKers (9)",
-  "description": "9 mixed-skill Wilderness PK bots (3 novice, 3 standard, 2 veteran, 1 elite) across Edgeville Wildy, Varrock ditch, and active roaming patrol across Wilderness boss caves. Non-persistent and excluded from leaderboards.",
+  "name": "Kirk Scape Wilderness PKers (13)",
+  "description": "13 mixed-skill Wilderness PK bots (4 Easy, 4 Medium, 3 Hard, 2 Elite) across Edgeville Wildy and the Varrock ditch, with 7 roaming patrols across the Wilderness and its boss caves. Gear follows skill: Easy bots wear budget kits, Medium mid, Hard strong, Elite top-end, with some overlap. Non-persistent and excluded from leaderboards.",
   "category": "combat",
   "requires": {
     "scripts": [
@@ -128,6 +128,75 @@
       },
       "keep": true,
       "prefix": "DeepTribrid"
+    },
+    {
+      "script": "pvp_fighter",
+      "count": 1,
+      "params": {
+        "profile": "novice",
+        "hotspot": "roaming",
+        "chatter": "minimal",
+        "retreatChance": 30
+      },
+      "location": {
+        "x": 3120,
+        "y": 3622,
+        "z": 0
+      },
+      "keep": true,
+      "prefix": "WildyNovice"
+    },
+    {
+      "script": "pvp_fighter",
+      "count": 1,
+      "params": {
+        "profile": "standard",
+        "hotspot": "roaming",
+        "chatter": "minimal",
+        "retreatChance": 40
+      },
+      "location": {
+        "x": 3270,
+        "y": 3680,
+        "z": 0
+      },
+      "keep": true,
+      "prefix": "WildyMedium"
+    },
+    {
+      "script": "pvp_fighter",
+      "count": 1,
+      "params": {
+        "profile": "veteran",
+        "hotspot": "roaming",
+        "chatter": "minimal",
+        "retreatChance": 50
+      },
+      "location": {
+        "x": 3095,
+        "y": 3810,
+        "z": 0
+      },
+      "keep": true,
+      "prefix": "WildyHard"
+    },
+    {
+      "script": "pvp_fighter",
+      "count": 1,
+      "params": {
+        "profile": "elite",
+        "hotspot": "roaming",
+        "style": "hybrid",
+        "chatter": "minimal",
+        "retreatChance": 60
+      },
+      "location": {
+        "x": 3160,
+        "y": 3880,
+        "z": 0
+      },
+      "keep": true,
+      "prefix": "DeepElite"
     }
   ]
 }
