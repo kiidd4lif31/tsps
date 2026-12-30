@@ -610,7 +610,7 @@ const EDGEVILLE_UNTRADEABLE_GEAR = new Set([
   23979, 23981, // Crystal legs (shop 46, 30m)
   24551, 24553, // Blade of Saeldor (c) (shop 46, 100m)
   31097, 31099, // Avernic treads (max) (shop 45, 250m)
-  24271, 24273, // Neitiznot faceguard (shop 45, 100m)
+  24271, 24273, // Neitiznot faceguard (shop 45, 15m)
   11865, // Slayer helmet (i) (shop 45, 35m)
   28260, 28262, 28264, 28266, // Ancient sceptres (shop 41, 15m)
   27251, 27253, // Elidinis' ward (f) (shop 41, 25m)

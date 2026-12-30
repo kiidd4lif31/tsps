@@ -62,7 +62,7 @@ const STOCK = {
   "Ghostspeak amulet": [552, 1000], "Salve amulet": [4081, 1000], "Salve amulet (e)": [10588, 5000],
   "Dramen staff": [772, 1000], "Mythical cape": [22114, 15000], "Ancient staff": [4675, 100000],
   "Cooking gauntlets": [775, 1000], "Goldsmith gauntlets": [776, 1000], "Chaos gauntlets": [777, 1000],
-  "Ectophial": [4252, 4600], "Helm of Neitiznot": [10828, 60000], "Neitiznot faceguard": [24271, 100000000, true], "Holy wrench": [6714, 1000],
+  "Ectophial": [4252, 4600], "Helm of Neitiznot": [10828, 60000], "Neitiznot faceguard": [24271, 15000000, true], "Holy wrench": [6714, 1000],
   "Ring of Charos(a)": [6465, 1000], "Lunar ring": [9104, 5000], "Drakan's medallion": [22400, 30000],
   "Crystal bow": [23983, 350000], "Cape of Legends": [1052, 1900], "Boots of lightness": [88, 1000],
   // Val: the dwarf multicannon, 187,500 a part (750,000 a set, Nulodion's price), and steel cannonballs at 200.
@@ -140,13 +140,13 @@ test("shop 45 stocks the Infernal cape and Dizana's quiver at max cash (2,147,48
   for (const banned of [9813]) assert.ok(!ids.includes(banned), "not sold: " + banned);
 });
 
-test("the Neitiznot faceguard (24271) is in shop 45 at Val's price of 100,000,000", () => {
+test("the Neitiznot faceguard (24271) is in shop 45 at Val's price of 15,000,000", () => {
   const shop = read("custom-shops.json").find((entry) => entry.id === SHOP);
   const rows = shop.originalStock.filter((row) => row.id === 24271);
   assert.equal(rows.length, 1, "Neitiznot faceguard once");
   assert.equal(ItemDefinition.forId(24271).getName(), "Neitiznot faceguard");
-  assert.equal(rows[0].price, 100000000, "100M");
-  assert.equal(ShopDefinition.forId(SHOP).getOriginalStock().find((row) => row.id === 24271)?.price, 100000000, "loaded price");
+  assert.equal(rows[0].price, 15000000, "100M");
+  assert.equal(ShopDefinition.forId(SHOP).getOriginalStock().find((row) => row.id === 24271)?.price, 15000000, "loaded price");
 });
 
 test("every placeholder price is at or above the item's value", () => {

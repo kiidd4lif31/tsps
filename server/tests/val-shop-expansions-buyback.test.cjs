@@ -272,7 +272,7 @@ test("Edgeville untradeable combat gear is bought back at the sell-back ladder p
       }
     }
     assert.equal(sell(GENERAL, 12006).paid, 5000000, "Abyssal tentacle: listed 5m buyback");
-    assert.equal(sell(GENERAL, 24271).paid, 100000000, "Neitiznot faceguard: listed 100m buyback");
+    assert.equal(sell(GENERAL, 24271).paid, 15000000, "Neitiznot faceguard: listed 15m buyback");
   });
 });
 
