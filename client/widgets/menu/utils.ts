@@ -298,6 +298,39 @@ function heldItemOps(itemId: number): { shiftClickOp: number; firstOp?: number }
 }
 
 /**
+ * Shop stock (shopmain 300:16's dynamic item children) gets a "Buy X" option, which the cache's
+ * shop scripts never label: they set Value, Buy 1/5/10/50, Value again on op 6 (when the left
+ * click is a Buy N) and Examine. Op 9 is enabled by the shop's flags (1662) and only used for an
+ * extra "Buy N" the server never asks for (shop_main_init's int 0), so "Buy X" goes there,
+ * right before Examine. The server handles op 9 and asks
+ * "How many would you like to buy?".
+ */
+const SHOP_STOCK_COMPONENT = (300 << 16) | 16;
+const SHOP_BUY_X_OP = 9;
+function addShopBuyX(
+    w: any,
+    entries: SimpleMenuEntry[],
+    actions: any[],
+    flags: number,
+    opMask: number,
+    hasOnOpHandler: boolean,
+): void {
+    if (!w || (w.fileId | 0) !== -1 || (w.parentUid | 0) !== SHOP_STOCK_COMPONENT) return;
+    if (!(typeof w.itemId === "number" && w.itemId > 0)) return;
+    if (entries.some((entry) => /^buy[ -]x$/i.test(String(entry.option ?? "").trim()))) return;
+    // Empty slots are hidden placeholders (script 1076).
+    if (w.hidden || w.isHidden) return;
+    const existing = sanitizeText(actions[SHOP_BUY_X_OP - 1]);
+    if (existing) return;
+    if (!shouldShowMenuOption(flags, SHOP_BUY_X_OP - 1, hasOnOpHandler, opMask)) return;
+    const examineAt = entries.findIndex((entry) => entry.opIndex === 10);
+    const cancelAt = entries.findIndex((entry) => entry.option === "Cancel");
+    const at = examineAt >= 0 ? examineAt : cancelAt >= 0 ? cancelAt : entries.length;
+    const target = entries.find((entry) => entry.opIndex != null && entry.opIndex > 0)?.target;
+    entries.splice(at, 0, buildWidgetOpEntry(w, SHOP_BUY_X_OP - 1, "Buy X", target));
+}
+
+/**
  * An inventory item's menu as the client plugins order it (e.g. a swapped left-click), including
  * Sell menus on the shop's inventory side. `menu` is true for the opened right-click menu, which
  * plugins may extend.
@@ -477,6 +510,8 @@ export function deriveRawMenuEntriesForWidget(
     } else {
         if (verb) entries.push({ option: verb, target, opIndex: 0 });
     }
+    addShopBuyX(w, entries, actions, flags, opMask, hasOnOpHandler);
+
     // widget menus use configured ops (actions + flags + handlers).
     // Do not synthesize fallback Examine options for item widgets here.
     // Pause button widgets (flags & 1) show "Continue" with empty target

@@ -86,6 +86,7 @@ export class ShopManager {
     private static readonly SCROLL_INTERFACE_ID = 29995;
     private static readonly MAX_SHOP_ITEMS = 1000;
     private static readonly MAX_ACTION_AMOUNT = 5000;
+    private static readonly MAX_BUY_AMOUNT = 0x7fffffff;
     /** What a shop without the Wiki's rates pays, of the item's price (the legacy core shops). */
     private static readonly SALES_TAX = 0.85;
     private static readonly BLOOD_MONEY_SHOP_IDS = [13, 14, 27];
@@ -391,8 +392,12 @@ export class ShopManager {
         const amount = this.actionAmount(packet.buttonNum, option) ??
             (packet.groupId === this.MAIN_INTERFACE_ID && packet.buttonNum === 1 && !option && selected > 0 ? selected : null);
         const examine = packet.buttonNum === 10 || option === "examine";
-        // "Buy X" / "Sell X": the cache's shop ops 6 (stock) ask for an amount.
-        const enterAmount = !examine && (packet.buttonNum === 6 || /^(buy|sell)[ -]x$/i.test(option));
+        // "Buy X" / "Sell X": op 9 on shop stock is our client-injected "Buy X";
+        // op 6 only asks for an amount when explicitly labelled Buy X / Sell X (otherwise it's the cache's second Value).
+        const enterAmount = !examine && (
+            /^(buy|sell)[ -]x$/i.test(option) ||
+            (packet.groupId === this.MAIN_INTERFACE_ID && packet.childId === 16 && packet.buttonNum === 9 && !option)
+        );
 
         if (packet.groupId === this.MAIN_INTERFACE_ID && packet.childId === 16) {
             const slot = packet.slot - 1;
@@ -760,7 +765,10 @@ export class ShopManager {
         }
         const price = this.buyPrice(player, shop, definition);
 
-        let quantity = Math.min(this.normalizeAmount(amount), this.MAX_ACTION_AMOUNT);
+        if (typeof amount !== "number" || !Number.isInteger(amount) || amount <= 0) {
+            return;
+        }
+        let quantity = Math.min(amount, this.MAX_BUY_AMOUNT);
         if (quantity <= 0) {
             return;
         }
@@ -786,8 +794,8 @@ export class ShopManager {
             }
         }
         quantity = Math.min(quantity, available);
-        const unitPrices = this.affordablePrices(player, shop, definition, price, quantity);
-        quantity = unitPrices.length;
+        const purchase = this.affordablePurchase(player, shop, definition, price, quantity);
+        quantity = purchase.count;
         if (quantity <= 0) {
             const unit = this.currencyUnit(shop.definition.getCurrency());
             player.sendMessage(unit ? `You don't have enough ${unit}.` : "You can't afford that.");
@@ -807,7 +815,10 @@ export class ShopManager {
         const delivered = ItemDefinition.forId(deliverId);
         const inventory = player.getInventory();
         if (delivered.isStackable?.()) {
-            quantity = Math.min(quantity, Math.floor(inventory.getAddableAmount(new Item(deliverId, quantity * perPurchase)) / perPurchase));
+            const maxByInt = Math.floor(this.MAX_BUY_AMOUNT / perPurchase);
+            const clampedReq = Math.min(quantity, maxByInt);
+            const addable = inventory.getAddableAmount(new Item(deliverId, clampedReq * perPurchase));
+            quantity = Math.min(clampedReq, Math.floor(addable / perPurchase));
             if (quantity <= 0) {
                 inventory.full();
                 return;
@@ -824,7 +835,7 @@ export class ShopManager {
         if (removed <= 0) {
             return;
         }
-        const due = unitPrices.slice(0, removed).reduce((total, each) => total + each, 0);
+        const due = purchase.totalFor(removed);
         const payment = {
             player, shopId: shop.definition.getId(), shopName: shop.definition.getName(),
             currency: shop.definition.getCurrency(), amount: due, handled: false,
@@ -851,23 +862,38 @@ export class ShopManager {
      * The price of each of up to `quantity` the player can pay for, in order. A shop whose price follows its
      * stock charges each one at the stock it is taken from, so a large purchase costs more per item.
      */
-    private static affordablePrices(player: any, shop: RuntimeShop, definition: ItemDefinition, first: number, quantity: number): number[] {
-        const funds = this.currencyAmount(player, shop.definition.getCurrency()) + this.extraFunds(player, shop);
+    private static affordablePurchase(
+        player: any,
+        shop: RuntimeShop,
+        definition: ItemDefinition,
+        first: number,
+        quantity: number
+    ): { count: number; totalFor: (n: number) => number } {
+        const rawFunds = this.currencyAmount(player, shop.definition.getCurrency()) + this.extraFunds(player, shop);
+        const funds = Math.min(rawFunds, this.MAX_BUY_AMOUNT);
         const varies = this.ratedBuyPrice(shop, definition, 0) !== null
             && (shop.definition.getSalesPolicy().changePer ?? 0) > 0;
         if (!varies) {
-            const count = first > 0 ? Math.min(quantity, Math.floor(funds / first)) : quantity;
-            return new Array(Math.max(0, count)).fill(first);
+            const count = first > 0
+                ? Math.min(quantity, Math.floor(funds / first))
+                : quantity;
+            return {
+                count: Math.max(0, count),
+                totalFor: (n: number) => n * first,
+            };
         }
-        const prices: number[] = [];
+        const prefix: number[] = [0];
         let total = 0;
         for (let bought = 0; bought < quantity; bought++) {
             const each = bought === 0 ? first : this.buyPrice(player, shop, definition, bought);
-            if (total + each > funds) break;
+            if (total + each > funds || total + each > this.MAX_BUY_AMOUNT) break;
             total += each;
-            prices.push(each);
+            prefix.push(total);
         }
-        return prices;
+        return {
+            count: prefix.length - 1,
+            totalFor: (n: number) => prefix[Math.min(n, prefix.length - 1)] ?? 0,
+        };
     }
 
     private static sellItem(
