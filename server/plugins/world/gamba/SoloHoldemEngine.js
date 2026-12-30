@@ -23,35 +23,35 @@ const MIN_BOTS = 1;
 const MAX_BOTS = 3;
 const DEFAULT_BOTS = 2;
 const SOLO_DAILY_WIN_CAP_GP = 1_000_000_000; // 1B GP/day net profit safety net, resets on the casino's ET day
-const MC_SAMPLES_FLOP = 44;
-const MC_SAMPLES_TURN = 48;
-const MC_SAMPLES_RIVER = 44;
+const MC_SAMPLES_FLOP = 32;
+const MC_SAMPLES_TURN = 36;
+const MC_SAMPLES_RIVER = 34;
 
 const BOT_PROFILES = Object.freeze([
   Object.freeze({
     id: "vance",
     name: "Vance (TAG)",
     style: "TAG",
-    vpipTightness: 0.03,
+    vpipTightness: 0.02,
     aggression: 1.05,
     bluffFreq: 0.12,
-    callMargin: 0.015,
+    callMargin: 0.02,
   }),
   Object.freeze({
     id: "kira",
     name: "Kira (LAG)",
     style: "LAG",
     vpipTightness: -0.04,
-    aggression: 1.2,
-    bluffFreq: 0.2,
-    callMargin: 0.0,
+    aggression: 1.15,
+    bluffFreq: 0.17,
+    callMargin: 0.005,
   }),
   Object.freeze({
     id: "gideon",
     name: "Gideon (Solid)",
     style: "Solid",
     vpipTightness: 0.01,
-    aggression: 0.95,
+    aggression: 0.98,
     bluffFreq: 0.09,
     callMargin: 0.02,
   }),
@@ -70,45 +70,50 @@ function encodeCard(c) {
   return (Poker.RANK_VALUE[c.rank] << 2) | SUIT_INDEX[c.suit];
 }
 
+const _RANK_COUNTS = new Int32Array(15);
+const _SUIT_COUNTS = new Int32Array(4);
+const _SUIT_MASKS = new Int32Array(4);
+
+function _topStraight(mask) {
+  const m = (mask & (1 << 14)) ? (mask | (1 << 1)) : mask;
+  for (let top = 14; top >= 5; top--) {
+    const need = 0x1f << (top - 4);
+    if ((m & need) === need) return top;
+  }
+  return 0;
+}
+
 function fastEvalCards(cards, len) {
-  const rankCounts = new Int32Array(15);
-  const suitCounts = new Int32Array(4);
-  const suitMasks = new Int32Array(4);
+  _RANK_COUNTS.fill(0);
+  _SUIT_COUNTS.fill(0);
+  _SUIT_MASKS.fill(0);
   let rankMask = 0;
   for (let i = 0; i < len; i++) {
     const code = cards[i];
     const r = code >> 2;
     const s = code & 3;
-    rankCounts[r]++;
-    suitCounts[s]++;
+    _RANK_COUNTS[r]++;
+    _SUIT_COUNTS[s]++;
     const bit = 1 << r;
     rankMask |= bit;
-    suitMasks[s] |= bit;
+    _SUIT_MASKS[s] |= bit;
   }
-  const topStraight = (mask) => {
-    const m = (mask & (1 << 14)) ? (mask | (1 << 1)) : mask;
-    for (let top = 14; top >= 5; top--) {
-      const need = 0x1f << (top - 4);
-      if ((m & need) === need) return top;
-    }
-    return 0;
-  };
   let flushSuit = -1;
-  for (let s = 0; s < 4; s++) { if (suitCounts[s] >= 5) { flushSuit = s; break; } }
+  for (let s = 0; s < 4; s++) { if (_SUIT_COUNTS[s] >= 5) { flushSuit = s; break; } }
   if (flushSuit >= 0) {
-    const sfTop = topStraight(suitMasks[flushSuit]);
+    const sfTop = _topStraight(_SUIT_MASKS[flushSuit]);
     if (sfTop > 0) return (8 << 20) | (sfTop << 16);
   }
   let quad = 0, trip1 = 0, trip2 = 0, pair1 = 0, pair2 = 0;
   for (let r = 14; r >= 2; r--) {
-    const c = rankCounts[r];
+    const c = _RANK_COUNTS[r];
     if (c === 4) quad = r;
     else if (c === 3) { if (!trip1) trip1 = r; else if (!trip2) trip2 = r; }
     else if (c === 2) { if (!pair1) pair1 = r; else if (!pair2) pair2 = r; }
   }
   if (quad) {
     let kicker = 0;
-    for (let r = 14; r >= 2; r--) if (r !== quad && rankCounts[r] > 0) { kicker = r; break; }
+    for (let r = 14; r >= 2; r--) if (r !== quad && _RANK_COUNTS[r] > 0) { kicker = r; break; }
     return (7 << 20) | (quad << 16) | (kicker << 12);
   }
   if (trip1 && (trip2 || pair1)) {
@@ -116,37 +121,37 @@ function fastEvalCards(cards, len) {
     return (6 << 20) | (trip1 << 16) | (fhPair << 12);
   }
   if (flushSuit >= 0) {
-    const fm = suitMasks[flushSuit];
+    const fm = _SUIT_MASKS[flushSuit];
     let score = 5 << 20, shift = 16;
     for (let r = 14; r >= 2 && shift >= 0; r--) {
       if (fm & (1 << r)) { score |= (r << shift); shift -= 4; }
     }
     return score;
   }
-  const stTop = topStraight(rankMask);
+  const stTop = _topStraight(rankMask);
   if (stTop > 0) return (4 << 20) | (stTop << 16);
   if (trip1) {
     let score = (3 << 20) | (trip1 << 16), shift = 12;
     for (let r = 14; r >= 2 && shift >= 8; r--) {
-      if (r !== trip1 && rankCounts[r] > 0) { score |= (r << shift); shift -= 4; }
+      if (r !== trip1 && _RANK_COUNTS[r] > 0) { score |= (r << shift); shift -= 4; }
     }
     return score;
   }
   if (pair1 && pair2) {
     let kicker = 0;
-    for (let r = 14; r >= 2; r--) if (r !== pair1 && r !== pair2 && rankCounts[r] > 0) { kicker = r; break; }
+    for (let r = 14; r >= 2; r--) if (r !== pair1 && r !== pair2 && _RANK_COUNTS[r] > 0) { kicker = r; break; }
     return (2 << 20) | (pair1 << 16) | (pair2 << 12) | (kicker << 8);
   }
   if (pair1) {
     let score = (1 << 20) | (pair1 << 16), shift = 12;
     for (let r = 14; r >= 2 && shift >= 4; r--) {
-      if (r !== pair1 && rankCounts[r] > 0) { score |= (r << shift); shift -= 4; }
+      if (r !== pair1 && _RANK_COUNTS[r] > 0) { score |= (r << shift); shift -= 4; }
     }
     return score;
   }
   let score = 0, shift = 16;
   for (let r = 14; r >= 2 && shift >= 0; r--) {
-    if (rankCounts[r] > 0) { score |= (r << shift); shift -= 4; }
+    if (_RANK_COUNTS[r] > 0) { score |= (r << shift); shift -= 4; }
   }
   return score;
 }
@@ -177,69 +182,144 @@ function emitSettlement(evt) {
   }
 }
 
+// Precompute exact 169-hand preflop percentile table in (0, 1) using Chen-calibrated power.
+// Example: 0.90 = top 10% of all 1326 starting combos, 0.70 = top 30%, 0.50 = median.
+const PREFLOP_PCT_TABLE = (() => {
+  const table = new Float64Array(13 * 13 * 2);
+  const chenVal = (r) => (r === 14 ? 10 : r === 13 ? 8 : r === 12 ? 7 : r === 11 ? 6 : r / 2);
+  const hands = [];
+  for (let hi = 2; hi <= 14; hi++) {
+    for (let lo = 2; lo <= hi; lo++) {
+      for (const suited of (hi === lo ? [0] : [0, 1])) {
+        let s;
+        if (hi === lo) {
+          s = Math.max(5.5, chenVal(hi) * 2 + 0.4);
+        } else {
+          s = chenVal(hi) + chenVal(lo) * 0.12;
+          if (suited) s += 2.1;
+          const gap = hi - lo - 1;
+          if (gap === 0) s += 0.6;
+          else if (gap === 1) s -= 0.9;
+          else if (gap === 2) s -= 2.0;
+          else if (gap === 3) s -= 3.8;
+          else s -= 4.9;
+          if (gap <= 1 && hi <= 11) s += 0.7;
+          if (hi >= 12 && lo >= 10) s += 0.7;
+          if (hi === 14 && suited) s += 0.5;
+        }
+        const combos = hi === lo ? 6 : (suited ? 4 : 12);
+        hands.push({ hi, lo, suited, s, combos });
+      }
+    }
+  }
+  hands.sort((a, b) => a.s - b.s || a.hi - b.hi || a.lo - b.lo || a.suited - b.suited);
+  let cum = 0;
+  for (const h of hands) {
+    const mid = (cum + h.combos * 0.5) / 1326;
+    const idx = ((h.hi - 2) * 13 + (h.lo - 2)) * 2 + h.suited;
+    table[idx] = mid;
+    cum += h.combos;
+  }
+  return table;
+})();
+
+function preflopStrengthByCodes(c0, c1) {
+  const r0 = c0 >> 2, r1 = c1 >> 2;
+  const hi = r0 >= r1 ? r0 : r1;
+  const lo = r0 >= r1 ? r1 : r0;
+  const suited = (hi !== lo && (c0 & 3) === (c1 & 3)) ? 1 : 0;
+  return PREFLOP_PCT_TABLE[((hi - 2) * 13 + (lo - 2)) * 2 + suited];
+}
+
 function preflopStrength(c1, c2) {
   const r1 = Poker.RANK_VALUE[c1.rank];
   const r2 = Poker.RANK_VALUE[c2.rank];
   const hi = Math.max(r1, r2);
   const lo = Math.min(r1, r2);
-  const suited = c1.suit === c2.suit;
-  if (hi === lo) return Math.min(0.98, 0.50 + ((hi - 2) / 12) * 0.48);
-  const gap = hi - lo - 1;
-  let score = 0.18 + ((hi - 2) / 12) * 0.40 + ((lo - 2) / 12) * 0.20;
-  if (suited) score += 0.065;
-  if (gap === 0) score += 0.055;
-  else if (gap === 1) score += 0.03;
-  else if (gap === 2) score += 0.01;
-  else if (gap >= 4) score -= 0.035;
-  if (hi >= 12 && lo >= 10) score += 0.04;
-  if (hi === 14 && suited) score += 0.03;
-  return Math.max(0.16, Math.min(0.91, score));
+  const suited = (hi !== lo && c1.suit === c2.suit) ? 1 : 0;
+  return PREFLOP_PCT_TABLE[((hi - 2) * 13 + (lo - 2)) * 2 + suited];
 }
 
-function estimatePostflopEquity(holeCards, community, activeOpponents) {
-  const known = new Set();
+const _BOT7 = new Int32Array(7);
+const _OPP7 = new Int32Array(7);
+const _CAND = new Int32Array(7);
+
+// Range-aware postflop Monte Carlo equity using ONLY bot's own hole cards, public community board,
+// and public-info rangeLevel (>= 1.0). Never reads hidden cards or the deck.
+// When rangeLevel > 1, each opponent's hand is chosen as the best of k random unseen hands on the
+// current board (order-statistic range narrowing: k=2 ~ top 50%, k=3 ~ top 33%, k=4 ~ top 25%).
+function estimatePostflopEquity(holeCards, community, activeOpponents, rangeLevel = 1.0) {
   const h0 = encodeCard(holeCards[0]);
   const h1 = encodeCard(holeCards[1]);
-  known.add(h0);
-  known.add(h1);
-  const boardCodes = [];
-  for (const c of community) {
-    const code = encodeCard(c);
-    known.add(code);
-    boardCodes.push(code);
-  }
-  const unseen = [];
+  const boardLen = community.length;
+  const boardCodes = new Int32Array(boardLen);
+  for (let i = 0; i < boardLen; i++) boardCodes[i] = encodeCard(community[i]);
+
+  const pool = new Int32Array(52);
+  let poolLen = 0;
   for (let i = 0; i < 52; i++) {
-    if (!known.has(FULL_DECK_52[i])) unseen.push(FULL_DECK_52[i]);
+    const c = FULL_DECK_52[i];
+    if (c === h0 || c === h1) continue;
+    let onBoard = false;
+    for (let b = 0; b < boardLen; b++) { if (boardCodes[b] === c) { onBoard = true; break; } }
+    if (!onBoard) pool[poolLen++] = c;
   }
+
   const oppCount = Math.max(1, Math.min(3, activeOpponents));
-  const boardNeed = 5 - boardCodes.length;
+  const boardNeed = 5 - boardLen;
   const samples = boardNeed === 2 ? MC_SAMPLES_FLOP : (boardNeed === 1 ? MC_SAMPLES_TURN : MC_SAMPLES_RIVER);
-  const bot7 = new Int32Array(7);
-  const opp7 = new Int32Array(7);
-  bot7[0] = h0; bot7[1] = h1;
-  for (let i = 0; i < boardCodes.length; i++) { bot7[2 + i] = boardCodes[i]; opp7[2 + i] = boardCodes[i]; }
-  const pool = unseen.slice();
-  const poolLen = pool.length;
-  const drawNeed = boardNeed + oppCount * 2;
+  const clampedRange = Math.max(1.0, Math.min(4.5, Number(rangeLevel) || 1.0));
+  const kBase = Math.floor(clampedRange);
+  const kFrac = clampedRange - kBase;
+  const curLen = 2 + boardLen;
+
+  _BOT7[0] = h0; _BOT7[1] = h1;
+  for (let i = 0; i < boardLen; i++) {
+    _BOT7[2 + i] = boardCodes[i];
+    _OPP7[2 + i] = boardCodes[i];
+    _CAND[2 + i] = boardCodes[i];
+  }
+
   let wins = 0;
   for (let s = 0; s < samples; s++) {
-    for (let k = 0; k < drawNeed; k++) {
-      const j = k + randInt(poolLen - k);
-      const tmp = pool[k]; pool[k] = pool[j]; pool[j] = tmp;
+    const k = Math.min(4, kBase + (((s * 7) % 10) < Math.round(kFrac * 10) ? 1 : 0));
+    const drawNeed = Math.min(poolLen, boardNeed + oppCount * k * 2);
+    for (let d = 0; d < drawNeed; d++) {
+      const j = d + randInt(poolLen - d);
+      const tmp = pool[d]; pool[d] = pool[j]; pool[j] = tmp;
     }
     for (let b = 0; b < boardNeed; b++) {
       const bc = pool[b];
-      bot7[2 + boardCodes.length + b] = bc;
-      opp7[2 + boardCodes.length + b] = bc;
+      _BOT7[2 + boardLen + b] = bc;
+      _OPP7[2 + boardLen + b] = bc;
     }
-    const botScore = fastEvalCards(bot7, 7);
+    const botScore = fastEvalCards(_BOT7, 7);
     let bestOpp = -1;
     let idx = boardNeed;
     for (let o = 0; o < oppCount; o++) {
-      opp7[0] = pool[idx++];
-      opp7[1] = pool[idx++];
-      const sc = fastEvalCards(opp7, 7);
+      let chosen0 = pool[idx];
+      let chosen1 = pool[idx + 1];
+      if (k > 1 && idx + k * 2 <= drawNeed) {
+        let bestCandScore = -1;
+        for (let c = 0; c < k; c++) {
+          const a = pool[idx + c * 2];
+          const b = pool[idx + c * 2 + 1];
+          _CAND[0] = a;
+          _CAND[1] = b;
+          const sc = fastEvalCards(_CAND, curLen) + Math.floor(preflopStrengthByCodes(a, b) * 12);
+          if (sc > bestCandScore) {
+            bestCandScore = sc;
+            chosen0 = a;
+            chosen1 = b;
+          }
+        }
+        idx += k * 2;
+      } else {
+        idx += 2;
+      }
+      _OPP7[0] = chosen0;
+      _OPP7[1] = chosen1;
+      const sc = fastEvalCards(_OPP7, 7);
       if (sc > bestOpp) bestOpp = sc;
     }
     if (botScore > bestOpp) wins += 1;
@@ -248,27 +328,42 @@ function estimatePostflopEquity(holeCards, community, activeOpponents) {
   return wins / samples;
 }
 
+function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
 function decideBotAction(view) {
   const {
     holeCards, community, pot, currentBet, streetBet, minRaise,
     stack, bigBlind, phase, activeOpponents, inPosition, raisesThisStreet, profile,
-    humanRaiseRate = 0, humanCbetRate = 0, humanShoveRate = 0, facingAllIn = false,
+    tableSize = activeOpponents + 1,
+    isSb = false, isBb = false,
+    humanInPot = true,
+    humanHands = 0, humanVpipHands = 0, humanPreflopRaiseHands = 0,
+    humanFlops = 0, humanPostBetFlops = 0, humanShoveHands = 0,
+    humanFacedPostBet = 0, humanFoldedToPostBet = 0,
+    preflopRaises = 0, postflopAggroStreets = 0,
+    facingAllIn = false,
   } = view;
+
   const toCall = Math.max(0, currentBet - streetBet);
   const canCheck = toCall === 0;
   const effPot = Math.max(pot, bigBlind);
   const roll = randFloat();
   const bb = Math.max(1, bigBlind);
+  const callAmt = Math.min(toCall, stack);
+  const isShove = callAmt > 0 && Boolean(facingAllIn);
+  const potOdds = callAmt / (effPot + callAmt);
+  const isHU = tableSize <= 2;
 
-  let equity;
-  if (phase === "preflop" || !community || community.length === 0) {
-    const raw = preflopStrength(holeCards[0], holeCards[1]);
-    const multiAdj = Math.max(0, activeOpponents - 1) * 0.035;
-    const posBonus = inPosition ? 0.025 : 0;
-    equity = Math.max(0.10, Math.min(0.96, raw - multiAdj + posBonus - profile.vpipTightness));
-  } else {
-    equity = estimatePostflopEquity(holeCards, community, activeOpponents);
-  }
+  // Bayesian-shrunk public reads on human tendencies (neutral prior for first ~12 hands).
+  const estVpip = (humanVpipHands + 0.36 * 12) / (humanHands + 12);
+  const estPfr = (humanPreflopRaiseHands + 0.18 * 12) / (humanHands + 12);
+  const estPostBet = (humanPostBetFlops + 0.45 * 10) / (humanFlops + 10);
+  const estShove = (humanShoveHands + 0.05 * 12) / (humanHands + 12);
+  const estFoldPost = (humanFoldedToPostBet + 0.45 * 10) / (humanFacedPostBet + 10);
+
+  const isTightHuman = humanInPot && estVpip < 0.31 && estPfr < 0.24;
+  const isCallingStation = humanInPot && estVpip > 0.72 && estFoldPost < 0.26;
+  const isManiac = humanInPot && (estPfr > 0.55 || (estVpip > 0.65 && estPostBet > 0.72));
 
   const buildRaiseTo = (desiredAdd) => {
     const minValidTo = Math.max(currentBet + minRaise, streetBet + Currency.MIN_BET);
@@ -288,124 +383,207 @@ function decideBotAction(view) {
     return { action: "raise", amount: targetTo };
   };
 
-  // A shove is an actual all-in by the bettor, not merely a large bet.
-  // A 1.5x-pot bet that leaves chips behind is defended by pot odds.
-  const callAmt = Math.min(toCall, stack);
-  const isShove = callAmt > 0 && Boolean(facingAllIn);
+  // ---------------- PREFLOP ----------------
+  if (phase === "preflop" || !community || community.length === 0) {
+    const str = preflopStrength(holeCards[0], holeCards[1]);
+    const raiseBb = currentBet / bb;
 
-  // Public read of how often the human raises. Frequent raisers get defended wider.
-  const aggro = Math.max(0, Math.min(1, (Number(humanRaiseRate) || 0)));
-  const cbetAggro = Math.max(0, Math.min(1, (Number(humanCbetRate) || 0)));
-
-  if (canCheck) {
-    if (phase === "preflop") {
-      if (equity >= 0.70) { const r = buildRaiseTo(bb * 2); if (r) return r; }
-      return { action: "check" };
-    }
-    if (equity >= 0.72) {
-      if (phase === "flop" && roll < 0.12) return { action: "check" };
-      const frac = 0.55 + randFloat() * 0.25;
-      const r = buildRaiseTo(Math.max(bb, effPot * frac * profile.aggression));
-      if (r) return r;
-      return { action: "check" };
-    }
-    if (equity >= 0.56) {
-      if (roll < 0.62 * profile.aggression) {
-        const r = buildRaiseTo(Math.max(bb, effPot * 0.5));
+    // Case 1: Big blind checked to (unopened or limped pot)
+    if (canCheck) {
+      const isoFloor = clamp((isHU ? 0.68 : 0.79) + profile.vpipTightness - (isTightHuman ? 0.04 : 0), 0.55, 0.90);
+      if (str >= isoFloor) {
+        const r = buildRaiseTo(Math.max(bb * 2, effPot * 0.9));
+        if (r) return r;
+      }
+      if (isTightHuman && activeOpponents === 1 && str >= 0.52 && roll < 0.20 * profile.aggression) {
+        const r = buildRaiseTo(bb * 2);
         if (r) return r;
       }
       return { action: "check" };
     }
-    if (equity >= 0.34 && inPosition && roll < profile.bluffFreq) {
-      const r = buildRaiseTo(Math.max(bb, effPot * 0.5));
+
+    // Case 2: Unopened pot (facing only the 1BB blind)
+    if (raisesThisStreet === 0 && currentBet <= bb) {
+      let openFloor;
+      if (isHU) openFloor = 0.45;
+      else if (tableSize === 3) openFloor = inPosition ? 0.64 : 0.68;
+      else openFloor = inPosition ? 0.66 : (isSb ? 0.70 : 0.74);
+
+      openFloor += profile.vpipTightness;
+      // Steal wider when human is tight/folding blinds often; tighten slightly vs calling stations
+      if (isTightHuman) openFloor -= (isHU ? 0.12 : 0.07);
+      if (isCallingStation) openFloor += 0.04;
+      openFloor = clamp(openFloor, 0.28, 0.85);
+
+      if (str >= openFloor) {
+        const openAdd = isHU ? bb * 1.5 : bb * 2.0; // raise to 2.5x HU, 3x multiway
+        const r = buildRaiseTo(openAdd);
+        if (r) return r;
+        return { action: "call" };
+      }
+      // Occasional SB complete with playable hands
+      if (isSb && toCall <= bb * 0.55 && str >= openFloor - 0.12 && !isManiac) {
+        return { action: "call" };
+      }
+      return { action: "fold" };
+    }
+
+    // Case 3: Facing an actual all-in shove preflop
+    if (isShove) {
+      if (callAmt <= effPot * 0.45) {
+        return str >= Math.max(0.32, potOdds) ? (callAmt >= stack ? { action: "allin" } : { action: "call" }) : { action: "fold" };
+      }
+      if (estShove >= 0.30) {
+        // Frequent shover: defend top ~35-42% (crushes random shoves)
+        const need = clamp(0.56 + (activeOpponents - 1) * 0.05, 0.52, 0.74);
+        return str >= need ? (callAmt >= stack ? { action: "allin" } : { action: "call" }) : { action: "fold" };
+      }
+      // Rare / selective shove: tight calling range scaled by shove size in BB and shove frequency
+      const shoveBb = callAmt / bb;
+      const rarePenalty = estShove < 0.14 ? 0.035 : 0;
+      const baseNeed = shoveBb <= 15 ? 0.80 : (shoveBb <= 30 ? 0.88 : (shoveBb <= 60 ? 0.93 : 0.955));
+      const need = Math.min(0.985, baseNeed + rarePenalty);
+      return str >= need ? (callAmt >= stack ? { action: "allin" } : { action: "call" }) : { action: "fold" };
+    }
+
+    // Case 4: Facing a preflop raise (2-bet, 3-bet, 4-bet)
+    let callFloor;
+    if (raiseBb <= 3.5) callFloor = isHU ? 0.46 : (tableSize === 3 ? 0.72 : 0.76);
+    else if (raiseBb <= 6) callFloor = isHU ? 0.58 : 0.80;
+    else if (raiseBb <= 12) callFloor = isHU ? 0.72 : 0.87;
+    else callFloor = 0.92;
+
+    if (isBb && raisesThisStreet === 1 && raiseBb <= 4) callFloor -= (isHU ? 0.08 : 0.06);
+    if (inPosition && raisesThisStreet === 1 && raiseBb <= 4) callFloor -= 0.03;
+    if (raisesThisStreet >= 2) callFloor += 0.08;
+    if (raisesThisStreet >= 3) callFloor += 0.05;
+    callFloor += profile.vpipTightness;
+
+    // Adapt to public human PFR
+    if (humanInPot) {
+      if (estPfr > 0.32) callFloor -= clamp((estPfr - 0.32) * 0.32, 0, 0.16);
+      else if (estPfr < 0.17) callFloor += 0.05;
+    }
+    callFloor = clamp(callFloor, 0.34, 0.96);
+
+    // 3-bet / 4-bet value + occasional light 3-bet
+    const value3Bet = clamp((isHU ? 0.86 : 0.91) + (raisesThisStreet >= 2 ? 0.05 : 0) - (estPfr > 0.40 ? 0.06 : 0), 0.78, 0.97);
+    if (str >= value3Bet && raisesThisStreet < 3 && stack > callAmt + Currency.MIN_BET) {
+      const r = buildRaiseTo(Math.max(bb * 2.5, currentBet * 2.2));
       if (r) return r;
+    }
+    if (raisesThisStreet === 1 && str >= callFloor + 0.06 && roll < (estPfr > 0.40 ? 0.24 : 0.08) * profile.aggression && stack > callAmt + Currency.MIN_BET) {
+      const r = buildRaiseTo(Math.max(bb * 2.5, currentBet * 2.2));
+      if (r) return r;
+    }
+
+    if (str >= callFloor) return { action: "call" };
+    return { action: "fold" };
+  }
+
+  // ---------------- POSTFLOP ----------------
+  // Compute public-info range tightness for opponents still in the pot.
+  // Higher rangeLevel => opponents are modeled with stronger hands in Monte Carlo.
+  let rangeLevel = 1.25;
+  if (preflopRaises >= 1) {
+    const pfrCredit = isManiac ? 0.10 : (isTightHuman ? 0.75 : 0.45);
+    rangeLevel += pfrCredit;
+  }
+  if (isTightHuman) rangeLevel += 0.45;
+  if (isCallingStation) rangeLevel -= 0.15;
+
+  if (!canCheck) {
+    // Facing a bet or raise postflop: narrow bettor's range based on public aggression & street count
+    const betAggroDiscount = clamp((estPostBet - 0.55) * 1.45, 0, 0.80);
+    const streetCredit = Math.max(1, postflopAggroStreets) * 0.65 * (1 - betAggroDiscount);
+    rangeLevel += streetCredit;
+    if (raisesThisStreet >= 1) rangeLevel += 0.70 * (1 - betAggroDiscount * 0.7);
+    if (callAmt >= effPot * 0.85 && !isManiac) rangeLevel += 0.35;
+    if (isManiac) rangeLevel = Math.min(rangeLevel, 1.35);
+  } else {
+    // Checked to us: opponents who reached later streets with money in the pot have non-trivial ranges
+    if (postflopAggroStreets >= 1 && !isCallingStation) rangeLevel += 0.35;
+    if (phase === "river" && effPot >= bb * 12 && !isCallingStation) rangeLevel += 0.30;
+  }
+  rangeLevel = clamp(rangeLevel, 1.0, 4.2);
+
+  const equity = estimatePostflopEquity(holeCards, community, activeOpponents, rangeLevel);
+
+  // Checked to us: value bet, thin value, or controlled bluff
+  if (canCheck) {
+    if (equity >= 0.70) {
+      if (phase === "flop" && activeOpponents === 1 && !isCallingStation && roll < 0.12) return { action: "check" };
+      const frac = isCallingStation ? (0.70 + randFloat() * 0.25) : (0.55 + randFloat() * 0.20);
+      const r = buildRaiseTo(Math.max(bb, effPot * frac * profile.aggression));
+      if (r) return r;
+      return { action: "check" };
+    }
+    const thinFloor = isCallingStation ? 0.56 : (activeOpponents === 1 ? 0.58 : 0.64);
+    if (equity >= thinFloor) {
+      if (roll < (isCallingStation ? 0.85 : 0.68) * profile.aggression) {
+        const frac = isCallingStation ? 0.65 : 0.50;
+        const r = buildRaiseTo(Math.max(bb, effPot * frac));
+        if (r) return r;
+      }
+      return { action: "check" };
+    }
+    // Controlled bluffs / c-bets: never bluff calling stations, bluff more vs folds-a-lot
+    if (!isCallingStation && activeOpponents === 1) {
+      const foldMult = clamp(estFoldPost / 0.45, 0.35, 1.5);
+      const streetMult = phase === "flop" ? 1.0 : (phase === "turn" ? 0.55 : 0.45);
+      const bluffChance = profile.bluffFreq * foldMult * streetMult * (inPosition ? 1.2 : 0.8);
+      if (roll < bluffChance && (equity >= 0.18 || phase === "flop")) {
+        const r = buildRaiseTo(Math.max(bb, effPot * 0.55));
+        if (r) return r;
+      }
     }
     return { action: "check" };
   }
 
-  const potOdds = callAmt / (effPot + callAmt);
-  const raiseBb = currentBet / bb;
-
-  if (phase === "preflop") {
-    if (isShove) {
-      // Call a real shove with hands that beat a typical shoving range, tighter if the shove is huge.
-      // Short stacks: a shove is common, so defend by pot odds instead of overfolding.
-      const shoveFreq = Math.max(0, Math.min(1, Number(humanShoveRate) || 0));
-      // A small all-in into an already big pot is a cheap call, even if shoves are rare.
-      // Rare large shoves are treated as strong. Frequent shoves are defended wider.
-      let shoveThreshold;
-      if (callAmt <= effPot * 0.45) shoveThreshold = Math.max(0.28, potOdds + 0.02);
-      else if (shoveFreq >= 0.35) shoveThreshold = Math.max(0.48, potOdds + 0.02);
-      else shoveThreshold = Math.max(0.76, potOdds + 0.12);
-      if (equity >= shoveThreshold) return callAmt >= stack ? { action: "allin" } : { action: "call" };
-      return { action: "fold" };
-    }
-
-    // Small / medium raises: defend by size and by how often the human raises.
-    let floor;
-    if (raiseBb <= 3.5) floor = 0.40;
-    else if (raiseBb <= 6) floor = 0.46;
-    else if (raiseBb <= 10) floor = 0.52;
-    else floor = 0.58;
-    floor -= aggro * 0.08;
-    if (raisesThisStreet >= 2) floor += 0.04;
-    floor = Math.max(0.34, floor);
-
-    // 3-bet value, and 3-bet more often against a frequent raiser.
-    if (equity >= 0.80 && raisesThisStreet < 3 && stack > callAmt + Currency.MIN_BET) {
-      const r = buildRaiseTo(Math.max(bb * 2.5, toCall * 2.4));
-      if (r) return r;
-    }
-    if (equity >= 0.66 && raisesThisStreet <= 1 && roll < (0.35 + aggro * 0.35) * profile.aggression && stack > callAmt + Currency.MIN_BET) {
-      const r = buildRaiseTo(Math.max(bb * 2.5, currentBet * 2.6));
-      if (r) return r;
-    }
-    if (equity >= floor) return { action: "call" };
-    // Defend blinds a bit wider in position isn't relevant preflop; fold the rest.
-    return { action: "fold" };
-  }
-
-  // Postflop facing a bet.
+  // Facing an actual all-in postflop
   if (isShove) {
-    const shoveFreq = Math.max(0, Math.min(1, Number(humanShoveRate) || 0));
-    let need;
-    if (callAmt <= effPot * 0.45) need = Math.max(0.22, potOdds + 0.01);
-    else if (shoveFreq >= 0.35) need = Math.max(0.46, potOdds + 0.02);
-    else need = Math.max(0.70, potOdds + 0.10);
+    if (callAmt <= effPot * 0.40) {
+      return equity >= potOdds + 0.02 ? (callAmt >= stack ? { action: "allin" } : { action: "call" }) : { action: "fold" };
+    }
+    const bigShoveExtra = (callAmt >= bb * 40 && estShove < 0.15) ? 0.08 : 0;
+    const need = estShove >= 0.30
+      ? Math.max(0.42, potOdds + 0.02)
+      : Math.max(0.54 + bigShoveExtra, potOdds + 0.06 + bigShoveExtra * 0.5);
     if (equity >= need) return callAmt >= stack ? { action: "allin" } : { action: "call" };
     return { action: "fold" };
   }
 
-  if (equity >= 0.78 && raisesThisStreet < 2 && stack > callAmt + Currency.MIN_BET) {
-    if (roll < 0.75) {
-      const r = buildRaiseTo(Math.max(toCall * 1.5, effPot * 0.7));
+  // Facing a postflop bet or raise: raise only with truly strong range-adjusted equity
+  const raiseFloor = (phase === "river" || isTightHuman) ? 0.84 : 0.80;
+  if (equity >= raiseFloor && raisesThisStreet < 2 && stack > callAmt + Currency.MIN_BET) {
+    if (roll < 0.78) {
+      const r = buildRaiseTo(Math.max(toCall * 1.4, effPot * 0.75));
       if (r) return r;
     }
     return { action: "call" };
   }
 
-  // Against frequent continuation bets, continue with more medium-strength hands.
-  // A player who keeps betting big with any hand is defended near pot odds,
-  // because equity here is already estimated against a random range.
-  const pressure = Math.max(cbetAggro, aggro);
-  let defendSlack = pressure * 0.08 + (toCall <= effPot * 0.7 ? 0.04 : 0);
-  if (pressure >= 0.55) defendSlack += 0.06;
-  if (pressure >= 0.75) defendSlack += 0.06;
-  if (equity >= potOdds + profile.callMargin + 0.02 - defendSlack) {
-    if (equity >= 0.68 && raisesThisStreet === 0 && roll < 0.28 * profile.aggression) {
-      const r = buildRaiseTo(Math.max(toCall * 1.2, effPot * 0.6));
-      if (r) return r;
-    }
+  // Call threshold based on pot odds + discipline
+  let reqEq = potOdds + profile.callMargin + 0.02;
+  if (raisesThisStreet >= 1) reqEq += 0.06;
+  if (callAmt >= bb * 20 && !isManiac) reqEq += 0.04;
+  if (isManiac) reqEq -= 0.04;
+  else if (estPostBet >= 0.65) reqEq -= 0.03;
+
+  if (equity >= reqEq) {
     return { action: "call" };
   }
 
-  if (phase !== "river" && toCall <= effPot * 0.4 && equity >= potOdds - 0.04) {
-    return { action: "call" };
-  }
-  if (phase !== "river" && raisesThisStreet === 0 && stack >= effPot * 2 && roll < profile.bluffFreq * 0.3) {
+  // Rare semi-bluff raise on flop/turn when opponent folds often
+  if (
+    phase !== "river" && raisesThisStreet === 0 && activeOpponents === 1 &&
+    !isCallingStation && estFoldPost >= 0.48 && equity >= 0.30 &&
+    stack >= effPot * 2.5 && roll < profile.bluffFreq * 0.22
+  ) {
     const r = buildRaiseTo(Math.max(bb, effPot * 0.65));
     if (r) return r;
   }
+
   return { action: "fold" };
 }
 
@@ -439,9 +617,13 @@ function createSoloTable(player, buyIn, botCount) {
     dealerSeat: -1, sbSeat: -1, bbSeat: -1, activeSeat: -1,
     community: [], deck: [], pot: 0, lastPotWon: 0, currentBet: 0, minRaise: BIG_BLIND,
     raisesThisStreet: 0, endedByFold: false, winners: [], statsRecordedHand: 0,
-    humanHands: 0, humanPreflopRaiseHands: 0, humanRaisedPreflopThisHand: false,
-    humanFlops: 0, humanCbetFlops: 0, humanCbetThisHand: false, humanWasPreflopAggressor: false,
+    humanHands: 0, humanVpipHands: 0, humanVpipThisHand: false,
+    humanPreflopRaiseHands: 0, humanRaisedPreflopThisHand: false,
+    humanFlops: 0, humanPostBetFlops: 0, humanPostBetThisHand: false,
     humanShoveHands: 0, humanShovedThisHand: false,
+    humanFacedPostBet: 0, humanFoldedToPostBet: 0,
+    preflopRaises: 0, postflopAggroStreets: 0, postflopBetThisStreet: false,
+    handStartSeated: 1 + count,
     message: "Private Solo Hold'em table ready (" + count + " computer opponent" + (count > 1 ? "s" : "") + "). Click Deal Hand!",
     turnTimer: null, turnEndsAt: 0, botTimer: null,
   };
@@ -611,7 +793,7 @@ function runOutToShowdown(t) {
 function advanceStreet(t) {
   clearSoloTimers(t);
   for (const s of t.seats) { if (!s) continue; s.streetBet = 0; s.actedThisStreet = false; }
-  t.currentBet = 0; t.minRaise = BIG_BLIND; t.raisesThisStreet = 0;
+  t.currentBet = 0; t.minRaise = BIG_BLIND; t.raisesThisStreet = 0; t.postflopBetThisStreet = false;
   if (t.phase === "preflop") { t.phase = "flop"; t.community.push(t.deck.pop(), t.deck.pop(), t.deck.pop()); if (t.seats[0] && t.seats[0].inHand) t.humanFlops++; }
   else if (t.phase === "flop") { t.phase = "turn"; t.community.push(t.deck.pop()); }
   else if (t.phase === "turn") { t.phase = "river"; t.community.push(t.deck.pop()); }
@@ -624,19 +806,26 @@ function advanceStreet(t) {
   scheduleNextTurn(t, first);
 }
 
-function noteHumanAggression(t) {
-  const human = t.seats[0];
-  if (human && (human.allIn || human.stack === 0) && !t.humanShovedThisHand) {
-    t.humanShovedThisHand = true;
-    t.humanShoveHands++;
+function notePublicBetOrRaise(t, seatIdx) {
+  if (t.phase === "preflop") {
+    t.preflopRaises++;
+  } else if (!t.postflopBetThisStreet) {
+    t.postflopBetThisStreet = true;
+    t.postflopAggroStreets++;
   }
-  if (t.phase === "preflop" && !t.humanRaisedPreflopThisHand) {
-    t.humanRaisedPreflopThisHand = true;
-    t.humanPreflopRaiseHands++;
-    t.humanWasPreflopAggressor = true;
-  } else if (t.phase === "flop" && t.humanWasPreflopAggressor && !t.humanCbetThisHand) {
-    t.humanCbetThisHand = true;
-    t.humanCbetFlops++;
+  if (seatIdx === 0) {
+    const human = t.seats[0];
+    if (human && (human.allIn || human.stack === 0) && !t.humanShovedThisHand) {
+      t.humanShovedThisHand = true;
+      t.humanShoveHands++;
+    }
+    if (t.phase === "preflop") {
+      if (!t.humanVpipThisHand) { t.humanVpipThisHand = true; t.humanVpipHands++; }
+      if (!t.humanRaisedPreflopThisHand) { t.humanRaisedPreflopThisHand = true; t.humanPreflopRaiseHands++; }
+    } else if (!t.humanPostBetThisHand) {
+      t.humanPostBetThisHand = true;
+      t.humanPostBetFlops++;
+    }
   }
 }
 
@@ -645,6 +834,10 @@ function applySeatAction(t, seatIdx, action, rawAmount = 0) {
   const act = String(action || "").toLowerCase();
   const toCall = Math.max(0, t.currentBet - s.streetBet);
   if (act === "fold") {
+    if (seatIdx === 0 && t.phase !== "preflop" && toCall > 0) {
+      t.humanFacedPostBet++;
+      t.humanFoldedToPostBet++;
+    }
     s.folded = true; s.actedThisStreet = true; s.lastAction = "Fold"; t.message = s.name + " folded.";
     if (seatIdx === 0) recordSoloSettlement(t, new Map());
   } else if (act === "check") {
@@ -653,6 +846,10 @@ function applySeatAction(t, seatIdx, action, rawAmount = 0) {
   } else if (act === "call") {
     const pay = Math.min(toCall, s.stack);
     if (pay > Currency.MAX_BET) return { ok: false, error: "Maximum bet is " + Currency.MAX_BET.toLocaleString("en-US") + " GP (1B) per action." };
+    if (seatIdx === 0 && pay > 0) {
+      if (t.phase === "preflop" && !t.humanVpipThisHand) { t.humanVpipThisHand = true; t.humanVpipHands++; }
+      if (t.phase !== "preflop") t.humanFacedPostBet++;
+    }
     s.stack -= pay; s.streetBet += pay; s.totalContributed += pay; t.pot += pay;
     if (s.stack === 0) s.allIn = true;
     s.actedThisStreet = true;
@@ -662,6 +859,7 @@ function applySeatAction(t, seatIdx, action, rawAmount = 0) {
     const pay = Math.min(s.stack, Currency.MAX_BET);
     if (pay <= 0) return { ok: false, error: "You have no chips left." };
     const prevBet = t.currentBet;
+    if (seatIdx === 0 && t.phase !== "preflop" && toCall > 0) t.humanFacedPostBet++;
     s.stack -= pay; s.streetBet += pay; s.totalContributed += pay; t.pot += pay;
     if (s.stack === 0) s.allIn = true;
     s.actedThisStreet = true;
@@ -669,8 +867,10 @@ function applySeatAction(t, seatIdx, action, rawAmount = 0) {
       const raiseSize = s.streetBet - prevBet;
       if (raiseSize >= t.minRaise) t.minRaise = raiseSize;
       t.currentBet = s.streetBet; t.raisesThisStreet++;
-      if (seatIdx === 0) noteHumanAggression(t);
+      notePublicBetOrRaise(t, seatIdx);
       for (const other of t.seats) { if (other && other !== s && other.inHand && !other.folded && !other.allIn) other.actedThisStreet = false; }
+    } else if (seatIdx === 0 && t.phase === "preflop" && !t.humanVpipThisHand) {
+      t.humanVpipThisHand = true; t.humanVpipHands++;
     }
     s.lastAction = s.allIn ? "All-In (" + Currency.fmtGp(pay) + ")" : "Bet " + Currency.fmtGp(pay);
     t.message = s.name + " went " + s.lastAction + "!";
@@ -687,12 +887,13 @@ function applySeatAction(t, seatIdx, action, rawAmount = 0) {
     if (target < minTarget && needed < s.stack) {
       return { ok: false, error: "Minimum raise is to " + Currency.fmtGp(minTarget) + " GP." };
     }
+    if (seatIdx === 0 && t.phase !== "preflop" && toCall > 0) t.humanFacedPostBet++;
     const raiseDelta = target - t.currentBet;
     if (raiseDelta >= t.minRaise) t.minRaise = raiseDelta;
     s.stack -= needed; s.streetBet = target; s.totalContributed += needed; t.pot += needed; t.currentBet = target; t.raisesThisStreet++;
     if (s.stack === 0) s.allIn = true;
     s.actedThisStreet = true;
-    if (seatIdx === 0) noteHumanAggression(t);
+    notePublicBetOrRaise(t, seatIdx);
     for (const other of t.seats) { if (other && other !== s && other.inHand && !other.folded && !other.allIn) other.actedThisStreet = false; }
     s.lastAction = "Raise to " + Currency.fmtGp(target);
     t.message = s.name + " raised to " + Currency.fmtGp(target) + " GP.";
@@ -708,13 +909,25 @@ function executeSingleBotTurn(t, seatIdx) {
   const activeOpponents = t.seats.filter((o, i) => o && i !== seatIdx && o.inHand && !o.folded).length;
   const distFromDealer = (seatIdx - t.dealerSeat + t.seats.length) % t.seats.length;
   const inPosition = distFromDealer === 0 || distFromDealer >= t.seats.length - 1;
+  const human = t.seats[0];
   const view = {
     holeCards: s.holeCards, community: t.community, pot: t.pot, currentBet: t.currentBet,
     streetBet: s.streetBet, minRaise: t.minRaise, stack: s.stack, bigBlind: BIG_BLIND,
     phase: t.phase, activeOpponents, inPosition, raisesThisStreet: t.raisesThisStreet, profile: s.profile,
-    humanRaiseRate: t.humanHands > 0 ? t.humanPreflopRaiseHands / t.humanHands : 0,
-    humanCbetRate: t.humanFlops > 0 ? t.humanCbetFlops / t.humanFlops : 0,
-    humanShoveRate: t.humanHands > 0 ? t.humanShoveHands / t.humanHands : 0,
+    tableSize: t.handStartSeated || t.seats.length,
+    isSb: seatIdx === t.sbSeat,
+    isBb: seatIdx === t.bbSeat,
+    humanInPot: Boolean(human && human.inHand && !human.folded),
+    humanHands: t.humanHands,
+    humanVpipHands: t.humanVpipHands,
+    humanPreflopRaiseHands: t.humanPreflopRaiseHands,
+    humanFlops: t.humanFlops,
+    humanPostBetFlops: t.humanPostBetFlops,
+    humanShoveHands: t.humanShoveHands,
+    humanFacedPostBet: t.humanFacedPostBet,
+    humanFoldedToPostBet: t.humanFoldedToPostBet,
+    preflopRaises: t.preflopRaises,
+    postflopAggroStreets: t.postflopAggroStreets,
     facingAllIn: t.seats.some((o, i) => o && i !== seatIdx && o.inHand && !o.folded && o.allIn && o.streetBet === t.currentBet && t.currentBet > 0),
   };
   const decision = decideBotAction(view);
@@ -822,10 +1035,13 @@ function soloStartHand(player, injectedDeck = null) {
   clearSoloTimers(t);
   t.handNumber++;
   t.humanHands++;
+  t.humanVpipThisHand = false;
   t.humanRaisedPreflopThisHand = false;
-  t.humanCbetThisHand = false;
-  t.humanWasPreflopAggressor = false;
+  t.humanPostBetThisHand = false;
   t.humanShovedThisHand = false;
+  t.preflopRaises = 0;
+  t.postflopAggroStreets = 0;
+  t.postflopBetThisStreet = false;
   t.winners = []; t.community = []; t.pot = 0; t.lastPotWon = 0;
   t.currentBet = 0; t.minRaise = BIG_BLIND; t.raisesThisStreet = 0; t.endedByFold = false;
   t.deck = Array.isArray(injectedDeck) ? [...injectedDeck] : Poker.createShuffledDeck();
@@ -835,6 +1051,7 @@ function soloStartHand(player, injectedDeck = null) {
     s.actedThisStreet = false; s.streetBet = 0; s.totalContributed = 0; s.holeCards = []; s.lastAction = "";
   }
   const eligible = t.seats.map((s, i) => (s && s.inHand ? i : -1)).filter((i) => i >= 0);
+  t.handStartSeated = eligible.length;
   if (eligible.length < 2) { t.phase = "waiting"; return { ok: false, error: "Unable to start hand." }; }
   t.dealerSeat = nextSeat(t, t.dealerSeat, (s) => s.inHand);
   for (let r = 0; r < 2; r++) { for (const i of eligible) t.seats[i].holeCards.push(t.deck.pop()); }

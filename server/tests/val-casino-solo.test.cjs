@@ -302,9 +302,18 @@ test("Solo Audit: Blackjack, Roulette, Three Card Poker, House Dice, and House F
   assert.equal(p._items.get(DF.MITHRIL_SEEDS_ID), 5, "5 seeds consumed");
 });
 
-test("CasinoStatsStore does not write val-casino-stats.json to server/data/saves during node --test", () => {
+test("CasinoStatsStore does not write or modify val-casino-stats.json in server/data/saves during node --test", () => {
   const realStatsFile = path.join(__dirname, "../data/saves/val-casino-stats.json");
-  assert.equal(fs.existsSync(realStatsFile), false, "real stats file must not exist under node --test");
+  const existedBefore = fs.existsSync(realStatsFile);
+  const beforeBytes = existedBefore ? fs.readFileSync(realStatsFile) : null;
+  const p = mk("statsnoop", { coins: 10_000_000 });
+  Stats.recordRound(p, { game: "holdem_solo", wager: 1_000_000, payout: 2_000_000, isPvp: false });
+  if (!existedBefore) {
+    assert.equal(fs.existsSync(realStatsFile), false, "real stats file must not be created under node --test");
+  } else {
+    const afterBytes = fs.readFileSync(realStatsFile);
+    assert.equal(Buffer.compare(beforeBytes, afterBytes), 0, "existing real stats file must remain unchanged under node --test");
+  }
 });
 
 test("Solo Hold'em: folding then leaving still records the loss once", (t) => {
