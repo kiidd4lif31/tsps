@@ -95,6 +95,9 @@ function watchAnimations(f) {
 }
 
 async function woodScene(t) {
+  const origRandom = Math.random;
+  Math.random = () => 0.999999;
+  t.after(() => { Math.random = origRandom; });
   const f = actor(t, { x: 3222, y: 3218 }, core.Skill.WOODCUTTING);
   f.p.getInventory().add(new core.Item(core.ItemIdentifiers.BRONZE_AXE), true);
   const tree = new core.GameObject(core.ObjectIdentifiers.TREE, new core.Location(3223, 3218, 0), 10, 0, null);
@@ -131,6 +134,9 @@ async function fishScene(t) {
 }
 
 async function mineScene(t) {
+  const origRandom = Math.random;
+  Math.random = () => 0.999999;
+  t.after(() => { Math.random = origRandom; });
   const { ItemIdentifiers: I, CacheDefinitions, GameObject, Location, ObjectManager } = core;
   const f = actor(t, { x: 3109, y: 3424 }, core.Skill.MINING);
   f.p.getInventory().add(new core.Item(I.BRONZE_PICKAXE), true);
