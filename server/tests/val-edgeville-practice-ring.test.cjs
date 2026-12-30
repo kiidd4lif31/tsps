@@ -313,7 +313,7 @@ test("dialog chooses tier, spawns PK bot, isolates 1v1 combat, rejects 2nd playe
   assert.equal(p1.getSpecialPercentage(), 100, "special attack restored to 100%");
   assert.equal(p1.getRunEnergy(), 100, "run energy restored to 100%");
   assert.equal(p1.getPoisonDamage(), 0, "poison cured");
-  assert.ok(botCalls.some((c) => c.action === "plan-stop" && c.id === "practice_plan_1"), "bot plan stopped");
+  assert.ok(botCalls.some((c) => c.action === "stop" && c.id === "practice_plan_1"), "bot plan stopped");
   assert.ok(botCalls.some((c) => c.action === "remove" && c.username === "Practice_Elite_1"), "bot removed");
 
   // Start a Medium match and test bot death (player victory)
@@ -345,31 +345,48 @@ test("dialog chooses tier, spawns PK bot, isolates 1v1 combat, rejects 2nd playe
   assert.equal(T.getActiveMatch(), null, "match cleared when player leaves/teleports out");
 });
 
-test("PvpController.isValidTarget allows non-Wilderness practice ring targets when S.canAttack permits", () => {
-  const { PvpController } = require("../plugins/bots/bot-scripts/pvp/PvpController.BotScripts.js");
-  const { bindServer } = require("../plugins/bots/bot-scripts/pvp/Game.BotScripts.js");
+test("logout, re-login safety net, bot teleport veto, and allowed deploy activity", (t) => {
+  mockSwitches(t, { [T.SWITCH]: true });
+  const { Location } = core;
+  T.reset();
 
-  const bot = { id: "bot" };
-  const human = { id: "human" };
-  let allowAttack = true;
-  bindServer({
-    name: (p) => p.id,
-    online: () => true,
-    healthRatio: () => 1,
-    location: () => ({ x: 3079, y: 3492, z: 0 }),
-    inWilderness: () => false,
-    inLevelRange: () => false, // outside Wilderness, level range is false
-    canAttack: () => allowAttack,
-    instance: () => null,
-    playerInstance: () => null,
-    privateArea: () => null,
+  const botCalls = [];
+  const fakeBot = makeMockPlayer({ name: "Practice_Easy_1", x: 3079, y: 3490, z: 0 });
+  T.setApi({
+    core,
+    emitCustomEvent() {},
+    sendMultiChatboxPrompt() {},
   });
-  try {
-    const ctrl = new PvpController(new Map(), null, {});
-    assert.equal(ctrl.isValidTarget(bot, human), true, "allowed outside Wilderness when canAttack is true");
-    allowAttack = false;
-    assert.equal(ctrl.isValidTarget(bot, human), false, "denied outside Wilderness when canAttack is false");
-  } finally {
-    bindServer(null);
-  }
+  T.setBotControl((payload) => {
+    botCalls.push(payload);
+    if (payload.action === "deploy") {
+      return { result: { ok: true, spawned: ["Practice_Easy_1"], plan: "practice_plan_2" } };
+    }
+    return { result: { ok: true } };
+  });
+
+  const p1 = makeMockPlayer({ name: "Val", x: 3079, y: 3498, z: 0 });
+  const area = T.createPracticeRingArea(core);
+
+  // Deploy must not pass a custom activity that world.json's Bots:allowedActivities rejects
+  T.startPracticeMatch(p1, "easy");
+  assert.equal(botCalls[0].activity, undefined, "deploy omits custom activity so stock world.json allows it");
+  T.getActiveMatch().bot = fakeBot;
+
+  // Practice bot cannot teleport out, while human player is not blocked
+  assert.equal(area.canTeleport(fakeBot), false, "practice bot is blocked from teleporting out");
+  assert.equal(area.canTeleport(p1), null, "human player is free to teleport out");
+
+  // Area.postLeave(..., true) on logout moves player to EXIT_TILE BEFORE persistence save
+  p1.moveTo(new Location(3079, 3495, 0));
+  area.postLeave(p1, true);
+  assert.equal(T.getActiveMatch(), null, "match ended on logout postLeave");
+  assert.equal(p1.getLocation().getX(), T.EXIT_TILE.x, "logged-out player placed at EXIT_TILE.x");
+  assert.equal(p1.getLocation().getY(), T.EXIT_TILE.y, "logged-out player placed at EXIT_TILE.y");
+
+  // Re-login safety net: a player logging in inside the ring without an active match is stepped out
+  p1.moveTo(new Location(3079, 3493, 0));
+  T.onPlayerLogin({ player: p1 });
+  assert.equal(p1.getLocation().getX(), T.EXIT_TILE.x, "re-logged player moved out to EXIT_TILE.x");
+  assert.equal(p1.getLocation().getY(), T.EXIT_TILE.y, "re-logged player moved out to EXIT_TILE.y");
 });

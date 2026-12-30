@@ -80,8 +80,6 @@ const PRACTICE_TIERS = Object.freeze([
   }),
 ]);
 
-const NO_RETREAT = () => ({ handled: false, status: "running" });
-
 let api = null;
 let ringArea = null;
 let activeMatch = null; // { player, playerKey, bot, botUsername, planId, tier, startedAt }
@@ -145,21 +143,23 @@ function isPlayerOnline(player) {
   return true;
 }
 
-function emitBotControl(payload) {
+function requestPracticeBotSpawn(tier) {
+  const location = { x: BOT_SPAWN.x, y: BOT_SPAWN.y, z: BOT_SPAWN.z };
+  const prefix = "Practice_" + tier.shortName + "_";
   if (typeof customBotControl === "function") {
-    return customBotControl(payload);
+    return customBotControl({
+      action: "deploy",
+      script: "pvp_fighter",
+      params: { profile: tier.profile, kit: tier.kit, hotspot: "roaming", until: "forever" },
+      count: 1,
+      location,
+      prefix,
+      source: "practice-ring",
+    });
   }
-  const event = { ...payload };
-  api?.emitCustomEvent?.("bots:control", event);
+  const event = { tier, location, prefix };
+  api?.emitCustomEvent?.("practice-ring:spawn", event);
   return event;
-}
-
-function getPvpRuntimeSafe() {
-  try {
-    return require("../bots/bot-scripts/pvp/PvpFight.BotScripts").pvpRuntime();
-  } catch {
-    return null;
-  }
 }
 
 function findOnlinePlayerByUsername(username) {
@@ -318,6 +318,8 @@ function clearCombatAndIncomingHits(mobile) {
   hitQueue?.clearIncoming?.();
   hitQueue?.clear?.();
   hitQueue?.releaseIncomingHold?.();
+  try { api?.core?.HitQueue?.dropHitsFrom?.(mobile); } catch {}
+  try { api?.core?.CombatFactory?.clearHitRollCache?.(mobile); } catch {}
   combat?.reset?.();
 }
 
@@ -368,51 +370,47 @@ function restorePlayer(player) {
 // --- Bot state lock & match lifecycle ---
 
 function syncBotCombatState(match) {
-  if (!match) return;
-  if (!match.bot && match.botUsername) {
+  if (!match || !match.botUsername) return;
+  if (!match.bot) {
     match.bot = findOnlinePlayerByUsername(match.botUsername);
   }
-  const rt = getPvpRuntimeSafe();
-  if (!rt?.statesByName || !match.botUsername) return;
-  const state = rt.statesByName.get(match.botUsername);
-  if (!state?.pvp) return;
-
-  const nowMs = Date.now();
-  const humanName = match.player?.getUsername?.() ?? match.player?.getName?.() ?? null;
-  state.pvp.targetPlayer = match.player;
-  if (humanName) state.pvp.targetUsername = humanName;
-  state.pvp.phase = "combat";
-  state.pvp.retreat = null;
-  state.pvp.defensive = NO_RETREAT;
-  state.pvp.endsAt = Math.max(Number(state.pvp.endsAt ?? 0), nowMs + 60_000);
-  state.roaming = state.roaming ?? {};
-  state.roaming.roamBounds = {
-    id: "edgeville_practice_ring",
-    minX: RING_INTERIOR.minX,
-    maxX: RING_INTERIOR.maxX,
-    minY: RING_INTERIOR.minY,
-    maxY: RING_INTERIOR.maxY,
-    z: RING_INTERIOR.z,
-  };
+  api?.emitCustomEvent?.("practice-ring:sync", {
+    botUsername: match.botUsername,
+    player: match.player,
+    bounds: {
+      id: "edgeville_practice_ring",
+      minX: RING_INTERIOR.minX,
+      maxX: RING_INTERIOR.maxX,
+      minY: RING_INTERIOR.minY,
+      maxY: RING_INTERIOR.maxY,
+      z: RING_INTERIOR.z,
+    },
+  });
 }
 
 function despawnPracticeBot(match) {
   if (!match) return;
-  if (match.bot) clearCombatAndIncomingHits(match.bot);
-  if (match.planId) {
-    try {
-      emitBotControl({ action: "plan-stop", id: match.planId });
-    } catch {
-      // fall through to explicit remove
-    }
+  if (!match.bot && match.botUsername) {
+    match.bot = findOnlinePlayerByUsername(match.botUsername);
   }
-  if (match.botUsername) {
-    try {
-      emitBotControl({ action: "remove", username: match.botUsername });
-    } catch {
-      // ignore if already removed
-    }
+  if (match.bot) {
+    clearCombatAndIncomingHits(match.bot);
+    // Allow immediate despawn instead of holding the practice bot in the ring for the 10s combat logout timer.
+    try { match.bot.getForcedLogoutTimer?.()?.start?.(0); } catch {}
   }
+  if (typeof customBotControl === "function") {
+    if (match.planId) {
+      try { customBotControl({ action: "stop", id: match.planId }); } catch {}
+    }
+    if (match.botUsername) {
+      try { customBotControl({ action: "remove", username: match.botUsername }); } catch {}
+    }
+    return;
+  }
+  api?.emitCustomEvent?.("practice-ring:despawn", {
+    planId: match.planId ?? null,
+    botUsername: match.botUsername ?? null,
+  });
 }
 
 function endMatch(reason, { movePlayerOut = true, restore = true, message = null } = {}) {
@@ -421,6 +419,10 @@ function endMatch(reason, { movePlayerOut = true, restore = true, message = null
   activeMatch = null;
 
   const player = match.player;
+  if (player && match.bot) {
+    try { player.getCombat?.()?.removeDamager?.(match.bot); } catch {}
+    try { match.bot.getCombat?.()?.removeDamager?.(player); } catch {}
+  }
   despawnPracticeBot(match);
 
   if (player) {
@@ -480,21 +482,7 @@ function startPracticeMatch(player, tierId) {
     player.setPositionToFace?.(new Location(BOT_SPAWN.x, BOT_SPAWN.y, BOT_SPAWN.z));
   }
 
-  const deployEvent = emitBotControl({
-    action: "deploy",
-    script: "pvp_fighter",
-    params: {
-      profile: tier.profile,
-      kit: tier.kit,
-      hotspot: "roaming",
-      until: "forever",
-    },
-    count: 1,
-    location: { x: BOT_SPAWN.x, y: BOT_SPAWN.y, z: BOT_SPAWN.z },
-    prefix: "Practice_" + tier.shortName + "_",
-    source: "practice-ring",
-    activity: "Edgeville Practice Ring",
-  });
+  const deployEvent = requestPracticeBotSpawn(tier);
 
   if (deployEvent?.error || !deployEvent?.result?.spawned?.length) {
     if (Location && typeof player.moveTo === "function") {
@@ -620,11 +608,29 @@ function onPlayerBeforeDeath(event) {
 }
 
 function onPlayerLogout(event) {
-  if (!activeMatch) return;
   const player = event?.player ?? event;
   if (!player) return;
-  if (player === activeMatch.player || (activeMatch.playerKey && playerKey(player) === activeMatch.playerKey)) {
-    endMatch("logout", { movePlayerOut: true, restore: false });
+  if (activeMatch && (player === activeMatch.player || (activeMatch.playerKey && playerKey(player) === activeMatch.playerKey))) {
+    endMatch("logout", { movePlayerOut: true, restore: true });
+    return;
+  }
+  // Safety net: if postLeave already cleared activeMatch, ensure the player isn't saved inside the ring.
+  if (isEnabled() && isInRing(player.getLocation?.()) && api?.core?.Location && typeof player.moveTo === "function") {
+    player.moveTo(new api.core.Location(EXIT_TILE.x, EXIT_TILE.y, EXIT_TILE.z));
+  }
+}
+
+function onPlayerLogin(event) {
+  if (!isEnabled()) return;
+  const player = event?.player ?? event;
+  if (!player || player.isPlayerBot?.()) return;
+  if (activeMatch && (player === activeMatch.player || (activeMatch.playerKey && playerKey(player) === activeMatch.playerKey))) {
+    return;
+  }
+  // Safety net: if a player ever logs in inside the ring (e.g. after an unclean server restart), step them out.
+  if (isInRing(player.getLocation?.()) && api?.core?.Location && typeof player.moveTo === "function") {
+    player.moveTo(new api.core.Location(EXIT_TILE.x, EXIT_TILE.y, EXIT_TILE.z));
+    showRingAttackOption(player, false);
   }
 }
 
@@ -651,11 +657,20 @@ function createPracticeRingArea(core) {
       showRingAttackOption(player, false);
       if (activeMatch && (player === activeMatch.player || (activeMatch.playerKey && playerKey(player) === activeMatch.playerKey))) {
         endMatch(logout ? "logout" : "left_ring", {
-          movePlayerOut: false,
-          restore: !logout,
+          movePlayerOut: Boolean(logout),
+          restore: true,
           message: logout ? null : "You left the Practice Ring. The practice match has ended and your stats are restored.",
         });
       }
+    }
+
+    canTeleport(player) {
+      if (!isEnabled() || !activeMatch || !player) return null;
+      const botKey = activeMatch.botUsername ? String(activeMatch.botUsername).toLowerCase() : null;
+      if (player === activeMatch.bot || (botKey && playerKey(player) === botKey)) {
+        return false;
+      }
+      return null;
     }
 
     canAttack(attacker, target) {
@@ -716,6 +731,7 @@ module.exports = {
     pluginApi.onServerStartup(onStartup);
     pluginApi.onCanSpawnNpc(canSpawnNpc);
     pluginApi.onPlayerBeforeDeath(onPlayerBeforeDeath);
+    pluginApi.onPlayerLogin?.(onPlayerLogin);
     pluginApi.onPlayerLogout(onPlayerLogout);
     pluginApi.onObjectInteraction(RING_OBJECT_NAME, {
       "Climb-over": onRingRopeClick,
@@ -744,6 +760,7 @@ module.exports = {
     endMatch,
     onRingRopeClick,
     onPlayerBeforeDeath,
+    onPlayerLogin,
     onPlayerLogout,
     createPracticeRingArea,
     getActiveMatch: () => activeMatch,
