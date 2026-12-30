@@ -59,6 +59,27 @@ const WAVE_GP_REWARDS = Object.freeze([
 ]);
 
 /** Endless (Wave 11+) per-wave GP ramp and hard cap. */
+
+const HARD_WAVE_GP_REWARDS = Object.freeze([
+  750_000,    // Wave 1 (3x)
+  1_200_000,  // Wave 2 (3x)
+  1_800_000,  // Wave 3 (3x)
+  2_400_000,  // Wave 4 (3x)
+  4_500_000,  // Wave 5 (3x)
+  6_000_000,  // Wave 6 (3x)
+  7_500_000,  // Wave 7 (3x)
+  9_750_000,  // Wave 8 (3x)
+  12_000_000, // Wave 9 (3x)
+  15_000_000, // Wave 10 (3x) -> 60,900,000 full cash-out
+]);
+
+const HARD_MILESTONE_BOXES = Object.freeze({
+  3: Object.freeze([{ id: SLAYER_CASKET_ID, amount: 3 }]),
+  5: Object.freeze([{ id: BOSS_MYSTERY_BOX_ID, amount: 3 }]),
+  7: Object.freeze([{ id: SUPERIOR_SLAYER_BOX_ID, amount: 3 }]),
+  10: Object.freeze([{ id: BOSS_MYSTERY_BOX_ID, amount: 6 }]),
+});
+
 const ENDLESS_GP_STEP = 500_000;
 const ENDLESS_GP_CAP = 10_000_000;
 
@@ -247,7 +268,99 @@ const WAVE_ROSTER = Object.freeze([
   },
 ]);
 
-const ROSTER_IDS = new Set(WAVE_ROSTER.map((b) => b.id));
+
+/**
+ * Hard Mode Wave 1..10 endgame boss roster (Custom NPC IDs 50040..50049).
+ */
+const HARD_WAVE_ROSTER = Object.freeze([
+  {
+    wave: 1, id: 50040, baseId: 8061, name: "Boss Rush (Hard): Vorkath", short: "Vorkath",
+    baseHp: 450, baseMaxHit: 32, attackSpeed: 5, reach: 10,
+    attacks: [
+      { style: "MAGIC", anim: 7952, projectile: 1479, weight: 5 },
+      { style: "RANGED", anim: 7952, projectile: 1477, weight: 5 },
+    ],
+  },
+  {
+    wave: 2, id: 50041, baseId: 2042, name: "Boss Rush (Hard): Zulrah", short: "Zulrah",
+    baseHp: 520, baseMaxHit: 34, attackSpeed: 4, reach: 10,
+    attacks: [
+      { style: "RANGED", anim: 5069, projectile: 1044, weight: 5 },
+      { style: "MAGIC", anim: 5069, projectile: 1046, weight: 5 },
+    ],
+  },
+  {
+    wave: 3, id: 50042, baseId: 5862, name: "Boss Rush (Hard): Cerberus", short: "Cerberus",
+    baseHp: 600, baseMaxHit: 36, attackSpeed: 4, reach: 8,
+    attacks: [
+      { style: "MELEE", anim: 4491, weight: 4 },
+      { style: "MAGIC", anim: 4492, projectile: 1242, weight: 3 },
+      { style: "RANGED", anim: 4492, projectile: 1245, weight: 3 },
+    ],
+  },
+  {
+    wave: 4, id: 50043, baseId: 8615, name: "Boss Rush (Hard): Alchemical Hydra", short: "Alchemical Hydra",
+    baseHp: 700, baseMaxHit: 38, attackSpeed: 5, reach: 10,
+    attacks: [
+      { style: "RANGED", anim: 8235, projectile: 1663, weight: 5 },
+      { style: "MAGIC", anim: 8236, projectile: 1662, weight: 5 },
+    ],
+  },
+  {
+    wave: 5, id: 50044, baseId: 12077, name: "Boss Rush (Hard): Phantom Muspah", short: "Phantom Muspah",
+    baseHp: 780, baseMaxHit: 40, attackSpeed: 5, reach: 10,
+    attacks: [
+      { style: "RANGED", anim: 9922, projectile: 2329, weight: 5 },
+      { style: "MAGIC", anim: 9918, projectile: 2327, weight: 5 },
+    ],
+  },
+  {
+    wave: 6, id: 50045, baseId: 13668, name: "Boss Rush (Hard): Araxxor", short: "Araxxor",
+    baseHp: 860, baseMaxHit: 42, attackSpeed: 4, reach: 8,
+    attacks: [
+      { style: "MELEE", anim: 11476, weight: 6 },
+      { style: "RANGED", anim: 11477, projectile: 2925, weight: 4 },
+    ],
+  },
+  {
+    wave: 7, id: 50046, baseId: 12191, name: "Boss Rush (Hard): Duke Sucellus", short: "Duke Sucellus",
+    baseHp: 950, baseMaxHit: 44, attackSpeed: 5, reach: 10,
+    attacks: [
+      { style: "MELEE", anim: 10176, weight: 5 },
+      { style: "MAGIC", anim: 10177, projectile: 2434, weight: 5 },
+    ],
+  },
+  {
+    wave: 8, id: 50047, baseId: 12214, name: "Boss Rush (Hard): The Leviathan", short: "The Leviathan",
+    baseHp: 1050, baseMaxHit: 46, attackSpeed: 4, reach: 10,
+    attacks: [
+      { style: "RANGED", anim: 10281, projectile: 2487, weight: 5 },
+      { style: "MAGIC", anim: 10281, projectile: 2489, weight: 5 },
+    ],
+  },
+  {
+    wave: 9, id: 50048, baseId: 11278, name: "Boss Rush (Hard): Nex", short: "Nex",
+    baseHp: 1180, baseMaxHit: 48, attackSpeed: 4, reach: 10,
+    attacks: [
+      { style: "MELEE", anim: 9181, weight: 4 },
+      { style: "MAGIC", anim: 9188, projectile: 1997, weight: 3 },
+      { style: "RANGED", anim: 9188, projectile: 2012, weight: 3 },
+    ],
+  },
+  {
+    wave: 10, id: 50049, baseId: 9425, name: "Boss Rush (Hard): The Nightmare", short: "The Nightmare",
+    baseHp: 1350, baseMaxHit: 52, attackSpeed: 5, reach: 10,
+    attacks: [
+      { style: "MELEE", anim: 8594, weight: 4 },
+      { style: "MAGIC", anim: 8595, projectile: 1764, weight: 3 },
+      { style: "RANGED", anim: 8596, projectile: 1766, weight: 3 },
+    ],
+  },
+]);
+
+const ALL_ROSTER = Object.freeze([...WAVE_ROSTER, ...HARD_WAVE_ROSTER]);
+
+const ROSTER_IDS = new Set(ALL_ROSTER.map((b) => b.id));
 
 // ---- Module State --------------------------------------------------------------------------------
 
@@ -441,12 +554,13 @@ function damageMultiplierForWave(wave) {
   return Number(Math.min(MAX_DAMAGE_MULTIPLIER, raw).toFixed(4));
 }
 
-function bossForWave(wave, partySize = 1) {
+function bossForWave(wave, partySize = 1, hardMode = false) {
   const w = Math.max(1, Math.floor(Number(wave) || 1));
   const isDuo = Number(partySize) >= 2;
-  const index = (w - 1) % WAVE_ROSTER.length;
-  const cycle = Math.floor((w - 1) / WAVE_ROSTER.length);
-  const template = WAVE_ROSTER[index];
+  const roster = hardMode ? HARD_WAVE_ROSTER : WAVE_ROSTER;
+  const index = (w - 1) % roster.length;
+  const cycle = Math.floor((w - 1) / roster.length);
+  const template = roster[index];
   const hpMult = hpMultiplierForWave(w);
   const dmgMult = damageMultiplierForWave(w);
   const duoHpMult = isDuo ? DUO_HP_MULTIPLIER : 1.0;
@@ -467,34 +581,37 @@ function bossForWave(wave, partySize = 1) {
   };
 }
 
-function gpRewardForWave(wave, isDuo = false) {
+function gpRewardForWave(wave, isDuo = false, hardMode = false) {
   const w = Math.max(1, Math.floor(Number(wave) || 1));
+  const table = hardMode ? HARD_WAVE_GP_REWARDS : WAVE_GP_REWARDS;
+  const mult = hardMode ? 3 : 1;
   let base;
-  if (w <= WAVE_GP_REWARDS.length) {
-    base = WAVE_GP_REWARDS[w - 1];
+  if (w <= table.length) {
+    base = table[w - 1];
   } else {
-    const base10 = WAVE_GP_REWARDS[WAVE_GP_REWARDS.length - 1];
-    base = Math.min(ENDLESS_GP_CAP, base10 + (w - WAVE_GP_REWARDS.length) * ENDLESS_GP_STEP);
+    const base10 = table[table.length - 1];
+    base = Math.min(ENDLESS_GP_CAP * mult, base10 + (w - table.length) * ENDLESS_GP_STEP * mult);
   }
   return Math.floor(base * (isDuo ? DUO_REWARD_MULTIPLIER : 1.0));
 }
 
-function boxRewardsForWave(wave) {
+function boxRewardsForWave(wave, hardMode = false) {
   const w = Math.max(1, Math.floor(Number(wave) || 1));
-  if (MILESTONE_BOXES[w]) {
-    return MILESTONE_BOXES[w].map((b) => ({ id: b.id, amount: b.amount }));
+  const milestones = hardMode ? HARD_MILESTONE_BOXES : MILESTONE_BOXES;
+  if (milestones[w]) {
+    return milestones[w].map((b) => ({ id: b.id, amount: b.amount }));
   }
   if (w > WAVE_ROSTER.length && (w - WAVE_ROSTER.length) % ENDLESS_BOX_INTERVAL === 0) {
-    return [{ id: BOSS_MYSTERY_BOX_ID, amount: 1 }];
+    return [{ id: BOSS_MYSTERY_BOX_ID, amount: hardMode ? 3 : 1 }];
   }
   return [];
 }
 
-function rewardForWave(wave, isDuo = false) {
+function rewardForWave(wave, isDuo = false, hardMode = false) {
   return {
     wave: Math.max(1, Math.floor(Number(wave) || 1)),
-    gp: gpRewardForWave(wave, isDuo),
-    boxes: boxRewardsForWave(wave),
+    gp: gpRewardForWave(wave, isDuo, hardMode),
+    boxes: boxRewardsForWave(wave, hardMode),
   };
 }
 
@@ -742,7 +859,7 @@ function payoutPot(player, state, pot, options = {}) {
 // ---- Custom Definitions (NPCs 50030..50039 + Locs 65006..65009) ----------------------------------
 
 function customDefinitionRows() {
-  const npcRows = WAVE_ROSTER.map((boss) => ({
+  const npcRows = ALL_ROSTER.map((boss) => ({
     kind: "npc",
     id: boss.id,
     baseId: boss.baseId,
@@ -753,7 +870,7 @@ function customDefinitionRows() {
       kind: "loc",
       id: HUB_ENTRY_PORTAL_ID,
       baseId: 4525,
-      fields: { name: "Boss Rush Portal", actions: ["Enter", "Duo Info", null, null, null] },
+      fields: { name: "Boss Rush Portal", actions: ["Enter", "Duo Info", "Enter Hard", null, null] },
     },
     {
       kind: "loc",
@@ -792,7 +909,7 @@ function copyBaseNpcCombatAnims(customId, baseId) {
 }
 
 function syncBossCombatAnimations() {
-  for (const boss of WAVE_ROSTER) copyBaseNpcCombatAnims(boss.id, boss.baseId);
+  for (const boss of ALL_ROSTER) copyBaseNpcCombatAnims(boss.id, boss.baseId);
 }
 
 function registerDefinitions() {
@@ -803,7 +920,7 @@ function registerDefinitions() {
     const missing = rows.filter((row) => CD.getCustomDefinitionOwner?.(row.kind, row.id) !== DEFINITION_SOURCE);
     if (missing.length > 0) {
       CD.registerCustomDefinitions(rows, DEFINITION_SOURCE);
-      for (const boss of WAVE_ROSTER) getCore()?.NpcDefinition?.invalidateCache?.(boss.id);
+      for (const boss of ALL_ROSTER) getCore()?.NpcDefinition?.invalidateCache?.(boss.id);
       for (const id of [HUB_ENTRY_PORTAL_ID, HUB_LEADERBOARD_ID, HUB_EXIT_PORTAL_ID, ARENA_ESCAPE_ROPE_ID]) {
         getCore()?.ObjectDefinition?.invalidateCache?.(id);
       }
@@ -1420,7 +1537,7 @@ function spawnArenaRope(run) {
 
 function spawnWaveBoss(run, wave) {
   const partySize = run.players.length;
-  const bossInfo = bossForWave(wave, partySize);
+  const bossInfo = bossForWave(wave, partySize, Boolean(run.hardMode));
   registerDefinitions();
   const spawnTile = run.area?.bossSpawnTile?.() ?? locationOf(ARENA_TEMPLATE.bossLocalX, ARENA_TEMPLATE.bossLocalY, 0);
   const uniqueKey = "val-boss-rush:" + run.id + ":wave:" + wave;
@@ -1472,7 +1589,8 @@ function spawnWaveBoss(run, wave) {
   return npc;
 }
 
-function startRun(player) {
+function startRun(player, options = {}) {
+  const hardMode = Boolean(options?.hardMode);
   const party = partyOf(player);
   let participants = [player];
 
@@ -1512,6 +1630,7 @@ function startRun(player) {
     leader: participants[0],
     players: [...participants],
     startedAsDuo,
+    hardMode,
     partnerNamesByUser,
     area: null,
     phase: "starting",
@@ -1647,7 +1766,7 @@ function recordProgressAndCheckRecord(player, state, run, keptGp) {
 
 function openIntermissionPromptForPlayer(run, player) {
   const nextWave = run.wavesCleared + 1;
-  const nextBoss = bossForWave(nextWave, run.players.length);
+  const nextBoss = bossForWave(nextWave, run.players.length, Boolean(run.hardMode));
   const pot = potForPlayer(run, player);
   const potText = formatPotSummary(pot);
   const keepPct = Math.round(DEATH_KEEP_RATIO * 100);
@@ -1697,7 +1816,7 @@ function onBossKilled(run, killedNpc) {
   run.readyUsers.clear();
 
   // Add wave rewards to EACH surviving participant's own pot
-  const reward = rewardForWave(wave, activeDuo);
+  const reward = rewardForWave(wave, activeDuo, Boolean(run.hardMode));
   for (const p of run.players) {
     const pot = potForPlayer(run, p);
     pot.gp += reward.gp;
@@ -1714,7 +1833,7 @@ function onBossKilled(run, killedNpc) {
     const names = run.players.map((p) => usernameOf(p)).join(" & ");
     broadcast(
       "<col=ff7000>[Boss Rush]</col> <col=ffff00>" + names + "</col> cleared Wave " +
-      wave + " (" + bossForWave(wave).short + ")" + (activeDuo ? " in Duo Boss Rush" : " in Boss Rush") +
+      wave + " (" + bossForWave(wave, 1, Boolean(run.hardMode)).short + ")" + (run.hardMode ? (activeDuo ? " in Hard Duo Boss Rush" : " in Hard Boss Rush") : (activeDuo ? " in Duo Boss Rush" : " in Boss Rush")) +
       "! (" + formatDurationMs(run.elapsedCombatMs) + ")"
     );
   }
@@ -2224,7 +2343,11 @@ function handleCommand(event) {
     return true;
   }
   if (sub === "start" || sub === "enter" || sub === "play") {
-    startRun(player);
+    startRun(player, { hardMode: false });
+    return true;
+  }
+  if (sub === "hard" || sub === "hardmode" || sub === "hm") {
+    startRun(player, { hardMode: true });
     return true;
   }
   if (sub === "next" || sub === "continue") {
@@ -2372,8 +2495,10 @@ function handleObjectInteraction(event) {
         "<col=ff7000>[Boss Rush Duo]</col> Right-click another player in the Hub (or ::bossrush invite <name>) to form a Duo (" +
         DUO_HP_MULTIPLIER + "x boss HP, 100% reward per player). Party leader enters the portal to start!"
       );
+    } else if (option === 3) {
+      startRun(player, { hardMode: true });
     } else {
-      startRun(player);
+      startRun(player, { hardMode: false });
     }
     return;
   }
@@ -2431,6 +2556,9 @@ module.exports = {
   SLAYER_CASKET_ID,
   SUPERIOR_SLAYER_BOX_ID,
   WAVE_GP_REWARDS,
+  HARD_WAVE_GP_REWARDS,
+  HARD_MILESTONE_BOXES,
+  HARD_WAVE_ROSTER,
   ENDLESS_GP_STEP,
   ENDLESS_GP_CAP,
   MILESTONE_BOXES,

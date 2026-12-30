@@ -881,3 +881,33 @@ test("::bossrush cash-out / cash_out / cashout variants all cash out 100% during
     assert.equal(removed.includes(p), true, "detaches player from run.area on exit");
   }
 });
+
+test("Boss Rush Hard Mode has Val's approved 10-boss roster (50040..50049) and exact 3x GP & milestone box rewards", () => {
+  const T = require("../plugins/world/ValBossRush.plugin");
+  const expectedRoster = [
+    "Vorkath", "Zulrah", "Cerberus", "Alchemical Hydra", "Phantom Muspah",
+    "Araxxor", "Duke Sucellus", "The Leviathan", "Nex", "The Nightmare",
+  ];
+  assert.equal(T.HARD_WAVE_ROSTER.length, 10);
+  assert.deepEqual(T.HARD_WAVE_ROSTER.map((b) => b.short), expectedRoster);
+  assert.deepEqual(T.HARD_WAVE_ROSTER.map((b) => b.id), [50040, 50041, 50042, 50043, 50044, 50045, 50046, 50047, 50048, 50049]);
+
+  // Exact 3x wave GP rewards summing to 60.9M
+  const expectedGp = [750_000, 1_200_000, 1_800_000, 2_400_000, 4_500_000, 6_000_000, 7_500_000, 9_750_000, 12_000_000, 15_000_000];
+  let totalGp = 0;
+  for (let w = 1; w <= 10; w++) {
+    assert.equal(T.gpRewardForWave(w, false, true), expectedGp[w - 1], `Hard wave ${w} GP`);
+    assert.equal(T.gpRewardForWave(w, false, true), T.gpRewardForWave(w, false, false) * 3, `Hard wave ${w} is 3x normal`);
+    totalGp += T.gpRewardForWave(w, false, true);
+  }
+  assert.equal(totalGp, 60_900_000, "full 10-wave hard cash-out is 60.9M");
+
+  // Exact 3x milestone boxes: W3=3 Slayer caskets, W5=3 BMB, W7=3 Superior slayer, W10=6 BMB
+  assert.deepEqual(T.boxRewardsForWave(3, true), [{ id: 50008, amount: 3 }]);
+  assert.deepEqual(T.boxRewardsForWave(5, true), [{ id: 50007, amount: 3 }]);
+  assert.deepEqual(T.boxRewardsForWave(7, true), [{ id: 50009, amount: 3 }]);
+  assert.deepEqual(T.boxRewardsForWave(10, true), [{ id: 50007, amount: 6 }]);
+  // Normal mode untouched
+  assert.equal(T.bossForWave(1, 1, false).short, "Giant Mole");
+  assert.equal(T.bossForWave(1, 1, true).short, "Vorkath");
+});
