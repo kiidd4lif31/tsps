@@ -62,20 +62,26 @@ function amountOf(entry, random) {
 }
 
 /** One Echo completion's equipment: each row rolled on its own, guaranteed on the listed kill. */
-function rollUniques(boss, killCount, received, random, league = 6) {
+function rollUniques(boss, killCount, received, random, league = 6, player = null) {
   const drops = [];
   if (league === null && ValEcho.isEnabled(api)) {
-    // Normal-account Echo boss: exact 1/100 real Echo equipment rate (no bossRareMultiplier)
+    // Normal-account Echo boss: exact 1/100 real Echo equipment rate (no bossRareMultiplier),
+    // with optional dry-streak protection (ramping after 100 dry kills, guaranteed at 150).
     const seen = new Set();
     const combined = [...uniquesOf(boss, 6), ...uniquesOf(boss, RAGING_ECHOES)];
+    const dryOn = Boolean(player && ValEcho.isDryProtectionEnabled?.(api));
+    const dryKills = dryOn ? (ValEcho.getState(player).dryEchoGearKills + 1) : 0;
+    const chance = dryOn ? ValEcho.echoGearChanceForDryKills(dryKills) : (1 / ValEcho.ECHO_GEAR_RATE);
     for (const entry of combined) {
       if (seen.has(entry.item_id)) continue;
       seen.add(entry.item_id);
       const key = `${boss}:${entry.item_id}`;
-      if (random() * ValEcho.ECHO_GEAR_RATE < 1) {
+      if (chance >= 1 || random() < chance) {
         drops.push({ itemId: entry.item_id, amount: amountOf(entry, random), key });
+        if (chance >= 1) break; // dry-streak guarantee awards one Echo gear piece, then resets
       }
     }
+    if (dryOn) ValEcho.recordEchoGearRoll(player, drops.length > 0);
     return drops;
   }
   const boost = multiplier();
@@ -106,7 +112,7 @@ function complete(event, random = Math.random) {
   const state = stateOf(event.player);
   if (!state) return { success: false };
   const killCount = Math.min(MAX_COUNT, (state.kills[event.boss] ?? 0) + 1);
-  const drops = rollUniques(event.boss, killCount, state.received, random, League.leagueOf(event.player));
+  const drops = rollUniques(event.boss, killCount, state.received, random, League.leagueOf(event.player), event.player);
   const received = { ...state.received };
   for (const drop of drops) received[drop.key] = true;
   event.player.setAttribute(LOOT_ATTRIBUTE, { version: 1, kills: { ...state.kills, [event.boss]: killCount }, received });

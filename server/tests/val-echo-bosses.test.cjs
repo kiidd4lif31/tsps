@@ -133,3 +133,60 @@ test("Echo gear rolls at exact 1/100 for normal accounts (no bossRareMultiplier)
   const hit = Loot.rollUniques("cerberus", 1, {}, () => 0.005, null);
   assert.ok(hit.length >= 1);
 });
+
+test("Echo dry-streak protection: config, 150 boss / 30 raid orb guarantees, 100->150 gear ramp & guarantee, and ::dry", () => {
+  const { validateDeclaration } = require("../dist/game/definition/WorldSettingDeclarations");
+  assert.deepEqual(validateDeclaration(ValEcho.DRY_SWITCH, ValEcho.config[ValEcho.DRY_SWITCH]), []);
+
+  const fakeApi = {
+    getPluginConfig: (k) => (k === ValEcho.SWITCH || k === ValEcho.DRY_SWITCH ? true : undefined),
+    core: { ItemDefinition: { forId: () => ({ isStackable: () => true, getName: () => "Echo orb" }) } },
+    emitCustomEvent: () => {},
+  };
+  ValEcho._test.setApi(fakeApi);
+  assert.equal(ValEcho.isDryProtectionEnabled(fakeApi), true);
+
+  const attrs = {};
+  const msgs = [];
+  const inv = [];
+  const player = {
+    getAttribute: (k) => attrs[k],
+    setAttribute: (k, v) => { attrs[k] = v; },
+    getInventory: () => ({ contains: () => true, getFreeSlots: () => 28, add: (id, amt) => inv.push({ id, amt }) }),
+    sendMessage: (m) => msgs.push(String(m)),
+  };
+
+  // 149 boss kills with bad RNG -> 0 orbs; 150th boss kill -> guaranteed orb and counter resets to 0
+  const bossNpc = { getMaxHitpoints: () => 300 };
+  for (let i = 1; i <= 149; i++) {
+    const drops = [];
+    ValEcho._test.onNpcDropsRoll({ player, npc: bossNpc, drops }, () => 0.99);
+    assert.equal(drops.length, 0);
+  }
+  assert.equal(ValEcho.getState(player).dryBossOrbKills, 149);
+  const drops150 = [];
+  ValEcho._test.onNpcDropsRoll({ player, npc: bossNpc, drops: drops150 }, () => 0.99);
+  assert.equal(drops150.length, 1);
+  assert.equal(drops150[0].itemId, ValEcho.UNIVERSAL_ECHO_ORB_ID);
+  assert.equal(ValEcho.getState(player).dryBossOrbKills, 0, "boss dry streak resets on drop");
+
+  // 29 raids with bad RNG -> 0 orbs; 30th raid -> guaranteed orb and counter resets to 0
+  for (let i = 1; i <= 29; i++) ValEcho._test.awardRaidEchoOrb(player, () => 0.99);
+  assert.equal(inv.length, 0);
+  assert.equal(ValEcho.getState(player).dryRaidOrbClears, 29);
+  ValEcho._test.awardRaidEchoOrb(player, () => 0.99);
+  assert.equal(inv.length, 1);
+  assert.equal(ValEcho.getState(player).dryRaidOrbClears, 0, "raid dry streak resets on drop");
+
+  // Echo gear chance: 1% below 100, rises at 100..149, 100% at 150
+  assert.equal(ValEcho.echoGearChanceForDryKills(50), 0.01);
+  assert.ok(ValEcho.echoGearChanceForDryKills(100) > 0.01);
+  assert.ok(ValEcho.echoGearChanceForDryKills(140) > ValEcho.echoGearChanceForDryKills(110));
+  assert.equal(ValEcho.echoGearChanceForDryKills(150), 1);
+
+  // ::dry command outputs all three counters
+  msgs.length = 0;
+  ValEcho.handleDryCommand({ player });
+  assert.ok(msgs.some((m) => m.includes("0/150")));
+  assert.ok(msgs.some((m) => m.includes("0/30")));
+});

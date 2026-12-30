@@ -9,6 +9,11 @@
 const ORBS_DATA = require("../modes/data/league-echo-orbs.json");
 
 const SWITCH = "Val:echoBosses";
+const DRY_SWITCH = "Val:echoDryProtection";
+const ORB_BOSS_DRY_CAP = 150;
+const ORB_RAID_DRY_CAP = 30;
+const ECHO_GEAR_DRY_START = 100;
+const ECHO_GEAR_DRY_CAP = 150;
 const ATTR = "val:echoBosses";
 const UNIVERSAL_ECHO_ORB_ID = 50051;
 const COINS_ID = 995;
@@ -49,6 +54,24 @@ function isEnabled(pluginApi = api) {
   return !isTestProcess();
 }
 
+function isDryProtectionEnabled(pluginApi = api) {
+  if (!isEnabled(pluginApi)) return false;
+  const a = pluginApi || api;
+  const raw = a?.getPluginConfig?.(DRY_SWITCH, undefined);
+  if (typeof raw === "boolean") return raw;
+  return !isTestProcess();
+}
+
+function echoGearChanceForDryKills(dryKills) {
+  const dry = Math.max(0, Math.floor(Number(dryKills) || 0));
+  if (dry >= ECHO_GEAR_DRY_CAP) return 1;
+  const base = 1 / ECHO_GEAR_RATE; // 0.01
+  if (dry < ECHO_GEAR_DRY_START) return base;
+  // Ramps smoothly from 1% at 100 dry kills up to ~10% at 149 dry kills, then 100% at 150
+  const steps = dry - ECHO_GEAR_DRY_START + 1; // 1..50
+  return Math.min(0.25, base + steps * 0.0018);
+}
+
 function isBot(player) {
   return !player || player.isBot === true || player.isPlayerBot === true ||
     (typeof player.getAttribute === "function" && Boolean(player.getAttribute("bot:isBot")));
@@ -71,9 +94,20 @@ function getState(player) {
       totalKills: Number.isSafeInteger(raw.totalKills) ? raw.totalKills : 0,
       bossesDefeated: Array.isArray(raw.bossesDefeated) ? [...raw.bossesDefeated] : [],
       bloodTorvaClaimed: Boolean(raw.bloodTorvaClaimed),
+      dryBossOrbKills: Number.isSafeInteger(raw.dryBossOrbKills) ? raw.dryBossOrbKills : 0,
+      dryRaidOrbClears: Number.isSafeInteger(raw.dryRaidOrbClears) ? raw.dryRaidOrbClears : 0,
+      dryEchoGearKills: Number.isSafeInteger(raw.dryEchoGearKills) ? raw.dryEchoGearKills : 0,
     };
   }
-  return { kills: {}, totalKills: 0, bossesDefeated: [], bloodTorvaClaimed: false };
+  return {
+    kills: {},
+    totalKills: 0,
+    bossesDefeated: [],
+    bloodTorvaClaimed: false,
+    dryBossOrbKills: 0,
+    dryRaidOrbClears: 0,
+    dryEchoGearKills: 0,
+  };
 }
 
 function saveState(player, state) {
@@ -194,28 +228,74 @@ function onNpcDropsRoll(event, random = Math.random) {
 
   if (event.echo || event.countKill === false) return;
   const src = String(event.source ?? "").toLowerCase();
+  const dryOn = isDryProtectionEnabled();
   if (src.includes("chambers") || src.includes("cox") || src.includes("olm")) {
-    if (random() * ORB_RAID_RATE < 1) {
+    const state = dryOn ? getState(player) : null;
+    if (state) state.dryRaidOrbClears += 1;
+    const guaranteed = Boolean(state && state.dryRaidOrbClears >= ORB_RAID_DRY_CAP);
+    if (guaranteed || random() * ORB_RAID_RATE < 1) {
+      if (state) state.dryRaidOrbClears = 0;
       if (Array.isArray(event.drops)) event.drops.push({ itemId: UNIVERSAL_ECHO_ORB_ID, amount: 1 });
       else giveItemOrBank(player, UNIVERSAL_ECHO_ORB_ID, 1, "Echo orb");
-      player.sendMessage?.("<col=005f00>You received a universal Echo orb from your raid clear!</col>");
+      player.sendMessage?.(guaranteed
+        ? "<col=00cccc>Dry-streak protection! You received a guaranteed universal Echo orb from your raid clear!</col>"
+        : "<col=005f00>You received a universal Echo orb from your raid clear!</col>");
     }
+    if (state) saveState(player, state);
     return;
   }
   const maxHp = Number(event.npc?.getDefinition?.()?.getHitpoints?.() ?? event.npc?.getMaxHitpoints?.() ?? 0);
-  if (maxHp >= BOSS_MIN_HP && random() * ORB_BOSS_RATE < 1) {
-    if (Array.isArray(event.drops)) event.drops.push({ itemId: UNIVERSAL_ECHO_ORB_ID, amount: 1 });
-    else giveItemOrBank(player, UNIVERSAL_ECHO_ORB_ID, 1, "Echo orb");
-    player.sendMessage?.("<col=005f00>You received a rare drop: Echo orb!</col>");
+  if (maxHp >= BOSS_MIN_HP) {
+    const state = dryOn ? getState(player) : null;
+    if (state) state.dryBossOrbKills += 1;
+    const guaranteed = Boolean(state && state.dryBossOrbKills >= ORB_BOSS_DRY_CAP);
+    if (guaranteed || random() * ORB_BOSS_RATE < 1) {
+      if (state) state.dryBossOrbKills = 0;
+      if (Array.isArray(event.drops)) event.drops.push({ itemId: UNIVERSAL_ECHO_ORB_ID, amount: 1 });
+      else giveItemOrBank(player, UNIVERSAL_ECHO_ORB_ID, 1, "Echo orb");
+      player.sendMessage?.(guaranteed
+        ? "<col=00cccc>Dry-streak protection! You received a guaranteed Echo orb!</col>"
+        : "<col=005f00>You received a rare drop: Echo orb!</col>");
+    }
+    if (state) saveState(player, state);
   }
 }
 
 function awardRaidEchoOrb(player, random = Math.random) {
   if (!isEnabled() || !player || isBot(player)) return;
-  if (random() * ORB_RAID_RATE < 1) {
+  const dryOn = isDryProtectionEnabled();
+  const state = dryOn ? getState(player) : null;
+  if (state) state.dryRaidOrbClears += 1;
+  const guaranteed = Boolean(state && state.dryRaidOrbClears >= ORB_RAID_DRY_CAP);
+  if (guaranteed || random() * ORB_RAID_RATE < 1) {
+    if (state) state.dryRaidOrbClears = 0;
     giveItemOrBank(player, UNIVERSAL_ECHO_ORB_ID, 1, "Echo orb");
-    player.sendMessage?.("<col=005f00>You received a universal Echo orb from your raid clear!</col>");
+    player.sendMessage?.(guaranteed
+      ? "<col=00cccc>Dry-streak protection! You received a guaranteed universal Echo orb from your raid clear!</col>"
+      : "<col=005f00>You received a universal Echo orb from your raid clear!</col>");
   }
+  if (state) saveState(player, state);
+}
+
+function recordEchoGearRoll(player, gotGear) {
+  if (!player || isBot(player) || !isDryProtectionEnabled()) return;
+  const state = getState(player);
+  state.dryEchoGearKills = gotGear ? 0 : state.dryEchoGearKills + 1;
+  saveState(player, state);
+}
+
+function handleDryCommand({ player }) {
+  if (!player) return;
+  if (!isDryProtectionEnabled()) {
+    player.sendMessage?.("Echo dry-streak protection is currently disabled.");
+    return;
+  }
+  const s = getState(player);
+  const gearPct = (echoGearChanceForDryKills(s.dryEchoGearKills + 1) * 100).toFixed(2);
+  player.sendMessage?.("<col=00cccc>=== Echo Dry-Streak Protection (::dry) ===</col>");
+  player.sendMessage?.(`Boss Echo Orb dry streak: <col=ffff00>${s.dryBossOrbKills}/${ORB_BOSS_DRY_CAP}</col> eligible boss kills (guaranteed at ${ORB_BOSS_DRY_CAP})`);
+  player.sendMessage?.(`Raid Echo Orb dry streak: <col=ffff00>${s.dryRaidOrbClears}/${ORB_RAID_DRY_CAP}</col> raid clears (guaranteed at ${ORB_RAID_DRY_CAP})`);
+  player.sendMessage?.(`Echo Gear dry streak: <col=ffff00>${s.dryEchoGearKills}/${ECHO_GEAR_DRY_CAP}</col> Echo kills (next kill chance: ${gearPct}%, guaranteed at ${ECHO_GEAR_DRY_CAP})`);
 }
 
 function onEchoCredited(event, random = Math.random) {
@@ -286,6 +366,12 @@ module.exports = {
   name: "ValEchoBosses",
   description: "Opens Echo Bosses to normal accounts with a universal Echo orb (1/75 bosses, 1/15 raids), 10M gp + 3x loot + 5x uniques/pets + 1/10 BMB + 1/100 Echo gear, Echo ornament kits, Blood Torva milestone, and Echo titles.",
   config: {
+    [DRY_SWITCH]: {
+      type: "boolean",
+      label: "Enable Echo Dry-Streak Protection (::dry)",
+      defaultText: "On for Val's live server when unset; off under node --test",
+      help: "Guarantees a universal Echo orb after 150 eligible boss kills or 30 raids, ramps Echo gear chance after 100 dry kills with a guarantee at 150, and adds ::dry.",
+    },
     [SWITCH]: {
       type: "boolean",
       label: "Enable Normal-Account Echo Bosses",
@@ -314,8 +400,18 @@ module.exports = {
     });
     pluginApi.registerCommand("echo", handleEchoCommand, undefined, "View your Echo Boss progress and titles");
     pluginApi.registerCommand("echobosses", handleEchoCommand, undefined, "View your Echo Boss progress and titles");
+    pluginApi.registerCommand("dry", handleDryCommand, undefined, "View your Echo Orb and Echo Gear dry-streak protection progress");
   },
   SWITCH,
+  DRY_SWITCH,
+  ORB_BOSS_DRY_CAP,
+  ORB_RAID_DRY_CAP,
+  ECHO_GEAR_DRY_START,
+  ECHO_GEAR_DRY_CAP,
+  isDryProtectionEnabled,
+  echoGearChanceForDryKills,
+  recordEchoGearRoll,
+  handleDryCommand,
   ATTR,
   UNIVERSAL_ECHO_ORB_ID,
   ECHO_ORNAMENT_KITS,
