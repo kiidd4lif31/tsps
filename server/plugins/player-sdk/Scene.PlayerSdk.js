@@ -1,6 +1,7 @@
 "use strict";
 
 const { lastNpcAnimation } = require("./ClientView.PlayerSdk");
+const { snapshotPlayers } = require("./PlayerSnapshot.PlayerSdk");
 
 // The part of the world a player's client is shown: NPCs, players, map objects and ground items
 // within `radius` tiles, on the player's plane and in their private area (an instance, a boat
@@ -151,7 +152,7 @@ function players(core, p, radius) {
   const here = p.getLocation();
   const area = p.getPrivateArea?.() ?? null;
   const out = [];
-  for (const other of World.getPlayers()) {
+  for (const other of snapshotPlayers(World)) {
     if (!other || other === p || !other.isRegistered?.()) continue;
     if ((other.getPrivateArea?.() ?? null) !== area) continue;
     const at = other.getLocation();

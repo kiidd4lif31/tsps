@@ -36,6 +36,7 @@ const tileOf = (location) => (location ? { x: location.getX(), y: location.getY(
 
 const path = require("node:path");
 const { asTurn, currentTurnServer } = require("./Turn.PlayerSdk");
+const { snapshotPlayers } = require("./PlayerSnapshot.PlayerSdk");
 
 // Every method that acts on the player it is given (its first argument): a script may call these
 // only on its own player, world-level code not at all (see the top of this file).
@@ -409,12 +410,12 @@ class BotServer {
   realPlayersInWilderness() {
     const { World, Wilderness } = this.core;
     const out = [];
-    World.getPlayers().forEach((candidate) => {
-      if (!candidate || candidate.isPlayerBot?.() === true) return;
-      if (!World.isPlayerSessionConnected(candidate) || !candidate.isRegistered?.()) return;
-      if ((candidate.getHitpoints?.() ?? 0) <= 0 || !Wilderness.isIn(candidate)) return;
+    for (const candidate of snapshotPlayers(World)) {
+      if (!candidate || candidate.isPlayerBot?.() === true) continue;
+      if (!World.isPlayerSessionConnected(candidate) || !candidate.isRegistered?.()) continue;
+      if ((candidate.getHitpoints?.() ?? 0) <= 0 || !Wilderness.isIn(candidate)) continue;
       out.push(BotServer.handleOf(candidate));
-    });
+    }
     return out;
   }
 
@@ -422,20 +423,20 @@ class BotServer {
   realPlayers() {
     const { World } = this.core;
     const out = [];
-    World.getPlayers().forEach((candidate) => {
-      if (!candidate || candidate.isPlayerBot?.() === true) return;
-      if (!World.isPlayerSessionConnected(candidate) || !candidate.isRegistered?.()) return;
+    for (const candidate of snapshotPlayers(World)) {
+      if (!candidate || candidate.isPlayerBot?.() === true) continue;
+      if (!World.isPlayerSessionConnected(candidate) || !candidate.isRegistered?.()) continue;
       out.push(BotServer.handleOf(candidate));
-    });
+    }
     return out;
   }
 
   /** Every logged-in player in the world, bots too, as handles. */
   allPlayers() {
     const out = [];
-    this.core.World.getPlayers().forEach((candidate) => {
+    for (const candidate of snapshotPlayers(this.core.World)) {
       if (candidate?.isRegistered?.()) out.push(BotServer.handleOf(candidate));
-    });
+    }
     return out;
   }
 

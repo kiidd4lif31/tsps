@@ -424,10 +424,17 @@ function walkRunners(nowMs) {
   }
 }
 
+// Loaded on the first tick (Control.Bots loads this host, so it cannot be required at the top) and kept.
+let briefingModule = null;
+let controlModule = null;
+const setBriefingParams = (args) => controlModule.actions.params(args);
+
 function tickAll() {
   const nowMs = Date.now();
   const entries = entryList();
-  require("./Briefing.Bots").refresh(entries, (args) => require("./Control.Bots").actions.params(args));
+  briefingModule ??= require("./Briefing.Bots");
+  controlModule ??= require("./Control.Bots");
+  briefingModule.refresh(entries, setBriefingParams);
   for (const entry of entries) turn(entry, nowMs);
   walkRunners(nowMs);
 }

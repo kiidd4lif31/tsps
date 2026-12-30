@@ -28,19 +28,69 @@ const FIELDS = Object.freeze({
   instance: "Which private instance the player is in (a minigame's game) is the server's; the client draws only that instance's players.",
 });
 
+/**
+ * Whether two values give the same JSON text, without building that text: the answer
+ * `JSON.stringify(a) !== JSON.stringify(b)` gives, decided by walking the values instead. Briefings are plain
+ * JSON (names, flags, tiles, the instance token), so this decides exactly when a briefing is handed out again.
+ */
+function sameJson(a, b) {
+  if (a === b) return true; // identical (NaN is never === itself, and is handled below)
+  return jsonEquals(a, b);
+}
+
+/** How JSON.stringify treats a value: "omit" (undefined, functions, symbols), or its serialized kind. */
+function jsonForm(value) {
+  if (value === undefined || typeof value === "function" || typeof value === "symbol") return "omit";
+  if (value === null) return "null";
+  if (typeof value !== "object") return typeof value; // string, number, boolean, bigint (bigint throws, as stringify does)
+  if (typeof value.toJSON === "function") return "toJSON";
+  return Array.isArray(value) ? "array" : "object";
+}
+
+function jsonEquals(a, b) {
+  const form = jsonForm(a);
+  if (form === "omit") return jsonForm(b) === "omit";
+  if (form === "toJSON" || jsonForm(b) === "toJSON" || typeof a === "bigint" || typeof b === "bigint") return JSON.stringify(a) === JSON.stringify(b);
+  const other = jsonForm(b);
+  // NaN and Infinity are written as null.
+  if (form === "number" && !Number.isFinite(a)) return other === "null" || (other === "number" && !Number.isFinite(b));
+  if (other === "number" && !Number.isFinite(b)) return form === "null";
+  if (form !== other) return false;
+  if (form === "number") return a === b;
+  if (form !== "array" && form !== "object") return a === b;
+  if (form === "array") {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      // In an array, undefined, functions and symbols are written as null.
+      const x = jsonForm(a[i]) === "omit" ? null : a[i];
+      const y = jsonForm(b[i]) === "omit" ? null : b[i];
+      if (!jsonEquals(x, y)) return false;
+    }
+    return true;
+  }
+  const keysA = Object.keys(a).filter((key) => jsonForm(a[key]) !== "omit");
+  const keysB = Object.keys(b).filter((key) => jsonForm(b[key]) !== "omit");
+  if (keysA.length !== keysB.length) return false;
+  for (let i = 0; i < keysA.length; i++) {
+    if (keysA[i] !== keysB[i] || !jsonEquals(a[keysA[i]], b[keysB[i]])) return false;
+  }
+  return true;
+}
+
 const EVERY_TICKS = 2;
 let ticks = 0;
 const lower = (name) => String(name ?? "").toLowerCase();
 
 /** Builds one bot's briefing from the server's whole picture: only what its script needs. */
-function briefingFor(entry, entries) {
+function briefingFor(entry, entries, botNames = null) {
   const view = planView();
   const self = handleOf(entry.player);
   const ownerName = view.owner(self);
   const owner = ownerName ? view.playerNamed(ownerName) : null;
   const id = entry.script.id;
   const brief = {
-    bots: entries.map((each) => lower(each.username)),
+    // The same list for every bot of one refresh; each briefing gets its own copy.
+    bots: botNames ? botNames.slice() : entries.map((each) => lower(each.username)),
     owner: ownerName ? lower(ownerName) : null,
     ownerOnline: ownerName ? !!owner : null,
     ownerAt: owner ? view.location(owner) : null,
@@ -54,15 +104,17 @@ function refresh(entries, setParams) {
   ticks += 1;
   if (ticks % EVERY_TICKS) return;
   const wanting = entries.filter((entry) => entry.script?.params?.briefing && (entry.script.liveParams === true || entry.script.onParams));
+  // Every bot's briefing lists the same bots: work the list out once per refresh, not once per bot.
+  const botNames = wanting.length ? entries.map((each) => lower(each.username)) : null;
   for (const entry of wanting) {
     try {
-      const briefing = briefingFor(entry, entries);
+      const briefing = briefingFor(entry, entries, botNames);
       for (const field of Object.keys(briefing)) if (!(field in FIELDS)) throw new Error(`briefing field ${field} has no registered reason`);
-      if (JSON.stringify(briefing) !== JSON.stringify(entry.player.getAttribute(PARAMS_ATTRIBUTE)?.briefing)) setParams({ username: entry.username, params: { briefing } });
+      if (!sameJson(briefing, entry.player.getAttribute(PARAMS_ATTRIBUTE)?.briefing)) setParams({ username: entry.username, params: { briefing } });
     } catch (error) {
       console.warn(`[Bots] briefing for ${entry.username}: ${error.message}`);
     }
   }
 }
 
-module.exports = { briefingFor, refresh, FIELDS };
+module.exports = { briefingFor, refresh, FIELDS, sameJson };
