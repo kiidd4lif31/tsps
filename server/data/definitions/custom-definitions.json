@@ -219,9 +219,9 @@
         "name": "Poker Table",
         "actions": [
           "Play-Holdem",
+          "Holdem-vs-Bot",
           "Three-Card-Poker",
           "Rules",
-          null,
           null
         ]
       }
@@ -234,8 +234,8 @@
         "name": "Dice Table",
         "actions": [
           "Play-Dice",
+          "Flower-Poker",
           "Rules",
-          null,
           null,
           null
         ]
@@ -309,9 +309,9 @@
         "name": "Poker Dealer",
         "actions": [
           "Deal-Holdem",
+          "Holdem-vs-Bot",
           "Deal-Three-Card",
           "Spectate",
-          null,
           null
         ]
       }

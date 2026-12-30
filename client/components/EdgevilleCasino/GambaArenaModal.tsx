@@ -40,6 +40,7 @@ const BET_PRESETS: Array<{ label: string; value: number }> = [
 
 type GambaGame =
     | "holdem"
+    | "holdem_solo"
     | "threecard"
     | "dice"
     | "flower_poker"
@@ -387,6 +388,7 @@ export function GambaArenaModal() {
     const [raiseText, setRaiseText] = useState<string>("2m");
 
     const [holdemState, setHoldemState] = useState<any>(null);
+    const [soloBotCount, setSoloBotCount] = useState<number>(2);
     const [tcpState, setTcpState] = useState<any>(null);
     const [diceState, setDiceState] = useState<any>(null);
     const [fpState, setFpState] = useState<any>(null);
@@ -528,8 +530,8 @@ export function GambaArenaModal() {
             if (typeof d.error === "string" && d.error.length > 0) setError(d.error);
             else setError(null);
 
-            if (d.game === "holdem") {
-                setGame("holdem");
+            if (d.game === "holdem" || d.game === "holdem_solo") {
+                setGame(d.game);
                 if (d.state) {
                     const hs = d.state;
                     const handNum = Number(hs.handNumber || 0);
@@ -768,6 +770,7 @@ export function GambaArenaModal() {
 
     const titleMap: Record<string, string> = {
         holdem: "♠ Emir's Arena — Texas Hold'em PvP ♥",
+        holdem_solo: "🤖 Emir's Arena — Hold'em vs Computer ♠",
         threecard: "♦ Emir's Arena — Three Card Poker ♣",
         dice: "🎲 Emir's Arena — House Dice (55x2)",
         flower_poker: "✿ Emir's Arena — Flower Poker",
@@ -931,8 +934,26 @@ export function GambaArenaModal() {
                 ) : null}
 
                 <div style={{ padding: 18 }}>
-                    {/* HOLD'EM PVP */}
-                    {game === "holdem" && holdemState ? (
+                    {(game === "holdem" || game === "holdem_solo" || game === "threecard") ? (
+                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12, alignItems: "center" }}>
+                            <button type="button" onClick={() => sendGamba({ action: "he_open" })} style={btnStyle(true, game === "holdem" ? "#b8860b" : "#3a3126", game === "holdem" ? "#8b6508" : "#241d16", game === "holdem" ? "#ffd966" : "#6b5a42")}>
+                                👥 PvP Hold'em
+                            </button>
+                            <button type="button" onClick={() => sendGamba({ action: "hes_open" })} style={btnStyle(true, game === "holdem_solo" ? "#2e7d32" : "#3a3126", game === "holdem_solo" ? "#1b5e20" : "#241d16", game === "holdem_solo" ? "#81c784" : "#6b5a42")}>
+                                🤖 Play vs Computer
+                            </button>
+                            <button type="button" onClick={() => sendGamba({ action: "tcp_open" })} style={btnStyle(true, game === "threecard" ? "#1976d2" : "#3a3126", game === "threecard" ? "#0d47a1" : "#241d16", game === "threecard" ? "#64b5f6" : "#6b5a42")}>
+                                🃏 Three Card Poker (Solo)
+                            </button>
+                            {game === "holdem_solo" && holdemState?.dailyWinCapGp ? (
+                                <span style={{ marginLeft: "auto", fontSize: 11, color: "#cbb790" }}>
+                                    Daily Solo Profit: <b style={{ color: "#ffd966" }}>{fmtGp(holdemState.dailyProfitGp || 0)}</b> / {fmtGp(holdemState.dailyWinCapGp)}
+                                </span>
+                            ) : null}
+                        </div>
+                    ) : null}
+                    {/* HOLD'EM PVP & SOLO VS COMPUTER */}
+                    {(game === "holdem" || game === "holdem_solo") && holdemState ? (
                         <div>
                             <div style={{
                                 background: "radial-gradient(ellipse at center, #145a32 0%, #0b3b20 100%)",
@@ -1060,25 +1081,46 @@ export function GambaArenaModal() {
                                 <div style={{ marginTop: 10, fontSize: 13, color: "#ffd966", textAlign: "center" }}>{holdemState.message}</div>
                             </div>
 
+                            {!holdemState.you?.seated && game === "holdem_solo" ? (
+                                <div style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 10, flexWrap: "wrap" }}>
+                                    <span style={{ fontSize: 12, color: "#cbb790" }}>Computer Opponents:</span>
+                                    {[1, 2, 3].map((n) => (
+                                        <button
+                                            key={n}
+                                            type="button"
+                                            onClick={() => setSoloBotCount(n)}
+                                            style={btnStyle(true, soloBotCount === n ? "#2e7d32" : "#3a3126", soloBotCount === n ? "#1b5e20" : "#241d16", soloBotCount === n ? "#81c784" : "#6b5a42")}
+                                        >
+                                            {n === 1 ? "1 Bot (Heads-Up)" : n === 2 ? "2 Bots (3-Max)" : "3 Bots (4-Max)"}
+                                        </button>
+                                    ))}
+                                </div>
+                            ) : null}
+
                             {!holdemState.you?.seated ? betSelector("Buy-In Stack") : null}
 
                             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12, alignItems: "center" }}>
                                 {!holdemState.you?.seated ? (
-                                    <button type="button" disabled={!holdemState.you?.canJoin} onClick={() => sendGamba({ action: "he_join", buyIn: betAmount })} style={btnStyle(!!holdemState.you?.canJoin, "#b8860b", "#8b6508", "#d4af37")}>
-                                        Sit & Buy In ({fmtGp(betAmount)})
+                                    <button
+                                        type="button"
+                                        disabled={!holdemState.you?.canJoin}
+                                        onClick={() => sendGamba(game === "holdem_solo" ? { action: "hes_join", buyIn: betAmount, botCount: soloBotCount } : { action: "he_join", buyIn: betAmount })}
+                                        style={btnStyle(!!holdemState.you?.canJoin, "#b8860b", "#8b6508", "#d4af37")}
+                                    >
+                                        {game === "holdem_solo" ? `Sit vs ${soloBotCount} Bot${soloBotCount > 1 ? "s" : ""} (${fmtGp(betAmount)})` : `Sit & Buy In (${fmtGp(betAmount)})`}
                                     </button>
                                 ) : (
                                     <>
                                         {holdemState.you?.canDeal ? (
-                                            <button type="button" onClick={() => sendGamba({ action: "he_deal" })} style={btnStyle(true, "#b8860b", "#8b6508", "#d4af37")}>Deal Hand</button>
+                                            <button type="button" onClick={() => sendGamba({ action: game === "holdem_solo" ? "hes_deal" : "he_deal" })} style={btnStyle(true, "#b8860b", "#8b6508", "#d4af37")}>Deal Hand</button>
                                         ) : null}
                                         {holdemState.you?.myTurn ? (
                                             <>
-                                                <button type="button" onClick={() => sendGamba({ action: "he_fold" })} style={btnStyle(true, "#c62828", "#8e0000", "#e57373")}>Fold</button>
+                                                <button type="button" onClick={() => sendGamba({ action: game === "holdem_solo" ? "hes_fold" : "he_fold" })} style={btnStyle(true, "#c62828", "#8e0000", "#e57373")}>Fold</button>
                                                 {holdemState.you.canCheck ? (
-                                                    <button type="button" onClick={() => sendGamba({ action: "he_check" })} style={btnStyle(true, "#2e7d32", "#1b5e20", "#4caf50")}>Check</button>
+                                                    <button type="button" onClick={() => sendGamba({ action: game === "holdem_solo" ? "hes_check" : "he_check" })} style={btnStyle(true, "#2e7d32", "#1b5e20", "#4caf50")}>Check</button>
                                                 ) : (
-                                                    <button type="button" onClick={() => sendGamba({ action: "he_call" })} style={btnStyle(true, "#2e7d32", "#1b5e20", "#4caf50")}>Call ({fmtGp(holdemState.you.toCall)})</button>
+                                                    <button type="button" onClick={() => sendGamba({ action: game === "holdem_solo" ? "hes_call" : "he_call" })} style={btnStyle(true, "#2e7d32", "#1b5e20", "#4caf50")}>Call ({fmtGp(holdemState.you.toCall)})</button>
                                                 )}
                                                 <input value={raiseText} onChange={(e) => setRaiseText(e.target.value)} onBlur={() => {
                                                         const v = parseBetInput(raiseText);
@@ -1086,12 +1128,12 @@ export function GambaArenaModal() {
                                                     }} title="Raise-to amount: 500K – 1B GP (short-stack all-in under 500K: use All-In)" style={{ width: 90, padding: "6px 8px", borderRadius: 6, border: "1px solid #8a6d3b", background: "#140f0a", color: "#ffd966", fontWeight: 700 }} />
                                                 <button type="button" disabled={!holdemState.you.canRaise} onClick={() => {
                                                     const val = parseBetInput(raiseText);
-                                                    if (val) sendGamba({ action: "he_raise", amount: val });
+                                                    if (val) sendGamba({ action: game === "holdem_solo" ? "hes_raise" : "he_raise", amount: val });
                                                 }} style={btnStyle(!!holdemState.you.canRaise, "#1976d2", "#0d47a1", "#64b5f6")}>Raise To</button>
-                                                <button type="button" onClick={() => sendGamba({ action: "he_allin" })} style={btnStyle(true, "#8e24aa", "#4a148c", "#ce93d8")}>All-In</button>
+                                                <button type="button" onClick={() => sendGamba({ action: game === "holdem_solo" ? "hes_allin" : "he_allin" })} style={btnStyle(true, "#8e24aa", "#4a148c", "#ce93d8")}>All-In</button>
                                             </>
                                         ) : null}
-                                        <button type="button" onClick={() => sendGamba({ action: "he_leave" })} style={btnStyle(true, "#4e4436", "#2e2820", "#8a6d3b")}>Cash Out & Leave</button>
+                                        <button type="button" onClick={() => sendGamba({ action: game === "holdem_solo" ? "hes_leave" : "he_leave" })} style={btnStyle(true, "#4e4436", "#2e2820", "#8a6d3b")}>Cash Out & Leave</button>
                                     </>
                                 )}
                             </div>
@@ -1243,6 +1285,9 @@ export function GambaArenaModal() {
                                     <button type="button" disabled={diceRolling} onClick={() => sendGamba({ action: "dice_roll", bet: betAmount })} style={btnStyle(!diceRolling, "#b8860b", "#8b6508", "#d4af37")}>
                                         {diceRolling ? "Rolling…" : `Roll 55x2 (${fmtGp(betAmount)} GP)`}
                                     </button>
+                                    <button type="button" onClick={() => sendGamba({ action: "fp_open" })} style={btnStyle(true, "#2e7d32", "#1b5e20", "#4caf50")}>
+                                        ✿ Flower Poker (vs House)
+                                    </button>
                                     <button type="button" onClick={() => sendGamba({ action: "board_open" })} style={btnStyle(true, "#1976d2", "#0d47a1", "#64b5f6")}>
                                         Open Challenge Board
                                     </button>
@@ -1262,7 +1307,7 @@ export function GambaArenaModal() {
                                 border: "2px solid #8a6d3b", borderRadius: 10, padding: 16,
                             }}>
                                 <div style={{ fontSize: 12, color: "#cbb790", marginBottom: 10 }}>
-                                    Mithril Seeds in inventory: <b style={{ color: "#ffd966" }}>{fpSeeds}</b> (5 required per round · Buy from Casino Cashier in West Wing)
+                                    Mithril Seeds in inventory: <b style={{ color: fpSeeds < 5 ? "#ff8a80" : "#ffd966" }}>{fpSeeds}</b> (5 required per round · Buy from Casino Cashier in Center Hall)
                                 </div>
                                 {fpState.lastRound ? (
                                     <FlowerRevealPanel
@@ -1281,9 +1326,15 @@ export function GambaArenaModal() {
                                 )}
                             </div>
                             {betSelector("Flower Poker Wager")}
-                            <div style={{ marginTop: 12 }}>
+                            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 12 }}>
                                 <button type="button" onClick={() => sendGamba({ action: "fp_play", bet: betAmount })} style={btnStyle(true, "#2e7d32", "#1b5e20", "#4caf50")}>
                                     Plant 5 Flowers ({fmtGp(betAmount)} GP)
+                                </button>
+                                <button type="button" onClick={() => sendGamba({ action: "cashier_open" })} style={btnStyle(true, fpSeeds < 5 ? "#b8860b" : "#4e4436", fpSeeds < 5 ? "#8b6508" : "#2e2820", fpSeeds < 5 ? "#ffd966" : "#8a6d3b")}>
+                                    🪙 Buy Mithril Seeds (Cashier)
+                                </button>
+                                <button type="button" onClick={() => sendGamba({ action: "dice_open" })} style={btnStyle(true, "#4e4436", "#2e2820", "#8a6d3b")}>
+                                    🎲 House Dice (55x2)
                                 </button>
                             </div>
                         </div>

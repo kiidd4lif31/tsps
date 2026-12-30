@@ -30,7 +30,10 @@ const CASINO_ODDS_INFO = Object.freeze([
 ]);
 
 let storePath = DEFAULT_STORE_PATH;
-let persistEnabled = true;
+function isNodeTestRunner() {
+  return process.execArgv.includes("--test") || Boolean(process.env.NODE_TEST_CONTEXT);
+}
+let persistEnabled = !isNodeTestRunner();
 
 // Persisted state
 let state = {
@@ -89,6 +92,9 @@ function getOrCreateLimitRecord(key, nowMs = Date.now()) {
   if (!rec.dailyLoss || rec.dailyLoss.day !== day) {
     rec.dailyLoss = { day, netLossGp: 0 };
   }
+  if (!rec.dailySoloHoldemWin || rec.dailySoloHoldemWin.day !== day) {
+    rec.dailySoloHoldemWin = { day, netProfitGp: 0 };
+  }
   return rec;
 }
 
@@ -135,6 +141,27 @@ function pruneDailyDays() {
 /**
  * Server-side enforcement gate before ANY casino wager/buy-in/challenge stake is deducted.
  */
+function getSoloHoldemDailyProfit(player, nowMs = Date.now()) {
+  const key = Currency.playerKey(player);
+  if (!key) return 0;
+  const rec = getOrCreateLimitRecord(key, nowMs);
+  return Math.max(0, Number(rec.dailySoloHoldemWin?.netProfitGp) || 0);
+}
+
+function checkSoloHoldemWinCap(player, capGp, nowMs = Date.now()) {
+  if (!(capGp > 0)) return { ok: true, profitToday: 0, remaining: Infinity };
+  const profitToday = getSoloHoldemDailyProfit(player, nowMs);
+  if (profitToday >= capGp) {
+    return {
+      ok: false,
+      profitToday,
+      remaining: 0,
+      error: `Daily Solo Hold'em win cap reached (${Currency.fmtGp(profitToday)} / ${Currency.fmtGp(capGp)} GP). Cash out or play PvP Hold'em — resets tomorrow.`,
+    };
+  }
+  return { ok: true, profitToday, remaining: capGp - profitToday };
+}
+
 function checkCanWager(player, betGp, nowMs = Date.now()) {
   const key = Currency.playerKey(player);
   if (!key) return { ok: true };
@@ -227,6 +254,9 @@ function recordRound(player, { game, wager = 0, payout = 0, summary = "", isPvp 
     const rec = getOrCreateLimitRecord(key, nowMs);
     // Daily net loss tracks cumulative net loss (wins reduce net loss down to 0)
     rec.dailyLoss.netLossGp = Math.max(0, (Number(rec.dailyLoss.netLossGp) || 0) - net);
+    if (gameKey === "holdem_solo") {
+      rec.dailySoloHoldemWin.netProfitGp = Math.max(0, (Number(rec.dailySoloHoldemWin.netProfitGp) || 0) + net);
+    }
   }
 
   saveAtomic();
@@ -372,6 +402,8 @@ module.exports = {
   todayKey,
   isAdminOrOwner,
   checkCanWager,
+  getSoloHoldemDailyProfit,
+  checkSoloHoldemWinCap,
   recordRound,
   setDailyLossLimit,
   setSelfPause,

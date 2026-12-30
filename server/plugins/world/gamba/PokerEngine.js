@@ -951,7 +951,7 @@ function resolveShowdown(t) {
   const wonBySeat = new Map();
 
   for (const pot of pots) {
-    if (pot.eligibleSeats.length === 0) continue;
+    // Empty eligible list is handled below: dead chips go to the best live hand.
     let bestScore = -1;
     let potWinners = [];
     for (const seatIdx of pot.eligibleSeats) {
@@ -964,7 +964,15 @@ function resolveShowdown(t) {
         potWinners.push(seatIdx);
       }
     }
-    if (potWinners.length === 0) continue;
+    if (potWinners.length === 0) {
+      // Dead side pot: every player who reached this level folded. Give it to the best hand still in.
+      let best = -1;
+      for (const [seatIdx, ev] of evals.entries()) {
+        if (ev.score > best) { best = ev.score; potWinners = [seatIdx]; }
+        else if (ev.score === best) potWinners.push(seatIdx);
+      }
+      if (potWinners.length === 0) continue;
+    }
 
     // Order winners clockwise from left of dealer for odd-chip distribution
     potWinners.sort((a, b) => {

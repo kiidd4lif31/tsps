@@ -24,6 +24,7 @@
 
 const Currency = require("./gamba/CasinoCurrency");
 const Poker = require("./gamba/PokerEngine");
+const SoloHoldem = require("./gamba/SoloHoldemEngine");
 const DiceFlower = require("./gamba/DiceAndFlowerEngine");
 const EscrowLedger = require("./gamba/EscrowLedger");
 const Stats = require("./gamba/CasinoStatsStore");
@@ -522,7 +523,7 @@ function teleportToCasino(player) {
   } else if (typeof player.moveTo === "function") {
     player.moveTo(dest);
   }
-  player.sendMessage?.("<col=b8860b>[Emir's Arena Casino]</col> Welcome! East wing: Poker, Blackjack & Roulette. West wing: Dice & Cashier. Courtyard: Wheel of Fortune, Flower Poker & PvP Challenge Zone.");
+  player.sendMessage?.("<col=b8860b>[Emir's Arena Casino]</col> Welcome! East wing: Poker (PvP & vs Computer), Blackjack & Roulette. Center hall: Casino Cashier. West wing: Dice Table & Wheel of Fortune. Courtyard: Flower Poker lanes & PvP Challenge Zone.");
   return true;
 }
 
@@ -549,6 +550,10 @@ function onCasinoCommand(event) {
 
   if (sub === "flower" || sub === "fp" || sub === "flowerpoker") {
     openFlowerPoker(player);
+    return;
+  }
+  if (sub === "solo" || sub === "holdem" || sub === "bot") {
+    openSoloHoldem(player);
     return;
   }
   if (sub === "board") {
@@ -591,6 +596,36 @@ function openHoldem(player) {
     maxBet: Currency.MAX_BET,
     balance: Currency.getBalance(player),
     state: Poker.serializeHoldemFor(player),
+  });
+  return true;
+}
+
+function soloHoldemBroadcast(ownerKey, extra = null) {
+  EscrowLedger.sync();
+  const key = String(ownerKey || "").toLowerCase();
+  if (!key) return;
+  const t = SoloHoldem.getSoloTable({ getUsername: () => key });
+  const player = t?.ownerPlayer;
+  if (!player) return;
+  const payload = {
+    type: "state",
+    game: "holdem_solo",
+    balance: Currency.getBalance(player),
+    state: SoloHoldem.serializeSoloHoldemFor(player),
+  };
+  if (extra) Object.assign(payload, extra);
+  sendGambaPacket(player, payload);
+}
+
+function openSoloHoldem(player) {
+  if (!isEnabled() || !player) return false;
+  sendGambaPacket(player, {
+    type: "open",
+    game: "holdem_solo",
+    minBet: Currency.MIN_BET,
+    maxBet: Currency.MAX_BET,
+    balance: Currency.getBalance(player),
+    state: SoloHoldem.serializeSoloHoldemFor(player),
   });
   return true;
 }
@@ -905,6 +940,38 @@ function onPluginMessage(event) {
 
   if (!isInCasino(player)) {
     sendGambaPacket(player, { type: "close", error: "You walked too far from Emir's Arena Casino." });
+    return;
+  }
+
+  // --- Quick mode switchers so solo modes are 1 click away ---
+  if (action === "he_open") { openHoldem(player); return; }
+  if (action === "hes_open") { openSoloHoldem(player); return; }
+  if (action === "tcp_open") { openThreeCardPoker(player); return; }
+  if (action === "dice_open") { openDice(player); return; }
+  if (action === "fp_open") { openFlowerPoker(player); return; }
+  if (action === "cashier_open") { openCashier(player); return; }
+
+  // --- Texas Hold'em vs Computer (Private Solo Table) ---
+  if (action.startsWith("hes_")) {
+    let res = { ok: true };
+    if (action === "hes_sync") res = { ok: true };
+    else if (action === "hes_join") res = SoloHoldem.soloJoin(player, data.buyIn, data.botCount);
+    else if (action === "hes_leave") res = SoloHoldem.soloLeave(player);
+    else if (action === "hes_deal") res = SoloHoldem.soloStartHand(player);
+    else if (action === "hes_fold") res = SoloHoldem.soloAction(player, "fold");
+    else if (action === "hes_check") res = SoloHoldem.soloAction(player, "check");
+    else if (action === "hes_call") res = SoloHoldem.soloAction(player, "call");
+    else if (action === "hes_raise") res = SoloHoldem.soloAction(player, "raise", data.amount);
+    else if (action === "hes_allin") res = SoloHoldem.soloAction(player, "allin");
+    else res = { ok: false, error: "Unknown Solo Hold'em action." };
+
+    sendGambaPacket(player, {
+      type: "state",
+      game: "holdem_solo",
+      balance: Currency.getBalance(player),
+      state: SoloHoldem.serializeSoloHoldemFor(player),
+      ...(res.ok ? {} : { error: res.error }),
+    });
     return;
   }
 
@@ -1226,6 +1293,7 @@ function onPlayerLogout(event) {
   for (const c of cancelled) notifyChallengeCancelled(c.challenge, c.reason);
   DiceFlower.cancelBoardChallengesFor(player, "Poster logged out.");
   Poker.holdemLeave(player, { isLogout: true });
+  SoloHoldem.soloLogout(player);
   Poker.tcpLogout(player);
   holdemBroadcast();
 }
@@ -1238,6 +1306,7 @@ function onStartup() {
 
 function onShutdown() {
   Poker.refundAllHoldemEscrow();
+  SoloHoldem.refundAllSoloHoldemEscrow();
   DiceFlower.refundAllBoardEscrow();
   DiceFlower.despawnAllFlowers();
   EscrowLedger.sync();
@@ -1257,6 +1326,15 @@ module.exports = {
   register(pluginApi) {
     api = pluginApi;
     Poker.setHoldemBroadcastHook(() => holdemBroadcast());
+    SoloHoldem.setSoloBroadcastHook((ownerKey) => soloHoldemBroadcast(ownerKey));
+    SoloHoldem.onSettlement((evt) => {
+      if (!evt || !evt.player) return;
+      const wager = Number(evt.wager) || 0;
+      const payout = Number(evt.payout) || 0;
+      if (payout > wager) {
+        celebrateWin(evt.player, payout - wager, wager, `Won ${Currency.fmtGp(payout - wager)} GP profit!`);
+      }
+    });
   Poker.onSettlement((evt) => {
     if (!evt || !evt.player) return;
     const wager = Number(evt.wager) || 0;
@@ -1291,16 +1369,18 @@ module.exports = {
 
     pluginApi.onObjectInteraction("Poker Table", {
       "Play-Holdem": (e) => openHoldem(e?.player),
+      "Holdem-vs-Bot": (e) => openSoloHoldem(e?.player),
       "Three-Card-Poker": (e) => openThreeCardPoker(e?.player),
       Rules: (e) => {
         if (!isEnabled()) return false;
-        e?.player?.sendMessage?.("<col=b8860b>[Emir's Arena — Poker Table]</col> Hold'em PvP: 500K/1M blinds, 500K–1B buy-in, server escrow & side pots. Three Card Poker: Ante + Pair Plus (500K–1B), Dealer qualifies Q+.");
+        e?.player?.sendMessage?.("<col=b8860b>[Emir's Arena — Poker Table]</col> Hold'em PvP or Solo vs Computer: 500K/1M blinds, 500K–1B buy-in, server escrow & side pots. Three Card Poker: Ante + Pair Plus (500K–1B), Dealer qualifies Q+.");
         return true;
       },
     });
 
     pluginApi.onObjectInteraction("Dice Table", {
       "Play-Dice": (e) => openDice(e?.player),
+      "Flower-Poker": (e) => openFlowerPoker(e?.player),
       Rules: (e) => {
         if (!isEnabled()) return false;
         e?.player?.sendMessage?.("<col=b8860b>[Emir's Arena — Dice Table]</col> House Dice 55x2: roll 1–100, 55+ doubles your bet (500K–1B GP). For PvP Dice, right-click 'Challenge' in the front courtyard!");
@@ -1335,6 +1415,7 @@ module.exports = {
 
     pluginApi.onNpcInteraction("Poker Dealer", {
       "Deal-Holdem": (e) => openHoldem(e?.player),
+      "Holdem-vs-Bot": (e) => openSoloHoldem(e?.player),
       "Deal-Three-Card": (e) => openThreeCardPoker(e?.player),
       Spectate: (e) => openSpectate(e?.player),
     });
@@ -1385,6 +1466,7 @@ module.exports = {
     TELEPORT_DESTINATION,
     Currency,
     Poker,
+    SoloHoldem,
     DiceFlower,
     Stats,
     openCashier,
@@ -1405,6 +1487,7 @@ module.exports = {
     teleportToCasino,
     onCasinoCommand,
     openHoldem,
+    openSoloHoldem,
     openThreeCardPoker,
     openDice,
     openFlowerPoker,
