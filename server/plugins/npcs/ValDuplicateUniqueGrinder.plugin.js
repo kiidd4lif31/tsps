@@ -16,6 +16,10 @@
  * Excludes all untradeables and all items sold in coin shops so players cannot buy-and-grind loops.
  */
 const SWITCH = "Val:duplicateUniqueGrinder";
+const CRAFT_SWITCH = "Val:uniqueGrinderCrafting";
+const CRAFTED_META_KEY = "val:grinderCrafted";
+const COINS_ID = 995;
+const PLATINUM_TOKEN_ID = 13204;
 const NPC_ID = 50006;
 const NPC_NAME = "Unique Grinder";
 const BOSS_MYSTERY_BOX_ID = 50007;
@@ -81,7 +85,44 @@ const GRINDABLE_UNIQUES = new Map([
   [12819, { name: "Elysian sigil", points: 250 }],
 ]);
 
+
+/**
+ * Targeted untradeable boss uniques craftable for Grinder Points + GP sink + Boss KC threshold.
+ * Crafted items carry Item.UNTRADEABLE_META and CRAFTED_META_KEY so they can never be traded,
+ * sold to any shop (including full-buyback shops), or ground back into Grinder Points.
+ */
+const CRAFTABLE_UNIQUES = new Map([
+  // Mid Tier: 100 KC | 350 pts + 25M GP
+  [12922, { name: "Tanzanite fang", boss: "Zulrah", varp: "total_snakeboss_kills", minKc: 100, points: 350, gp: 25_000_000 }],
+  [12932, { name: "Magic fang", boss: "Zulrah", varp: "total_snakeboss_kills", minKc: 100, points: 350, gp: 25_000_000 }],
+  [12927, { name: "Serpentine visage", boss: "Zulrah", varp: "total_snakeboss_kills", minKc: 100, points: 350, gp: 25_000_000 }],
+  [13231, { name: "Primordial crystal", boss: "Cerberus", varp: "total_cerberus_kills", minKc: 100, points: 350, gp: 25_000_000 }],
+  [13227, { name: "Eternal crystal", boss: "Cerberus", varp: "total_cerberus_kills", minKc: 100, points: 350, gp: 25_000_000 }],
+  [13229, { name: "Pegasian crystal", boss: "Cerberus", varp: "total_cerberus_kills", minKc: 100, points: 350, gp: 25_000_000 }],
+  [11812, { name: "Bandos hilt", boss: "General Graardor", varp: "total_bandos_kills", minKc: 100, points: 350, gp: 25_000_000 }],
+  [11814, { name: "Saradomin hilt", boss: "Commander Zilyana", varp: "total_saradomin_kills", minKc: 100, points: 350, gp: 25_000_000 }],
+  [11816, { name: "Zamorak hilt", boss: "K'ril Tsutsaroth", varp: "total_zamorak_kills", minKc: 100, points: 350, gp: 25_000_000 }],
+  [11810, { name: "Armadyl hilt", boss: "Kree'arra", varp: "total_armadyl_kills", minKc: 100, points: 350, gp: 25_000_000 }],
+  [22006, { name: "Skeletal visage", boss: "Vorkath", varp: "total_vorkath_kills", minKc: 100, points: 350, gp: 25_000_000 }],
+  [27614, { name: "Venator shard", boss: "Phantom Muspah", varp: "total_muspah_kills", minKc: 100, points: 350, gp: 25_000_000 }],
+
+  // High Tier: 150 KC | 600 pts + 75M GP
+  [22966, { name: "Hydra's claw", boss: "Alchemical Hydra", varp: "total_hydraboss_kills", minKc: 150, points: 600, gp: 75_000_000 }],
+  [29801, { name: "Amulet of rancour", boss: "Araxxor", varp: "total_araxxor_kills", minKc: 150, points: 600, gp: 75_000_000 }],
+  [26370, { name: "Ancient hilt", boss: "Nex", varp: "total_nex_kills", minKc: 150, points: 600, gp: 75_000_000 }],
+  [26372, { name: "Nihil horn", boss: "Nex", varp: "total_nex_kills", minKc: 150, points: 600, gp: 75_000_000 }],
+  [24511, { name: "Harmonised orb", boss: "The Nightmare", varp: "total_nightmare_kills", minKc: 150, points: 600, gp: 75_000_000 }],
+  [24514, { name: "Volatile orb", boss: "The Nightmare", varp: "total_nightmare_kills", minKc: 150, points: 600, gp: 75_000_000 }],
+  [24517, { name: "Eldritch orb", boss: "The Nightmare", varp: "total_nightmare_kills", minKc: 150, points: 600, gp: 75_000_000 }],
+
+  // Mega Tier: 200 KC | 1,000 pts + 200M GP
+  [12819, { name: "Elysian sigil", boss: "Corporeal Beast", varp: "total_corp_kills", minKc: 200, points: 1000, gp: 200_000_000 }],
+  [12827, { name: "Arcane sigil", boss: "Corporeal Beast", varp: "total_corp_kills", minKc: 200, points: 1000, gp: 200_000_000 }],
+  [12823, { name: "Spectral sigil", boss: "Corporeal Beast", varp: "total_corp_kills", minKc: 200, points: 1000, gp: 200_000_000 }],
+]);
+
 let api = null;
+const craftHooks = { getBossKc: null };
 
 function pluginManager() {
   try {
@@ -102,6 +143,29 @@ function isEnabled() {
     if (typeof configured === "boolean") return configured;
   }
   return process.env.NODE_TEST_CONTEXT === undefined;
+}
+
+function isCraftingEnabled() {
+  if (!isEnabled()) return false;
+  const pm = pluginManager();
+  if (pm && typeof pm.getPluginConfig === "function") {
+    const configured = pm.getPluginConfig(CRAFT_SWITCH, undefined);
+    if (typeof configured === "boolean") return configured;
+  }
+  return process.env.NODE_TEST_CONTEXT === undefined;
+}
+
+function isBot(player) {
+  return !player || player.isBot === true || player.isPlayerBot === true ||
+    (typeof player.isPlayerBot === "function" && player.isPlayerBot()) ||
+    (typeof player.getAttribute === "function" && Boolean(player.getAttribute("bot:isBot")));
+}
+
+function isCraftedItem(item) {
+  if (!item) return false;
+  if (typeof item.isUntradeable === "function" && item.isUntradeable()) return true;
+  if (typeof item.getMetaValue === "function" && item.getMetaValue(CRAFTED_META_KEY) === true) return true;
+  return false;
 }
 
 function getPoints(player) {
@@ -159,6 +223,10 @@ function grindSlot(player, slot, itemId) {
     player.sendMessage("You do not have a " + info.name + " in your inventory.");
     return { ground: 0, points: 0 };
   }
+  if (isCraftedItem(items[resolvedSlot])) {
+    player.sendMessage("[Unique Grinder] Untradeable or grinder-crafted items cannot be ground back into points.");
+    return { ground: 0, points: 0 };
+  }
   deleteOneFromSlot(player, resolvedSlot, info.id);
   refreshInventory(player);
   const total = setPoints(player, getPoints(player) + info.points);
@@ -177,7 +245,7 @@ function grindAllInInventory(player) {
   const slotsToRemove = [];
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
-    if (!it) continue;
+    if (!it || isCraftedItem(it)) continue;
     const id = it.getId?.() ?? -1;
     const info = getGrindInfo(id);
     if (!info) continue;
@@ -252,6 +320,114 @@ function buyBoxes(player, rawQty = 1) {
   return { bought: qty, remaining };
 }
 
+
+function getBossKcForRecipe(player, recipe) {
+  if (craftHooks.getBossKc) return Math.max(0, Math.floor(Number(craftHooks.getBossKc(player, recipe)) || 0));
+  try {
+    const varpId = api?.core?.CacheDefinitions?.getVarpId?.(recipe.varp);
+    if (Number.isInteger(varpId) && typeof player.getVarpValue === "function") {
+      return Math.max(0, Math.floor(Number(player.getVarpValue(varpId)) || 0));
+    }
+  } catch { /* mock */ }
+  return 0;
+}
+
+function findCraftRecipe(query) {
+  const raw = String(query ?? "").trim();
+  if (!raw) return null;
+  const num = Number(raw);
+  if (Number.isInteger(num) && CRAFTABLE_UNIQUES.has(num)) {
+    return { id: num, ...CRAFTABLE_UNIQUES.get(num) };
+  }
+  const lower = raw.toLowerCase();
+  for (const [id, r] of CRAFTABLE_UNIQUES.entries()) {
+    if (r.name.toLowerCase() === lower || r.name.toLowerCase().includes(lower)) {
+      return { id, ...r };
+    }
+  }
+  return null;
+}
+
+function takeGpFromInventory(player, gpCost) {
+  const inv = player.getInventory();
+  const coins = Number(inv.getAmount?.(COINS_ID) ?? 0);
+  const tokens = Number(inv.getAmount?.(PLATINUM_TOKEN_ID) ?? 0);
+  const totalGp = coins + tokens * 1000;
+  if (totalGp < gpCost) return false;
+  const coinsUsed = Math.min(coins, gpCost);
+  const remGp = gpCost - coinsUsed;
+  const tokensNeeded = Math.ceil(remGp / 1000);
+  if (tokensNeeded > tokens) return false;
+  if (coinsUsed > 0) inv.delete(COINS_ID, coinsUsed);
+  if (tokensNeeded > 0) {
+    inv.delete(PLATINUM_TOKEN_ID, tokensNeeded);
+    const change = tokensNeeded * 1000 - remGp;
+    if (change > 0) inv.add(COINS_ID, change);
+  }
+  return true;
+}
+
+function craftUnique(player, query) {
+  if (!isCraftingEnabled()) {
+    player.sendMessage("[Unique Grinder] Targeted unique crafting is currently disabled.");
+    return { ok: false, reason: "disabled" };
+  }
+  if (!player || isBot(player)) return { ok: false, reason: "bot-excluded" };
+  const recipe = findCraftRecipe(query);
+  if (!recipe) {
+    player.sendMessage("[Unique Grinder] Unknown craftable unique. Use ::grinder craft to view recipes.");
+    return { ok: false, reason: "unknown-recipe" };
+  }
+  const kc = getBossKcForRecipe(player, recipe);
+  if (kc < recipe.minKc) {
+    player.sendMessage(
+      "[Unique Grinder] You need at least " + recipe.minKc + " " + recipe.boss + " kills to craft " + recipe.name + " (you have " + kc + " KC)."
+    );
+    return { ok: false, reason: "insufficient-kc", kc, required: recipe.minKc };
+  }
+  const pts = getPoints(player);
+  if (pts < recipe.points) {
+    player.sendMessage(
+      "[Unique Grinder] You need " + recipe.points + " Grinder Points to craft " + recipe.name + " (you have " + pts + " pts)."
+    );
+    return { ok: false, reason: "insufficient-points" };
+  }
+  const inv = player.getInventory();
+  if ((inv.getFreeSlots?.() ?? 0) < 1) {
+    player.sendMessage("[Unique Grinder] You need at least 1 free inventory slot to craft " + recipe.name + ".");
+    return { ok: false, reason: "no-space" };
+  }
+  if (!takeGpFromInventory(player, recipe.gp)) {
+    player.sendMessage(
+      "[Unique Grinder] You need " + Math.round(recipe.gp / 1_000_000) + "M GP (coins or platinum tokens in inventory) to craft " + recipe.name + "."
+    );
+    return { ok: false, reason: "insufficient-gp" };
+  }
+
+  const remaining = setPoints(player, pts - recipe.points);
+  const { Item } = api.core;
+  const untradeableKey = Item?.UNTRADEABLE_META ?? "untradeable";
+  const crafted = new Item(recipe.id, 1);
+  if (typeof crafted.setMetaValue === "function") {
+    crafted.setMetaValue(untradeableKey, true);
+    crafted.setMetaValue(CRAFTED_META_KEY, true);
+  }
+  inv.addItem(crafted);
+  refreshInventory(player);
+  player.sendMessage(
+    "<col=00ffff>[Unique Grinder]</col> Crafted an <col=ffff00>untradeable " + recipe.name + "</col> for " +
+    recipe.points + " pts + " + Math.round(recipe.gp / 1_000_000) + "M GP! (Remaining: " + remaining + " pts; cannot be traded, sold to shops, or ground.)"
+  );
+  return { ok: true, item: crafted, recipe, remaining };
+}
+
+function sendCraftList(player) {
+  player.sendMessage("<col=00ffff>[Unique Grinder — Targeted Crafting (Untradeable)]</col> Usage: ::grinder craft <name or id>");
+  player.sendMessage("Mid Tier (100 KC | 350 pts + 25M GP): Zulrah fangs/visage, Cerb crystals, GWD hilts, Skeletal visage, Venator shard.");
+  player.sendMessage("High Tier (150 KC | 600 pts + 75M GP): Hydra's claw, Amulet of rancour, Ancient hilt, Nihil horn, Nightmare orbs.");
+  player.sendMessage("Mega Tier (200 KC | 1,000 pts + 200M GP): Elysian sigil, Arcane sigil, Spectral sigil.");
+}
+
 function sendStatus(player) {
   const pts = getPoints(player);
   const affordable = Math.floor(pts / BOX_COST);
@@ -305,6 +481,12 @@ module.exports = {
   name: "ValDuplicateUniqueGrinder",
   description: "Duplicate Unique Grinder item sink: trade duplicate boss uniques for points to buy Boss mystery boxes.",
   config: {
+    [CRAFT_SWITCH]: {
+      type: "boolean",
+      label: "Enable Unique Grinder Targeted Crafting (Gold Sink)",
+      defaultText: "On for Val's live server when unset; off under node --test",
+      help: "Lets players spend Grinder Points + 25M-200M GP + 100-200 boss KC to craft an untradeable chosen boss unique (cannot be traded, sold to shops, or re-ground).",
+    },
     [SWITCH]: {
       type: "boolean",
       label: "Enable Duplicate Unique Grinder",
@@ -314,6 +496,13 @@ module.exports = {
   },
   // Exported for targeted tests
   SWITCH,
+  CRAFT_SWITCH,
+  CRAFTED_META_KEY,
+  CRAFTABLE_UNIQUES,
+  isCraftingEnabled,
+  isCraftedItem,
+  craftUnique,
+  findCraftRecipe,
   NPC_ID,
   NPC_NAME,
   BOSS_MYSTERY_BOX_ID,
@@ -326,6 +515,11 @@ module.exports = {
   grindSlot,
   grindAllInInventory,
   buyBoxes,
+  _test: {
+    attach(pluginApi) { api = pluginApi; },
+    setCraftHooks(next) { Object.assign(craftHooks, next); },
+    resetCraftHooks() { craftHooks.getBossKc = null; },
+  },
   register(pluginApi) {
     api = pluginApi;
     api.persistAttribute(POINTS_ATTRIBUTE, 0);
@@ -350,6 +544,10 @@ module.exports = {
         buyBoxes(player, parts[2] ? Number(parts[2]) : 1);
       } else if (sub === "list") {
         sendList(player);
+      } else if (sub === "craft" || sub === "forge") {
+        const query = (parts ?? []).slice(2).join(" ").trim();
+        if (!query) sendCraftList(player);
+        else craftUnique(player, query);
       } else {
         sendStatus(player);
       }

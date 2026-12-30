@@ -248,3 +248,58 @@ test("::grinder through real PluginManager command dispatch reports points", asy
   assert.equal(PluginManager.emitCommand({ player: p, raw: "grinder", base: "grinder", parts: ["grinder"], handled: false }), true);
   assert.ok(p.messages.some((m) => m.includes("[Unique Grinder]") && m.includes("Points:")), p.messages.join(" | "));
 });
+
+test("Unique Grinder targeted crafting: config, KC/points/GP gates, untradeable output, cannot sell to shops or re-grind", () => {
+  const { validateDeclaration } = require("../dist/game/definition/WorldSettingDeclarations");
+  const { Item } = require("../dist/game/model/Item");
+  assert.deepEqual(validateDeclaration(Grinder.CRAFT_SWITCH, Grinder.config[Grinder.CRAFT_SWITCH]), []);
+
+  PluginManager.getPluginConfig = (k) => (k === Grinder.SWITCH || k === Grinder.CRAFT_SWITCH ? true : undefined);
+  Grinder._test.attach({ core: { Item }, emitCustomEvent: () => {} });
+
+  const attrs = { "val:grinderPoints": 1500 };
+  const msgs = [];
+  const items = [new Item(995, 300_000_000)];
+  const inv = {
+    getItems: () => items,
+    getFreeSlots: () => 28 - items.length,
+    getAmount: (id) => items.filter((i) => i && i.getId() === id).reduce((s, i) => s + i.getAmount(), 0),
+    delete: (id, amt) => {
+      const idx = items.findIndex((i) => i && i.getId() === id);
+      if (idx >= 0) {
+        items[idx] = new Item(id, items[idx].getAmount() - amt);
+        if (items[idx].getAmount() <= 0) items.splice(idx, 1);
+      }
+    },
+    add: (id, amt) => items.push(new Item(id, amt)),
+    addItem: (it) => items.push(it),
+    refreshItems: () => {},
+  };
+  const player = {
+    getAttribute: (k) => attrs[k],
+    setAttribute: (k, v) => { attrs[k] = v; },
+    getInventory: () => inv,
+    sendMessage: (m) => msgs.push(String(m)),
+  };
+
+  // Insufficient KC blocked (Elysian sigil requires 200 Corp KC)
+  Grinder._test.setCraftHooks({ getBossKc: () => 50 });
+  const lowKc = Grinder.craftUnique(player, "Elysian sigil");
+  assert.equal(lowKc.ok, false);
+  assert.equal(lowKc.reason, "insufficient-kc");
+
+  // Meet 200 KC -> crafts untradeable Elysian sigil for 1000 pts + 200M GP
+  Grinder._test.setCraftHooks({ getBossKc: () => 200 });
+  const craftedRes = Grinder.craftUnique(player, "Elysian sigil");
+  assert.equal(craftedRes.ok, true);
+  assert.equal(attrs["val:grinderPoints"], 500, "spent 1000 pts");
+  assert.equal(inv.getAmount(995), 100_000_000, "spent 200M GP gold sink");
+  assert.equal(craftedRes.item.isUntradeable(), true, "crafted item is untradeable");
+  assert.equal(craftedRes.item.isSellable(), false, "crafted item cannot be sold to any shop");
+  assert.equal(craftedRes.item.isTradeable(), false, "crafted item cannot be traded");
+
+  // Crafted item CANNOT be ground back into Grinder Points
+  const regrind = Grinder.grindAllInInventory(player);
+  assert.equal(regrind.ground, 0, "crafted item cannot be ground back for profit");
+  Grinder._test.resetCraftHooks();
+});
