@@ -1020,3 +1020,86 @@ test("Boss Rush excludes bots from wave rewards while allowing human teammates t
   assert.equal(run.potsByUser.get("humanval").gp, 250_000);
   assert.equal(run.potsByUser.get("botmate").gp, 0, "bot excluded from rewards");
 });
+
+test("Boss Rush signature attacks: config declaration, switch gating, all 20 bosses covered, dodgeable tiles & prayer check", () => {
+  // Zero PluginManager warnings for Val:bossRushSignatures
+  const decl = BossRush.config[BossRush.SIGNATURE_SWITCH];
+  assert.ok(decl, "config declaration exists for Val:bossRushSignatures");
+  assert.deepEqual(validateDeclaration(BossRush.SIGNATURE_SWITCH, decl), []);
+
+  // Switch gating: OFF under node --test when unset; explicit boolean wins
+  PluginManager.getPluginConfig = (k) => (k === BossRush.SWITCH ? true : undefined);
+  assert.equal(BossRush.isSignaturesEnabled(), false);
+  PluginManager.getPluginConfig = (k) => (k === BossRush.SWITCH || k === BossRush.SIGNATURE_SWITCH ? true : undefined);
+  assert.equal(BossRush.isSignaturesEnabled(), true);
+  PluginManager.getPluginConfig = (k) => (k === BossRush.SWITCH ? true : k === BossRush.SIGNATURE_SWITCH ? false : undefined);
+  assert.equal(BossRush.isSignaturesEnabled(), false);
+
+  // All 10 Hard bosses (50061..50070) and all 10 Normal bosses (50030..50039) have signature definitions
+  for (const boss of [...BossRush.WAVE_ROSTER, ...BossRush.HARD_WAVE_ROSTER]) {
+    const list = BossRush.BOSS_SIGNATURE_ATTACKS[boss.id];
+    assert.ok(Array.isArray(list) && list.length >= 1, "missing signature for " + boss.name);
+    for (const s of list) {
+      assert.ok(s.anim > 0, "anim set for " + s.name);
+      assert.ok(s.sound > 0, "sound set for " + s.name);
+      assert.ok(s.windupTicks >= 2, "windupTicks >= 2 for " + s.name);
+    }
+  }
+
+  // Test tile_aoe dodge vs hit on Hard Vorkath (50061)
+  PluginManager.getPluginConfig = (k) => (k === BossRush.SWITCH || k === BossRush.SIGNATURE_SWITCH ? true : undefined);
+  const hubLoc = { x: BossRush.HUB_SPAWN.x, y: BossRush.HUB_SPAWN.y, z: 0 };
+  const pStay = makeFakePlayer("Stayer", { loc: hubLoc });
+  const pDodge = makeFakePlayer("Dodger", { loc: hubLoc });
+  let stayDmg = 0;
+  let dodgeDmg = 0;
+  pStay.decrementHealth = (d) => { stayDmg += d; };
+  pDodge.decrementHealth = (d) => { dodgeDmg += d; };
+
+  const fakeApi = makeFakeApi([pStay, pDodge]);
+  const spawned = [];
+  const areas = [];
+  const scheduled = [];
+  BossRush._test.attach(fakeApi);
+  BossRush._test.setRng(() => 0); // pick first signature (High-Arc Fireball, cross)
+  BossRush._test.setHooks({
+    spawnObject: () => {},
+    createArea: makeFakeAreaFactory(areas),
+    spawnNpc: makeFakeNpcSpawner(spawned),
+    scheduleTask: (_ticks, fn) => scheduled.push(fn),
+  });
+
+  BossRush.inviteToParty(pStay, pDodge);
+  BossRush.acceptInvite(pDodge);
+  const { run } = BossRush.startRun(pStay, { hardMode: true });
+  const vorkathDef = BossRush.HARD_WAVE_ROSTER[0];
+  const res = BossRush.triggerSignatureAttack(run, spawned[0], vorkathDef, pStay);
+  assert.equal(res.kind, "tile_aoe");
+  assert.ok(res.markedTiles.length >= 5);
+
+  // pDodge steps far away before wind-up resolves; pStay stays on marked tile
+  pDodge.moveTo({ getX: () => 50, getY: () => 50, getZ: () => 0 });
+  assert.equal(scheduled.length, 1);
+  scheduled[0]();
+  assert.ok(stayDmg > 0, "player standing on marked tile takes damage");
+  assert.equal(dodgeDmg, 0, "player who stepped off marked tile takes 0 damage");
+
+  // Test prayer_check on Hard Cerberus (50063, Summoned Souls -> RANGED)
+  BossRush._test.setRng(() => 0.9); // pick second signature (Summoned Souls, prayer_check RANGED)
+  scheduled.length = 0;
+  let prayDmg = 0;
+  pStay.decrementHealth = (d) => { prayDmg += d; };
+  pStay.isProtectingStyle = (style) => style === "RANGED";
+  const cerbDef = BossRush.HARD_WAVE_ROSTER[2];
+  const pRes = BossRush.triggerSignatureAttack(run, spawned[0], cerbDef, pStay);
+  assert.equal(pRes.kind, "prayer_check");
+  scheduled[0]();
+  assert.equal(prayDmg, 0, "correct protection prayer blocks signature damage");
+
+  // Without prayer -> takes damage
+  scheduled.length = 0;
+  pStay.isProtectingStyle = () => false;
+  BossRush.triggerSignatureAttack(run, spawned[0], cerbDef, pStay);
+  scheduled[0]();
+  assert.ok(prayDmg > 0, "missing protection prayer takes signature damage");
+});

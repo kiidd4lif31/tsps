@@ -25,6 +25,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const SWITCH = "Val:bossRush";
+const SIGNATURE_SWITCH = "Val:bossRushSignatures";
 const ATTRIBUTE_KEY = "val:bossRush";
 const DEFINITION_SOURCE = "val-boss-rush";
 const NO_RETREAT_FLAG = "combat:no-retreat";
@@ -370,6 +371,85 @@ const HARD_WAVE_ROSTER = Object.freeze([
 const ALL_ROSTER = Object.freeze([...WAVE_ROSTER, ...HARD_WAVE_ROSTER]);
 
 const ROSTER_IDS = new Set(ALL_ROSTER.map((b) => b.id));
+/**
+ * Signature attacks for all 20 Boss Rush bosses (10 Hard + 10 Normal).
+ * Uses real OSRS animations, projectiles, tile graphics, and sound effects sized for the arena.
+ */
+const BOSS_SIGNATURE_ATTACKS = Object.freeze({
+  // ---- Hard Mode (50061..50070) ----
+  50061: Object.freeze([
+    { name: "High-Arc Fireball", kind: "tile_aoe", pattern: "cross", anim: 7960, projectile: 1481, warnGfx: 157, impactGfx: 157, sound: 156, windupTicks: 3, damageScale: 1.15, telegraph: "Vorkath rears back for a massive fireball! Move!" },
+    { name: "Acid Rain", kind: "tile_aoe", pattern: "ring", anim: 7957, warnGfx: 1483, impactGfx: 1483, sound: 156, windupTicks: 3, damageScale: 0.9, telegraph: "Acid pools splatter around you! Step clear!" },
+  ]),
+  50062: Object.freeze([
+    { name: "Toxic Venom Clouds", kind: "tile_aoe", pattern: "ring", anim: 5069, projectile: 1045, warnGfx: 1045, impactGfx: 1045, sound: 156, windupTicks: 3, damageScale: 0.95, telegraph: "Zulrah spits venom clouds! Move off the marked tiles!" },
+    { name: "Jad-Phase Magic Surge", kind: "prayer_check", style: "MAGIC", anim: 5069, projectile: 1046, impactGfx: 1046, sound: 156, windupTicks: 2, damageScale: 1.1, telegraph: "Zulrah charges a massive Magic surge! Pray Magic!" },
+  ]),
+  50063: Object.freeze([
+    { name: "Lava Pools", kind: "tile_aoe", pattern: "cross", anim: 4493, warnGfx: 1246, impactGfx: 1247, sound: 156, windupTicks: 3, damageScale: 1.05, telegraph: "Grrrrrrrrrrrrrr! Lava erupts beneath you!" },
+    { name: "Summoned Souls", kind: "prayer_check", style: "RANGED", anim: 4494, projectile: 1245, impactGfx: 1245, sound: 156, windupTicks: 2, damageScale: 1.1, telegraph: "Aaarrrooooooo! Pray Ranged against the soul volley!" },
+  ]),
+  50064: Object.freeze([
+    { name: "Poison Globules", kind: "tile_aoe", pattern: "ring", anim: 8234, projectile: 1644, warnGfx: 1645, impactGfx: 1645, sound: 156, windupTicks: 3, damageScale: 0.95, telegraph: "Hydra launches poison globules! Step aside!" },
+    { name: "Lightning Surge", kind: "tile_aoe", pattern: "line", anim: 8236, warnGfx: 1666, impactGfx: 1666, sound: 156, windupTicks: 3, damageScale: 1.05, telegraph: "Lightning crackles across the floor!" },
+  ]),
+  50065: Object.freeze([
+    { name: "Corrupted Spikes", kind: "tile_aoe", pattern: "cross", anim: 9920, warnGfx: 2335, impactGfx: 2335, sound: 156, windupTicks: 3, damageScale: 1.05, telegraph: "Spikes erupt from the arena floor! Dodge!" },
+    { name: "Corruption Smite", kind: "prayer_check", style: "MAGIC", anim: 9918, projectile: 2327, impactGfx: 2328, sound: 156, windupTicks: 2, damageScale: 1.1, telegraph: "Phantom Muspah channels Magic corruption! Pray Magic!" },
+  ]),
+  50066: Object.freeze([
+    { name: "Acidic Cleave", kind: "tile_aoe", pattern: "cross", anim: 11478, warnGfx: 2926, impactGfx: 2926, sound: 156, windupTicks: 3, damageScale: 1.05, telegraph: "Araxxor winds up an acidic cleave! Move!" },
+    { name: "Venomous Web Burst", kind: "tile_aoe", pattern: "ring", anim: 11477, projectile: 2925, warnGfx: 2926, impactGfx: 2926, sound: 156, windupTicks: 3, damageScale: 0.95, telegraph: "Venomous webs blanket the ground!" },
+  ]),
+  50067: Object.freeze([
+    { name: "Freezing Vent Slam", kind: "nova", radius: 2, anim: 10176, warnGfx: 2433, impactGfx: 2433, sound: 156, windupTicks: 3, damageScale: 1.1, telegraph: "Duke Sucellus inhales frost! Step back!" },
+    { name: "Glacial Gaze", kind: "tile_aoe", pattern: "single", anim: 10177, projectile: 2434, warnGfx: 2435, impactGfx: 2435, sound: 156, windupTicks: 3, damageScale: 1.15, telegraph: "Duke's gaze locks onto your tile! Move!" },
+  ]),
+  50068: Object.freeze([
+    { name: "Boulder Barrage", kind: "tile_aoe", pattern: "ring", anim: 10281, warnGfx: 2490, impactGfx: 2490, sound: 156, windupTicks: 3, damageScale: 1.0, telegraph: "Falling boulders! Dodge the marked tiles!" },
+    { name: "Abyssal Volley", kind: "prayer_check", style: "RANGED", anim: 10281, projectile: 2487, impactGfx: 2488, sound: 156, windupTicks: 2, damageScale: 1.1, telegraph: "The Leviathan fires a piercing Ranged orb! Pray Ranged!" },
+  ]),
+  50069: Object.freeze([
+    { name: "Shadow Smash", kind: "tile_aoe", pattern: "cross", anim: 9189, warnGfx: 383, impactGfx: 383, sound: 156, windupTicks: 3, damageScale: 1.1, telegraph: "Fear the Shadow! Step off the dark tiles!" },
+    { name: "Ice Prison", kind: "prayer_check", style: "MAGIC", anim: 9188, projectile: 1997, impactGfx: 369, sound: 156, windupTicks: 2, damageScale: 1.15, telegraph: "Die now, in a prison of ice! Pray Magic!" },
+  ]),
+  50070: Object.freeze([
+    { name: "Grasping Claws", kind: "tile_aoe", pattern: "ring", anim: 8598, warnGfx: 1767, impactGfx: 1767, sound: 156, windupTicks: 3, damageScale: 1.15, telegraph: "Darkness erupts beneath your feet! Move!" },
+    { name: "Curse of Ash", kind: "prayer_check", style: "MAGIC", anim: 8595, projectile: 1764, impactGfx: 1765, sound: 156, windupTicks: 2, damageScale: 1.15, telegraph: "The Nightmare unleashes cursed Magic! Pray Magic!" },
+  ]),
+  // ---- Normal Mode (50030..50039) ----
+  50030: Object.freeze([
+    { name: "Burrow Tremor", kind: "nova", radius: 2, anim: 3312, warnGfx: 157, impactGfx: 157, sound: 156, windupTicks: 3, damageScale: 0.95, telegraph: "The Giant Mole shakes the earth! Step back!" },
+  ]),
+  50031: Object.freeze([
+    { name: "Dragonfire Carpet", kind: "tile_aoe", pattern: "line", anim: 81, projectile: 393, warnGfx: 157, impactGfx: 157, sound: 156, windupTicks: 3, damageScale: 1.0, telegraph: "King Black Dragon scorches a line of tiles!" },
+  ]),
+  50032: Object.freeze([
+    { name: "Sticky Web Slam", kind: "tile_aoe", pattern: "single", anim: 4410, projectile: 1686, warnGfx: 1687, impactGfx: 1687, sound: 156, windupTicks: 3, damageScale: 0.95, telegraph: "Sarachnis hurls a heavy web at your tile! Move!" },
+  ]),
+  50033: Object.freeze([
+    { name: "Discordant Blast", kind: "tile_aoe", pattern: "ring", anim: 3146, projectile: 557, warnGfx: 157, impactGfx: 157, sound: 156, windupTicks: 3, damageScale: 0.95, telegraph: "Chaotic energy crackles around you!" },
+  ]),
+  50034: Object.freeze([
+    { name: "Tail Quake", kind: "nova", radius: 2, anim: 2853, warnGfx: 157, impactGfx: 157, sound: 156, windupTicks: 3, damageScale: 1.0, telegraph: "Dagannoth Rex winds up a massive tail slam! Step back!" },
+  ]),
+  50035: Object.freeze([
+    { name: "Vengeance Bolt", kind: "prayer_check", style: "MAGIC", anim: 6240, projectile: 280, impactGfx: 281, sound: 156, windupTicks: 2, damageScale: 1.05, telegraph: "Kalphite Queen charges a Magic bolt! Pray Magic!" },
+  ]),
+  50036: Object.freeze([
+    { name: "Saradomin's Lightning", kind: "tile_aoe", pattern: "cross", anim: 6970, warnGfx: 1221, impactGfx: 1221, sound: 156, windupTicks: 3, damageScale: 1.05, telegraph: "Saradomin lend me strength! Dodge the lightning!" },
+  ]),
+  50037: Object.freeze([
+    { name: "Zamorakian Smash", kind: "prayer_check", style: "MELEE", anim: 6948, impactGfx: 1225, sound: 156, windupTicks: 2, damageScale: 1.1, telegraph: "YARRRRRRR! Pray Melee against K'ril's smash!" },
+  ]),
+  50038: Object.freeze([
+    { name: "Bandos Ground Slam", kind: "nova", radius: 2, anim: 7021, warnGfx: 1202, impactGfx: 1202, sound: 156, windupTicks: 3, damageScale: 1.05, telegraph: "Split their skulls! Step back from Graardor!" },
+  ]),
+  50039: Object.freeze([
+    { name: "Dark Core Splash", kind: "tile_aoe", pattern: "cross", anim: 1680, projectile: 315, warnGfx: 317, impactGfx: 317, sound: 156, windupTicks: 3, damageScale: 1.1, telegraph: "The Corporeal Beast launches a dark energy splash! Move!" },
+  ]),
+});
+
 
 // ---- Module State --------------------------------------------------------------------------------
 
@@ -400,6 +480,7 @@ const hooks = {
   spawnObject: null,
   deliverCoins: null,
   deliverItem: null,
+  scheduleTask: null,
 };
 
 // ---- Core & Switch Helpers -----------------------------------------------------------------------
@@ -420,6 +501,16 @@ function isEnabled() {
   const pm = pluginManager();
   if (pm && typeof pm.getPluginConfig === "function") {
     const configured = pm.getPluginConfig(SWITCH, undefined);
+    if (typeof configured === "boolean") return configured;
+  }
+  return process.env.NODE_TEST_CONTEXT === undefined;
+}
+
+function isSignaturesEnabled() {
+  if (!isEnabled()) return false;
+  const pm = pluginManager();
+  if (pm && typeof pm.getPluginConfig === "function") {
+    const configured = pm.getPluginConfig(SIGNATURE_SWITCH, undefined);
     if (typeof configured === "boolean") return configured;
   }
   return process.env.NODE_TEST_CONTEXT === undefined;
@@ -1017,6 +1108,18 @@ function createBossCombatMethod(bossDef) {
           }
         }
       }
+      if (meta && isSignaturesEnabled()) {
+        const run = findRunById(meta.runId);
+        const cadence = run && (run.hardMode || run.currentWave > WAVE_ROSTER.length) ? 3 : 4;
+        if (run && meta.attackCount % cadence === 0) {
+          const sigRes = triggerSignatureAttack(run, npc, bossDef, target);
+          if (sigRes) {
+            this.currentAttack = null;
+            this.hitDelay = 0;
+            return;
+          }
+        }
+      }
       const attack = pickAttack(bossDef.attacks);
       this.currentAttack = attack;
       this.hitDelay = 0;
@@ -1041,6 +1144,7 @@ function createBossCombatMethod(bossDef) {
     }
 
     hits(npc, target) {
+      if (!this.currentAttack) return [];
       const meta = npc?.__valBossRush;
       const maxHit = meta?.scaledMaxHit ?? bossDef.baseMaxHit;
       const delay = this.hitDelay || 0;
@@ -1049,6 +1153,216 @@ function createBossCombatMethod(bossDef) {
       return [hit];
     }
   };
+}
+
+
+function computeSignatureTiles(sig, npc, players) {
+  const tiles = [];
+  const seen = new Set();
+  const pushTile = (x, y, z) => {
+    const k = x + "," + y + "," + z;
+    if (!seen.has(k)) {
+      seen.add(k);
+      tiles.push(locationOf(x, y, z));
+    }
+  };
+
+  if (sig.kind === "nova") {
+    const loc = npc?.getLocation?.();
+    if (!loc) return tiles;
+    const cx = loc.getX();
+    const cy = loc.getY();
+    const cz = loc.getZ?.() ?? 0;
+    const r = Math.max(1, Math.min(3, sig.radius || 2));
+    for (let dx = -r; dx <= r; dx++) {
+      for (let dy = -r; dy <= r; dy++) {
+        if (dx === 0 && dy === 0) continue;
+        if (Math.abs(dx) + Math.abs(dy) <= r + 1) pushTile(cx + dx, cy + dy, cz);
+      }
+    }
+    return tiles;
+  }
+
+  for (const p of players) {
+    const loc = p?.getLocation?.();
+    if (!loc) continue;
+    const px = loc.getX();
+    const py = loc.getY();
+    const pz = loc.getZ?.() ?? 0;
+    if (sig.pattern === "single") {
+      pushTile(px, py, pz);
+    } else if (sig.pattern === "line") {
+      pushTile(px, py, pz);
+      pushTile(px - 1, py, pz);
+      pushTile(px + 1, py, pz);
+    } else if (sig.pattern === "ring") {
+      pushTile(px, py, pz);
+      pushTile(px - 1, py - 1, pz);
+      pushTile(px + 1, py - 1, pz);
+      pushTile(px - 1, py + 1, pz);
+      pushTile(px + 1, py + 1, pz);
+    } else {
+      // cross (default): center + 4 cardinal tiles
+      pushTile(px, py, pz);
+      pushTile(px + 1, py, pz);
+      pushTile(px - 1, py, pz);
+      pushTile(px, py + 1, pz);
+      pushTile(px, py - 1, pz);
+    }
+  }
+  return tiles;
+}
+
+function sendTileGraphicToPlayers(players, tile, gfxId) {
+  if (!gfxId || !tile) return;
+  const Graphic = getCore()?.Graphic;
+  const gfx = Graphic ? new Graphic(gfxId) : { id: gfxId };
+  for (const p of players) {
+    try { p?.getPacketSender?.()?.sendGraphic?.(gfx, tile); } catch { /* mock */ }
+  }
+}
+
+function sendSoundToPlayers(players, soundId) {
+  if (!soundId) return;
+  for (const p of players) {
+    try { p?.getPacketSender?.()?.sendSoundEffect?.(soundId, 1, 0); } catch { /* mock */ }
+  }
+}
+
+function playerProtectsStyle(player, style) {
+  if (!player || !style) return false;
+  try {
+    const PrayerHandler = getCore()?.PrayerHandler;
+    if (PrayerHandler && typeof PrayerHandler.isActivated === "function") {
+      if (style === "MELEE") return Boolean(PrayerHandler.isActivated(player, PrayerHandler.PROTECT_FROM_MELEE));
+      if (style === "RANGED") return Boolean(PrayerHandler.isActivated(player, PrayerHandler.PROTECT_FROM_MISSILES));
+      if (style === "MAGIC") return Boolean(PrayerHandler.isActivated(player, PrayerHandler.PROTECT_FROM_MAGIC));
+    }
+  } catch { /* mock */ }
+  if (typeof player.isProtectingStyle === "function") {
+    return Boolean(player.isProtectingStyle(style));
+  }
+  return false;
+}
+
+function applySignatureDamage(player, damage) {
+  const dmg = Math.max(0, Math.floor(damage));
+  if (dmg <= 0 || !player || player.isDying?.()) return 0;
+  try {
+    const c = getCore();
+    if (typeof player.getCombat === "function" && c?.HitDamage && c?.HitMask) {
+      player.getCombat()?.getHitQueue?.()?.addPendingDamage?.(new c.HitDamage(dmg, c.HitMask.RED));
+      return dmg;
+    }
+  } catch { /* mock */ }
+  if (typeof player.decrementHealth === "function") {
+    player.decrementHealth(dmg);
+    return dmg;
+  }
+  return dmg;
+}
+
+function scheduleBossRushTicks(ticks, fn) {
+  if (hooks.scheduleTask) {
+    hooks.scheduleTask(ticks, fn);
+    return;
+  }
+  const c = getCore();
+  if (c?.Task && c?.TaskManager?.submit) {
+    const DelayTask = class extends c.Task {
+      constructor() { super(Math.max(1, ticks), false); }
+      execute() {
+        try { fn(); } finally { this.stop(); }
+      }
+    };
+    c.TaskManager.submit(new DelayTask());
+    return;
+  }
+  const timer = setTimeout(fn, Math.max(1, ticks) * 600);
+  if (typeof timer.unref === "function") timer.unref();
+}
+
+function triggerSignatureAttack(run, npc, bossDef, target) {
+  const list = BOSS_SIGNATURE_ATTACKS[bossDef.id];
+  if (!list || list.length === 0) return null;
+  const sig = list[Math.floor(rngFn() * list.length)] ?? list[0];
+  const alive = run.players.filter((p) => p && !p.isDying?.() && (p.getHitpoints?.() ?? 1) > 0);
+  if (alive.length === 0) return null;
+
+  const Animation = getCore()?.Animation;
+  if (sig.anim) {
+    try { npc.performAnimation?.(Animation ? new Animation(sig.anim) : { id: sig.anim }); } catch { /* mock */ }
+  }
+  if (sig.telegraph) {
+    try { npc.forceChat?.(sig.telegraph); } catch { /* mock */ }
+    for (const p of alive) tell(p, "<col=ff3300>[Boss Rush — " + bossDef.short + "]</col> " + sig.telegraph);
+  }
+  sendSoundToPlayers(alive, sig.sound);
+
+  const meta = npc.__valBossRush || {};
+  const maxHit = Math.max(5, Math.round((meta.scaledMaxHit ?? bossDef.baseMaxHit) * (sig.damageScale ?? 1.0)));
+
+  if (sig.kind === "prayer_check") {
+    const chosenTarget = alive.includes(target) ? target : alive[0];
+    const Projectile = getCore()?.Projectile;
+    if (sig.projectile && Projectile?.createProjectile && chosenTarget) {
+      try {
+        Projectile.createProjectile(npc, chosenTarget, sig.projectile, 35, 65, 43, 31).sendProjectile();
+      } catch { /* mock */ }
+    }
+    const result = { sig, kind: "prayer_check", target: chosenTarget, resolved: false, damageDealt: 0 };
+    scheduleBossRushTicks(sig.windupTicks || 2, () => {
+      if (run.ended || run.phase !== "fighting" || run.bossNpc !== npc) return;
+      if (!run.players.includes(chosenTarget) || chosenTarget.isDying?.()) return;
+      result.resolved = true;
+      sendSoundToPlayers([chosenTarget], sig.sound);
+      if (sig.impactGfx) {
+        const Graphic = getCore()?.Graphic;
+        try { chosenTarget.performGraphic?.(Graphic ? new Graphic(sig.impactGfx) : { id: sig.impactGfx }); } catch { /* mock */ }
+      }
+      if (playerProtectsStyle(chosenTarget, sig.style)) {
+        tell(chosenTarget, "<col=00cc66>[Boss Rush]</col> Your prayer blocked " + sig.name + "!");
+        result.damageDealt = 0;
+      } else {
+        const dmg = Math.max(1, Math.floor(maxHit * (0.55 + rngFn() * 0.45)));
+        result.damageDealt = applySignatureDamage(chosenTarget, dmg);
+        tell(chosenTarget, "<col=ff3300>[Boss Rush]</col> Hit by " + sig.name + " for " + result.damageDealt + " damage! (Pray " + sig.style + ")");
+      }
+    });
+    return result;
+  }
+
+  // tile_aoe or nova: mark tiles now, resolve after windupTicks
+  const markedTiles = computeSignatureTiles(sig, npc, alive);
+  for (const tile of markedTiles) {
+    sendTileGraphicToPlayers(alive, tile, sig.warnGfx);
+  }
+  const markedKeys = new Set(markedTiles.map((t) => t.getX() + "," + t.getY() + "," + (t.getZ?.() ?? 0)));
+  const result = { sig, kind: sig.kind, markedTiles, resolved: false, hits: [] };
+
+  scheduleBossRushTicks(sig.windupTicks || 3, () => {
+    if (run.ended || run.phase !== "fighting" || run.bossNpc !== npc) return;
+    result.resolved = true;
+    const currentAlive = run.players.filter((p) => p && !p.isDying?.() && (p.getHitpoints?.() ?? 1) > 0);
+    for (const tile of markedTiles) {
+      sendTileGraphicToPlayers(currentAlive, tile, sig.impactGfx);
+    }
+    sendSoundToPlayers(currentAlive, sig.sound);
+    for (const p of currentAlive) {
+      const loc = p.getLocation?.();
+      if (!loc) continue;
+      const pk = loc.getX() + "," + loc.getY() + "," + (loc.getZ?.() ?? 0);
+      if (markedKeys.has(pk)) {
+        const dmg = Math.max(1, Math.floor(maxHit * (0.5 + rngFn() * 0.5)));
+        const dealt = applySignatureDamage(p, dmg);
+        result.hits.push({ player: p, damage: dealt });
+        tell(p, "<col=ff3300>[Boss Rush]</col> Caught in " + sig.name + " for " + dealt + " damage!");
+      } else {
+        tell(p, "<col=00cc66>[Boss Rush]</col> Dodged " + sig.name + "!");
+      }
+    }
+  });
+  return result;
 }
 
 function findRunById(runId) {
@@ -2651,10 +2965,20 @@ module.exports = {
       type: "boolean",
       label: "Enable Boss Rush Mode",
       defaultText: "On for Val's live server when unset; off under node --test",
-      help: "Solo & Duo escalating boss endurance mode (::bossrush) with dedicated Hub, right-click duo invite, no banking inside arena, clickable Escape rope, cash-out vs continue intermissions, safe death with partial pot retention, and Solo/Duo leaderboard.",
+      help: "Solo & 2-4 player escalating boss endurance mode (::bossrush) with dedicated Hub, right-click party invite, no banking inside arena, clickable Escape rope, cash-out vs continue intermissions, safe death with partial pot retention, and Solo/Duo leaderboard.",
+    },
+    [SIGNATURE_SWITCH]: {
+      type: "boolean",
+      label: "Enable Boss Rush Signature Attacks",
+      defaultText: "On for Val's live server when unset; off under node --test",
+      help: "Gives all 10 Hard and 10 Normal Boss Rush bosses telegraphed signature attacks with animations, sound cues, and dodgeable marked tiles.",
     },
   },
   SWITCH,
+  SIGNATURE_SWITCH,
+  BOSS_SIGNATURE_ATTACKS,
+  isSignaturesEnabled,
+  triggerSignatureAttack,
   ATTRIBUTE_KEY,
   COINS_ID,
   PLATINUM_TOKEN_ID,
@@ -2760,6 +3084,7 @@ module.exports = {
       hooks.spawnObject = null;
       hooks.deliverCoins = null;
       hooks.deliverItem = null;
+      hooks.scheduleTask = null;
       nowFn = () => Date.now();
       rngFn = () => Math.random();
     },
