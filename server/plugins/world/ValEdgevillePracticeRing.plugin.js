@@ -268,9 +268,10 @@ function clearHouseAndBuildRing(core) {
   if (npcs) {
     for (const npc of Array.from(npcs)) {
       if (!npc) continue;
-      const pos = npc.getSpawnPosition?.() ?? npc.getLocation?.();
-      const c = locCoords(pos);
-      if (c && isInHouseFootprint(c.x, c.y, c.z)) {
+      if (npc.isPet?.() || npc.getOwner?.()) continue;
+      const home = locCoords(npc.getSpawnPosition?.());
+      const here = locCoords(npc.getLocation?.());
+      if ((home && isInHouseFootprint(home.x, home.y, home.z)) || (here && isInHouseFootprint(here.x, here.y, here.z))) {
         npcs.remove(npc);
         clearedNpcs++;
       }
@@ -290,16 +291,50 @@ function clearHouseAndBuildRing(core) {
   return { clearedGround, clearedRoof, clearedNpcs, spawnedObjects };
 }
 
+// The engine calls this as { npcId, location, allow: null } and only honours event.allow;
+// its return value is ignored. Direct callers/tests may pass { id, location } and read the return.
 function canSpawnNpc(event) {
   if (!isEnabled()) return true;
-  const npc = event?.npc ?? event;
-  const id = typeof npc?.getId === "function" ? npc.getId() : npc?.id;
-  const pos = npc?.getSpawnPosition?.() ?? npc?.getLocation?.() ?? event?.location;
+  const npc = event?.npc ?? null;
+  const pos = event?.location ?? npc?.getSpawnPosition?.() ?? npc?.getLocation?.() ?? (event && event.x !== undefined ? event : null);
   const c = locCoords(pos);
   if (!c) return true;
-  if (id === DORIS_NPC_ID && isInHouseFootprint(c.x, c.y, c.z)) return false;
-  if (isInHouseFootprint(c.x, c.y, c.z)) return false;
+  if (isInHouseFootprint(c.x, c.y, c.z)) {
+    if (event && typeof event === "object") event.allow = false;
+    return false;
+  }
   return true;
+}
+
+// Removes any non-pet NPC standing in, or homed in, the ring footprint (Doris 4808 included,
+// plus wanderers such as the Imps spawned just north of the house that can walk in).
+function sweepRingNpcs() {
+  if (!isEnabled()) return 0;
+  const npcs = api?.core?.World?.getNpcs?.();
+  if (!npcs) return 0;
+  let removed = 0;
+  for (const npc of Array.from(npcs)) {
+    if (!npc) continue;
+    if (npc.isPet?.() || npc.getOwner?.()) continue;
+    const here = locCoords(npc.getLocation?.());
+    const home = locCoords(npc.getSpawnPosition?.());
+    const inside = (here && isInHouseFootprint(here.x, here.y, here.z)) || (home && isInHouseFootprint(home.x, home.y, home.z));
+    if (inside) {
+      npcs.remove(npc);
+      removed++;
+    }
+  }
+  return removed;
+}
+
+const RING_SWEEP_INTERVAL_MS = 3000;
+let ringSweepTimer = null;
+function startRingSweep() {
+  if (ringSweepTimer || !isEnabled()) return;
+  ringSweepTimer = setInterval(() => {
+    try { sweepRingNpcs(); } catch { /* never let the sweep break the tick loop */ }
+  }, RING_SWEEP_INTERVAL_MS);
+  ringSweepTimer.unref?.();
 }
 
 // --- Player UI & full stat restoration ---
@@ -626,6 +661,7 @@ function onPlayerLogout(event) {
 function onPlayerLogin(event) {
   if (!isEnabled()) return;
   const player = event?.player ?? event;
+  sweepRingNpcs();
   if (!player || player.isPlayerBot?.()) return;
   if (activeMatch && (player === activeMatch.player || (activeMatch.playerKey && playerKey(player) === activeMatch.playerKey))) {
     return;
@@ -793,6 +829,8 @@ function onExecuteHit(event) {
 
 function onStartup() {
   clearHouseAndBuildRing(api?.core);
+  sweepRingNpcs();
+  startRingSweep();
 }
 
 // Shutdown saves players directly afterwards, so restore and move the active player out first.
@@ -850,6 +888,7 @@ module.exports = {
     buildRingObjectSpecs,
     clearHouseAndBuildRing,
     canSpawnNpc,
+    sweepRingNpcs,
     startPracticeMatch,
     endMatch,
     onShutdown,
