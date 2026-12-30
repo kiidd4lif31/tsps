@@ -406,6 +406,7 @@ const summary = (bot) => `${bot.name}: ${bot.applied ? `set up ${bot.applied}; `
  * ::bot, ::bots                             the bots window: bots, scripts, plans, Auto-skill (Me)
  * ::bot help                                these commands
  * ::bot <script> [count] [name value ...]   log bots in here on a script
+ * ::bot pk <easy|medium|hard|elite> [count] roaming PvP fighters here (up to 10, fightsPerHour 3600)
  * ::bot recruit [kit <id>]                  a companion in a PvP kit that follows you (follow_player)
  * ::bot nex [count]                         up to 4 Nex teammates waiting for you in the Ancient Prison (nex_teammate)
  * ::bot list | scripts | remove <bot> | removeall | params <bot> <name> <value> ... |
@@ -423,7 +424,7 @@ function command({ player, parts = [] }) {
         }
       // falls through without a window (tests)
       case "help":
-        say(player, "::bot <script> [count] [name value ...] | recruit [kit <id>] | nex [count] | list | scripts | params | assign | setup | hold | release | remove | removeall | plans | plan run|stop|stopall <id>");
+        say(player, "::bot <script> [count] [name value ...] | pk <easy|medium|hard|elite> [count] | recruit [kit <id>] | nex [count] | list | scripts | params | assign | setup | hold | release | remove | removeall | plans | plan run|stop|stopall <id>");
         break;
       case "list": {
         const bots = list();
@@ -471,6 +472,33 @@ function command({ player, parts = [] }) {
       case "removeall":
         say(player, `Removed ${actions.removeall().removed.length} bots`);
         break;
+      case "pk": {
+        const tier = String(rest[0] ?? "").toLowerCase();
+        const PK_TIERS = new Set(["easy", "medium", "hard", "elite"]);
+        if (!PK_TIERS.has(tier)) {
+          say(player, "Usage: ::bot pk <easy|medium|hard|elite> [count]");
+          break;
+        }
+        const rawCount = rest[1] !== undefined ? Number(rest[1]) : 1;
+        if (!Number.isInteger(rawCount) || rawCount < 1) {
+          say(player, "Usage: ::bot pk <easy|medium|hard|elite> [count] (1-10)");
+          break;
+        }
+        const count = Math.min(10, rawCount);
+        const at = player.getLocation();
+        const result = deploy({
+          script: "pvp_fighter",
+          count,
+          params: { profile: tier, hotspot: "roaming", fightsPerHour: 3600 },
+          location: { x: at.getX(), y: at.getY(), z: at.getZ() },
+          names: Host.OSRS_FALLBACK_NAMES,
+          source: "command",
+        });
+        say(player, result.spawned.length
+          ? `Spawned ${result.spawned.length} ${tier} PK bot(s): ${result.spawned.join(", ")}`
+          : "No PK bot could log in here.");
+        break;
+      }
       case "recruit": {
         // A companion in a PvP kit that follows you and fights beside you (follow_player).
         const at = player.getLocation();
@@ -542,4 +570,4 @@ function registerControl(pluginApi) {
   api.registerCommand("bot", command, api.core.PlayerRights.ADMINISTRATOR, "Bots: log in and control bots that run bot scripts");
 }
 
-module.exports = { registerControl, startKeeper, answer, actions, parseCommandParams, describe, triggerDeps: Plan.triggerDeps };
+module.exports = { registerControl, startKeeper, answer, actions, command, parseCommandParams, describe, triggerDeps: Plan.triggerDeps };

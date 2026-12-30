@@ -67,8 +67,15 @@ function isEnabled(pluginApi = api) {
 }
 
 function isBot(player) {
-  return !player || player.isBot === true || player.isPlayerBot === true ||
-    (typeof player.getAttribute === "function" && Boolean(player.getAttribute("bot:isBot")));
+  if (!player) return true;
+  if (player.isBot === true) return true;
+  if (typeof player.isPlayerBot === "function" ? player.isPlayerBot() === true : player.isPlayerBot === true) return true;
+  if (typeof player.getAttribute === "function") {
+    if (player.getAttribute("bots:bot") === true || player.getAttribute("bot:isBot") === true || player.getAttribute("bot-skip-persistence") === true) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function nowDate() {

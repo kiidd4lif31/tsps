@@ -207,9 +207,10 @@ function deploy({ script: scriptId, params = {}, count = 1, at, names = null, pr
   const saved = persistent ? savedAccounts(script, resolved).filter((name) => !takenName(name)) : [];
   const spawned = [];
   for (let i = 0; i < count; i++) {
-    const returning = names?.[i] ? null : saved.shift() ?? null;
+    const planned = pickFreePlannedName(names, { persistent });
+    const returning = planned ? null : saved.shift() ?? null;
     const rolled = returning ? { plans: [], name: null } : rollSetups(setup, host.api.core);
-    const username = returning ?? names?.[i] ?? rolled.name ?? freeName(prefix);
+    const username = returning ?? planned ?? rolled.name ?? (Array.isArray(names) && names.length ? freeFallbackName({ persistent }) : freeName(prefix, { persistent }));
     const player = spawnBot(host.api.core, username, openTile(at), { persistent, resume: !!returning });
     if (!player) continue;
     const loaded = player.getAttribute(LOADED_ATTRIBUTE) === true;
@@ -275,8 +276,58 @@ function rollSetups(given, core) {
 
 const setupPlans = (given, core) => rollSetups(given, core).plans;
 
-/** A name a bot cannot take: a bot of ours or anyone online has it. */
-const takenName = (name) => host.entries.has(name) || !!host.api.core.World.getPlayerByName(name);
+const OSRS_FALLBACK_NAMES = Object.freeze([
+  "MithrilMax", "DragonDrew", "RuneRyan", "BarrowBrad", "MysticMike",
+  "WhipWill", "DharokDan", "AhrimAlex", "KarilKent", "ToragToby",
+  "VeracVinny", "GuthanGus", "FuryFrank", "TortureTim", "AnguishAbe",
+  "OccultOmar", "BrimstoneBo", "VoidVictor", "SgsSimon", "BgsBryce",
+  "ZgsZane", "ClawCarl", "MaulMarcus", "StaffSean", "BowBlake",
+  "CrossChris", "ShieldSam", "HelmHugo", "BootsBenji", "CapeCody",
+]);
+
+/** Whether a saved account exists with this username (protects real player accounts from bot collisions). */
+function savedAccountExists(name) {
+  try {
+    const persistence = host.api?.core?.GameConstants?.PLAYER_PERSISTENCE;
+    return typeof persistence?.exists === "function" && persistence.exists(name) === true;
+  } catch {
+    return false;
+  }
+}
+
+/** A name a bot cannot take: a bot of ours, anyone online/logging in, or (for non-persistent bots) a saved account. */
+function takenName(name, { persistent = false } = {}) {
+  if (!name) return true;
+  const lower = String(name).toLowerCase();
+  for (const existing of host.entries.keys()) {
+    if (String(existing).toLowerCase() === lower) return true;
+  }
+  const World = host.api?.core?.World;
+  if (World?.getPlayerByName?.(name)) return true;
+  if (World?.getAddPlayerQueue?.()?.some((player) => player?.getUsername?.().toLowerCase() === lower)) return true;
+  if (!persistent && savedAccountExists(name)) return true;
+  return false;
+}
+
+/** Picks the first unused username from a row's explicit `names` list (handles keep: true replacements cleanly). */
+function pickFreePlannedName(names, options) {
+  if (!Array.isArray(names) || !names.length) return null;
+  for (const raw of names) {
+    const candidate = String(raw ?? "").trim().slice(0, 12).trim();
+    if (candidate && !takenName(candidate, options)) return candidate;
+  }
+  return null;
+}
+
+/** Clean OSRS-style fallback username when all explicit `names` on a row are taken. */
+function freeFallbackName(options) {
+  const offset = Math.floor(Math.random() * OSRS_FALLBACK_NAMES.length);
+  for (let i = 0; i < OSRS_FALLBACK_NAMES.length; i++) {
+    const candidate = OSRS_FALLBACK_NAMES[(offset + i) % OSRS_FALLBACK_NAMES.length];
+    if (!takenName(candidate, options)) return candidate;
+  }
+  return freeName("Player", options);
+}
 
 /**
  * The tile itself unless it is blocked, else the nearest open one (rings out to 8 tiles), so no bot is
@@ -300,10 +351,10 @@ function openTile(at) {
   return tile;
 }
 
-function freeName(prefix) {
+function freeName(prefix, options) {
   for (let attempt = 0; attempt < 1000; attempt++) {
     const name = `${prefix} ${Math.floor(1000 + Math.random() * 9000)}`.slice(0, 12).trim();
-    if (!takenName(name)) return name;
+    if (!takenName(name, options)) return name;
   }
   throw new Error("No free bot name");
 }
@@ -451,6 +502,7 @@ function onLogout({ player }) {
 }
 
 module.exports = {
+  OSRS_FALLBACK_NAMES,
   setupPlans,
   host, startHost, startWorld, noteRun, deploy, assign, remove, entryOf, entryList, scriptById, scripts, refreshScripts, onLogout, tickAll, turn, directNext,
   BEHAVIOR_MODE,

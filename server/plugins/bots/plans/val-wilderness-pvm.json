@@ -102,7 +102,10 @@
         ]
       },
       "keep": true,
-      "prefix": "ArtioPvmer"
+      "prefix": "ArtioPvmer",
+      "names": [
+        "BearBrody"
+      ]
     },
     {
       "script": "wilderness_pvm",
@@ -197,7 +200,10 @@
         ]
       },
       "keep": true,
-      "prefix": "CallistoPvmer"
+      "prefix": "CallistoPvmer",
+      "names": [
+        "ClawCody"
+      ]
     },
     {
       "script": "wilderness_pvm",
@@ -292,7 +298,10 @@
         ]
       },
       "keep": true,
-      "prefix": "CalvPvmer"
+      "prefix": "CalvPvmer",
+      "names": [
+        "MaceMason"
+      ]
     },
     {
       "script": "wilderness_pvm",
@@ -387,7 +396,10 @@
         ]
       },
       "keep": true,
-      "prefix": "VetionPvmer"
+      "prefix": "VetionPvmer",
+      "names": [
+        "SkellyKyle"
+      ]
     },
     {
       "script": "wilderness_pvm",
@@ -482,7 +494,10 @@
         ]
       },
       "keep": true,
-      "prefix": "SpindelPvmer"
+      "prefix": "SpindelPvmer",
+      "names": [
+        "WebsWade"
+      ]
     },
     {
       "script": "wilderness_pvm",
@@ -577,7 +592,10 @@
         ]
       },
       "keep": true,
-      "prefix": "VenePvmer"
+      "prefix": "VenePvmer",
+      "names": [
+        "FangFelix"
+      ]
     }
   ]
 }

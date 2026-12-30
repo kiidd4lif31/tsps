@@ -177,6 +177,13 @@ function walkToward(player, x, y, z) {
   return true;
 }
 
+/** Clicks an option on a map object (e.g. "Cross" on the Wilderness Ditch). */
+function interactObject(player, x, y, id, option = 1) {
+  record(player, "object", { x, y, id, option });
+  sdkFor(player).sendInteractLoc(x, y, id, option);
+  return true;
+}
+
 /** The Follow option on a player. */
 function follow(player, target) {
   record(player, "follow", { target: describeTarget(target) });
@@ -184,7 +191,7 @@ function follow(player, target) {
 }
 
 module.exports = {
-  stand, walkToward, follow,
+  stand, walkToward, interactObject, follow,
   prayerOn, prayerOff, itemAction, equip, attack, castOn, castSelf, setAutoRetaliate, setRunning, specialAttack, autocast,
   bindSdk, unbindSdk, boundSdk, spellName, describeTarget, startTrace, stopTrace,
 };

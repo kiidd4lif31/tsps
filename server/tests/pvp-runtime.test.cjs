@@ -38,7 +38,7 @@ test('a hotspot bot starts fights at its hotspot fightsPerHour, or its own rate 
   const { createPvpRuntime } = require('../plugins/bots/bot-scripts/pvp/PvpRuntime.BotScripts');
   const { getWildernessHotspot } = require('../plugins/bots/bot-scripts/pvp/WildernessHotspotRegistry.BotScripts');
   const { controller } = createPvpRuntime({ statesByName: new Map(), entrySource: () => [], behaviorMode: { PVP: 'pvp' } });
-  assert.equal(getWildernessHotspot('edge_mid').fightsPerHour, 4);
+  assert.equal(getWildernessHotspot('edge_mid').fightsPerHour, 36);
   assert.equal(getWildernessHotspot('varrock_ditch').fightsPerHour, 120);
   const bot = (hotspotId, fightsPerHour = null) => ({
     mode: 'pvp', autonomy: { allowedAutonomousModes: ['pvp'] }, pvp: { hotspotId, fightsPerHour },
@@ -47,10 +47,10 @@ test('a hotspot bot starts fights at its hotspot fightsPerHour, or its own rate 
     t.mock.method(Math, 'random', () => roll);
     try { return controller.resolveHotspotEngagementDecision(null, state, 0); } finally { Math.random.mock.restore(); }
   };
-  // edge_mid: 4 an hour, a decision about every 15 s, so a 1-in-60 chance each time.
-  assert.equal(decide(bot('edge_mid'), 0.01), true);
+  // edge_mid: 36 an hour, a decision about every 15 s, so a 3-in-20 (0.15) chance each time.
+  assert.equal(decide(bot('edge_mid'), 0.14), true);
   const waiting = bot('edge_mid');
-  assert.equal(decide(waiting, 0.02), false);
+  assert.equal(decide(waiting, 0.16), false);
   assert.ok(waiting.autonomy.nextDecisionAt >= 7500, 'a bot that waits decides again later');
   assert.equal(decide(bot('varrock_ditch'), 0.49), true, '120 an hour is a 1-in-2 chance');
   assert.equal(decide(bot('varrock_ditch', 0), 0.0001), false, 'its own rate wins: 0 never starts one');

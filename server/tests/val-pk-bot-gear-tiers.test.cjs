@@ -159,14 +159,14 @@ test('minigame tier loadouts (LMS, Bounty Hunter, Castle Wars) are not gear-tier
   assert.ok(Kits.eligibleKits({ profile, f2p: false }).some((kit) => kit.gearTier === 1), 'Elite still eligible for budget kits outside the gear-tiered draw');
 });
 
-test('Wilderness PK plan: 13 bots, 7 roamers, tiers 4/4/3/2', () => {
+test('Wilderness PK plan: 29 bots, 7 roamers, tiers 8/8/7/6', () => {
   const plan = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'plugins', 'bots', 'plans', 'val-wilderness-pk.json'), 'utf8'));
   const total = plan.rows.reduce((sum, r) => sum + r.count, 0);
   const roamers = plan.rows.filter((r) => r.params.hotspot === 'roaming').reduce((sum, r) => sum + r.count, 0);
   const tiers = { novice: 0, standard: 0, veteran: 0, elite: 0 };
   for (const row of plan.rows) tiers[row.params.profile] += row.count;
-  assert.equal(total, 13);
+  assert.equal(total, 29);
   assert.equal(roamers, 7);
-  assert.deepEqual(tiers, { novice: 4, standard: 4, veteran: 3, elite: 2 });
-  assert.match(plan.name, /\(13\)/);
+  assert.deepEqual(tiers, { novice: 8, standard: 8, veteran: 7, elite: 6 });
+  assert.match(plan.name, /\(29\)/);
 });

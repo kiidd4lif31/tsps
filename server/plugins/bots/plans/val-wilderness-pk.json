@@ -1,7 +1,7 @@
 {
   "id": "val-wilderness-pk",
-  "name": "Kirk Scape Wilderness PKers (13)",
-  "description": "13 mixed-skill Wilderness PK bots (4 Easy, 4 Medium, 3 Hard, 2 Elite) across Edgeville Wildy and the Varrock ditch, with 7 roaming patrols across the Wilderness and its boss caves. Gear follows skill: Easy bots wear budget kits, Medium mid, Hard strong, Elite top-end, with some overlap. Non-persistent and excluded from leaderboards.",
+  "name": "Kirk Scape Wilderness PKers (29)",
+  "description": "29 mixed-skill Wilderness PK bots (8 Easy, 8 Medium, 7 Hard, 6 Elite): 22 lively fighters across Edgeville Wildy (7 Easy on edge_low, 6 Medium on edge_mid, 5 Hard and 4 Elite on edge_mains) plus 7 roaming patrols across the Wilderness and its boss caves. Gear follows skill: Easy bots wear budget kits, Medium mid, Hard strong, Elite top-end, with some overlap. Non-persistent and excluded from leaderboards.",
   "category": "combat",
   "requires": {
     "scripts": [
@@ -11,54 +11,120 @@
   "rows": [
     {
       "script": "pvp_fighter",
-      "count": 2,
+      "count": 4,
       "params": {
         "profile": "novice",
         "hotspot": "edge_low",
-        "chatter": "minimal",
+        "chatter": "normal",
         "retreatChance": 30
       },
       "location": {
-        "x": 3076,
+        "x": 3071,
         "y": 3532,
         "z": 0
       },
       "keep": true,
-      "prefix": "WildyScout"
+      "prefix": "WildyScout",
+      "names": [
+        "GmaulTimmy",
+        "PureKaleb",
+        "DdsDanny",
+        "RangeRory"
+      ]
     },
     {
       "script": "pvp_fighter",
-      "count": 1,
+      "count": 3,
       "params": {
         "profile": "novice",
-        "hotspot": "varrock_ditch",
-        "chatter": "off",
+        "hotspot": "edge_low",
+        "chatter": "normal",
         "retreatChance": 35
       },
       "location": {
-        "x": 3245,
-        "y": 3533,
+        "x": 3076,
+        "y": 3530,
         "z": 0
       },
       "keep": true,
-      "prefix": "DitchPk"
+      "prefix": "EdgeScout",
+      "names": [
+        "ObbyOwen",
+        "ScimmySam",
+        "MaulMilo"
+      ]
     },
     {
       "script": "pvp_fighter",
-      "count": 2,
+      "count": 6,
       "params": {
         "profile": "standard",
         "hotspot": "edge_mid",
-        "chatter": "minimal",
+        "chatter": "normal",
         "retreatChance": 35
       },
       "location": {
         "x": 3090,
-        "y": 3533,
+        "y": 3532,
         "z": 0
       },
       "keep": true,
-      "prefix": "EdgeHybrid"
+      "prefix": "EdgeHybrid",
+      "names": [
+        "ZerkZach",
+        "WhipWyatt",
+        "VengVictor",
+        "RuneRicky",
+        "BarrowsBen",
+        "DscimDean"
+      ]
+    },
+    {
+      "script": "pvp_fighter",
+      "count": 5,
+      "params": {
+        "profile": "veteran",
+        "hotspot": "edge_mains",
+        "chatter": "normal",
+        "retreatChance": 45
+      },
+      "location": {
+        "x": 3105,
+        "y": 3532,
+        "z": 0
+      },
+      "keep": true,
+      "prefix": "VengMain",
+      "names": [
+        "AgsAaron",
+        "ClawCaleb",
+        "SmiteSeth",
+        "VengVince",
+        "PietyPaul"
+      ]
+    },
+    {
+      "script": "pvp_fighter",
+      "count": 4,
+      "params": {
+        "profile": "elite",
+        "hotspot": "edge_mains",
+        "chatter": "normal",
+        "retreatChance": 55
+      },
+      "location": {
+        "x": 3111,
+        "y": 3531,
+        "z": 0
+      },
+      "keep": true,
+      "prefix": "EdgeElite",
+      "names": [
+        "BarrageBen",
+        "TribridTy",
+        "IceIvan",
+        "BlitzBlake"
+      ]
     },
     {
       "script": "pvp_fighter",
@@ -75,24 +141,10 @@
         "z": 0
       },
       "keep": true,
-      "prefix": "WildyRoam"
-    },
-    {
-      "script": "pvp_fighter",
-      "count": 1,
-      "params": {
-        "profile": "veteran",
-        "hotspot": "edge_mains",
-        "chatter": "minimal",
-        "retreatChance": 45
-      },
-      "location": {
-        "x": 3106,
-        "y": 3533,
-        "z": 0
-      },
-      "keep": true,
-      "prefix": "VengMain"
+      "prefix": "WildyRoam",
+      "names": [
+        "WildyWes"
+      ]
     },
     {
       "script": "pvp_fighter",
@@ -109,7 +161,10 @@
         "z": 0
       },
       "keep": true,
-      "prefix": "CaveHunter"
+      "prefix": "CaveHunter",
+      "names": [
+        "CaveCole"
+      ]
     },
     {
       "script": "pvp_fighter",
@@ -127,7 +182,10 @@
         "z": 0
       },
       "keep": true,
-      "prefix": "DeepTribrid"
+      "prefix": "DeepTribrid",
+      "names": [
+        "FreezeFinn"
+      ]
     },
     {
       "script": "pvp_fighter",
@@ -144,7 +202,10 @@
         "z": 0
       },
       "keep": true,
-      "prefix": "WildyNovice"
+      "prefix": "WildyNovice",
+      "names": [
+        "ScoutShane"
+      ]
     },
     {
       "script": "pvp_fighter",
@@ -161,7 +222,10 @@
         "z": 0
       },
       "keep": true,
-      "prefix": "WildyMedium"
+      "prefix": "WildyMedium",
+      "names": [
+        "BoltBrad"
+      ]
     },
     {
       "script": "pvp_fighter",
@@ -178,7 +242,10 @@
         "z": 0
       },
       "keep": true,
-      "prefix": "WildyHard"
+      "prefix": "WildyHard",
+      "names": [
+        "SpecShawn"
+      ]
     },
     {
       "script": "pvp_fighter",
@@ -196,7 +263,10 @@
         "z": 0
       },
       "keep": true,
-      "prefix": "DeepElite"
+      "prefix": "DeepElite",
+      "names": [
+        "VoidVance"
+      ]
     }
   ]
 }

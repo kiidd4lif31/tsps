@@ -51,6 +51,9 @@ function pvpTurn({ player, state, controller, nowMs, exitWhenIdle = false }) {
   if (exitWhenIdle) {
     return "success";
   }
+  if (!S.inWilderness(player) && controller.queueReturnToWildernessIfNeeded?.(player, state, nowMs)) {
+    return "running";
+  }
   if (nowMs >= Number(state.pvp.nextActionAt ?? 0)) {
     controller.seek({ player, state, nowMs });
   }

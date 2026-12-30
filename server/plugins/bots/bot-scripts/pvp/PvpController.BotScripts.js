@@ -76,6 +76,17 @@ const DITCH_NON_WILD_STRIP_MAX_X = 3392;
 const DITCH_NON_WILD_STRIP_MIN_Y = 3523;
 const DITCH_NON_WILD_STRIP_MAX_Y = 3524;
 const DITCH_WILDERNESS_RETURN_Y = 3525;
+const WILDERNESS_DITCH_ID = 23271;
+const DITCH_OBJECT_Y = 3521;
+const DITCH_SOUTH_STAND_Y = 3520;
+const DITCH_SOUTH_RETURN_MIN_X = 2900;
+const DITCH_SOUTH_RETURN_MAX_X = 3420;
+const DITCH_SOUTH_RETURN_MIN_Y = 3150;
+const EDGEVILLE_DITCH_MIN_X = 3060;
+const EDGEVILLE_DITCH_MAX_X = 3122;
+const DITCH_INTERACT_RANGE = 12;
+const DITCH_CROSS_RETRY_MS = 1800;
+const DITCH_WALK_RETRY_MS = 1200;
 const REAL_PLAYER_OPPONENT_VALIDATION_POOL_SIZE = 4;
 const MULTI_REAL_PLAYER_ATTACKER_CAP = 2;
 
@@ -134,6 +145,71 @@ function isInDitchNonWildStrip(player) {
     y >= DITCH_NON_WILD_STRIP_MIN_Y &&
     y <= DITCH_NON_WILD_STRIP_MAX_Y
   );
+}
+
+function isSouthOfWildernessDitch(player) {
+  const location = player ? server().location(player) : null;
+  const x = location?.x;
+  const y = location?.y;
+  const z = location?.z;
+  return (
+    Number.isFinite(x) &&
+    Number.isFinite(y) &&
+    z === 0 &&
+    x >= DITCH_SOUTH_RETURN_MIN_X &&
+    x <= DITCH_SOUTH_RETURN_MAX_X &&
+    y >= DITCH_SOUTH_RETURN_MIN_Y &&
+    y <= DITCH_OBJECT_Y + 1
+  );
+}
+
+function chooseDitchCrossX(player, state) {
+  const S = server();
+  const location = S.location(player);
+  if (!location || location.z !== 0) return null;
+  const hotspot = getWildernessHotspot(state?.pvp?.hotspotId);
+  const bounds = state?.roaming?.roamBounds ?? null;
+  const desiredX = Number.isFinite(hotspot?.anchor?.x)
+    ? Math.floor(hotspot.anchor.x)
+    : Number.isFinite(bounds?.minX) && Number.isFinite(bounds?.maxX)
+      ? Math.floor((bounds.minX + bounds.maxX) / 2)
+      : Number.isFinite(state?.home?.x)
+        ? Math.floor(state.home.x)
+        : Math.floor(location.x);
+
+  const useEdgevilleSpan =
+    (state?.pvp?.hotspotId && String(state.pvp.hotspotId).startsWith("edge")) ||
+    desiredX <= 3180;
+  const minX = useEdgevilleSpan ? EDGEVILLE_DITCH_MIN_X : DITCH_NON_WILD_STRIP_MIN_X;
+  const maxX = useEdgevilleSpan ? EDGEVILLE_DITCH_MAX_X : DITCH_NON_WILD_STRIP_MAX_X;
+  const baseX = Math.max(minX, Math.min(maxX, desiredX));
+
+  if (typeof S.objectOnRoute === "function") {
+    const onRoute = S.objectOnRoute(
+      player,
+      { x: baseX, y: DITCH_WILDERNESS_RETURN_Y, z: 0 },
+      WILDERNESS_DITCH_ID,
+      2
+    );
+    if (onRoute && Number.isFinite(onRoute.x) && onRoute.y === DITCH_OBJECT_Y) {
+      const southTile = { x: onRoute.x, y: DITCH_SOUTH_STAND_Y, z: 0 };
+      if (!S.tileBlocked(player, southTile)) {
+        return onRoute.x;
+      }
+    }
+  }
+
+  for (let dx = 0; dx <= 10; dx += 1) {
+    const candidates = dx === 0 ? [baseX] : [baseX - dx, baseX + dx];
+    for (const x of candidates) {
+      if (x < minX || x > maxX) continue;
+      const southTile = { x, y: DITCH_SOUTH_STAND_Y, z: 0 };
+      if (!S.tileBlocked(player, southTile)) {
+        return x;
+      }
+    }
+  }
+  return baseX;
 }
 
 function chooseWalkableWildernessReturnTile(player, state) {
@@ -371,17 +447,48 @@ class PvpController {
     return true;
   }
 
-  queueReturnToWildernessIfNeeded(player, state) {
-    if (!this.isPvpOnly(state) || !isInDitchNonWildStrip(player)) {
+  queueReturnToWildernessIfNeeded(player, state, nowMs = Date.now()) {
+    const S = server();
+    if (!this.isPvpOnly(state) || S.inWilderness(player) || S.dying(player) ||
+        S.teleporting(player) || S.forceMoving(player) || this.isInCombat(player) ||
+        state?.pvp?.retreat) {
       return false;
     }
-    const returnTile = chooseWalkableWildernessReturnTile(player, state);
-    if (!returnTile) {
-      return false;
+    if (isInDitchNonWildStrip(player)) {
+      if (S.walkQueueSize(player) > 0 && nowMs < Number(state.nextDitchAttemptAt ?? 0)) {
+        return true;
+      }
+      const returnTile = chooseWalkableWildernessReturnTile(player, state);
+      if (!returnTile) {
+        return false;
+      }
+      PvpEffects.walkToward(player, returnTile.x, returnTile.y, returnTile.z);
+      state.nextDitchAttemptAt = nowMs + DITCH_WALK_RETRY_MS;
+      this.setPhase(state, PVP_PHASE.SEEKING);
+      return true;
     }
-    PvpEffects.walkToward(player, returnTile.x, returnTile.y, returnTile.z);
-    this.setPhase(state, PVP_PHASE.SEEKING);
-    return true;
+    if (isSouthOfWildernessDitch(player)) {
+      if (S.runEnergy(player) > 0) PvpEffects.setRunning(player, true);
+      if (S.walkQueueSize(player) > 0 && nowMs < Number(state.nextDitchAttemptAt ?? 0)) {
+        return true;
+      }
+      const ditchX = chooseDitchCrossX(player, state);
+      if (!Number.isFinite(ditchX)) {
+        return false;
+      }
+      const location = S.location(player);
+      const southStand = { x: ditchX, y: DITCH_SOUTH_STAND_Y, z: 0 };
+      if (tileDistance(location, southStand) > DITCH_INTERACT_RANGE) {
+        PvpEffects.walkToward(player, ditchX, DITCH_SOUTH_STAND_Y, 0);
+        state.nextDitchAttemptAt = nowMs + DITCH_WALK_RETRY_MS;
+      } else {
+        PvpEffects.interactObject(player, ditchX, DITCH_OBJECT_Y, WILDERNESS_DITCH_ID, "Cross");
+        state.nextDitchAttemptAt = nowMs + DITCH_CROSS_RETRY_MS;
+      }
+      this.setPhase(state, PVP_PHASE.SEEKING);
+      return true;
+    }
+    return false;
   }
 
   isInCombat(player) {
@@ -1218,8 +1325,8 @@ class PvpController {
    * candidate does not rescan every tick.
    */
   seek({ player, state, nowMs }) {
-    // Pvp-only bots stranded on the non-wild ditch strip walk back in first.
-    if (this.queueReturnToWildernessIfNeeded(player, state)) {
+    // Pvp-only bots south of the ditch or on the non-wild ditch strip return to Wilderness first.
+    if (this.queueReturnToWildernessIfNeeded(player, state, nowMs)) {
       return false;
     }
     const index = this.getSeekIndex();
@@ -1280,13 +1387,13 @@ class PvpController {
       roaming.patrolTarget = null;
       return false;
     }
-    roaming.nextWalkAt = nowMs + randomInRange(3500, 9000);
+    roaming.nextWalkAt = nowMs + randomInRange(2000, 5200);
     const location = S.location(player);
     const hotspot = getWildernessHotspot(state.pvp.hotspotId);
     const radius = hotspot ? HOTSPOT_ROAM_RADIUS : 6;
     const centerX = Math.max(bounds.minX, Math.min(bounds.maxX, location.x));
     const centerY = Math.max(bounds.minY, Math.min(bounds.maxY, location.y));
-    for (let attempt = 0; attempt < 24; attempt += 1) {
+    for (let attempt = 0; attempt < 12; attempt += 1) {
       const x = randomInRange(Math.max(bounds.minX, centerX - radius),
         Math.min(bounds.maxX, centerX + radius));
       const y = randomInRange(Math.max(bounds.minY, centerY - radius),
