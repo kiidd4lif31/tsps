@@ -804,8 +804,9 @@ function chargeVenatorBow(event) {
  * Val (t991u): the Partyhat Shop (47) buys its six partyhats back in Platinum tokens at its price - 100,000 tokens
  * (3m -> 2.9m tokens). It only buys partyhats, and no other shop buys them for coins in a way that could flip.
  */
+const { THIRD_AGE_SHOP_PRICES, THIRD_AGE_IDS } = require("../treasuretrails/ValClueUpgrades.plugin");
 const PARTYHAT_SHOP = 47;
-const PARTYHATS = new Set([1038, 1040, 1042, 1044, 1046, 1048]);
+const PARTYHATS = new Set([1038, 1040, 1042, 1044, 1046, 1048, ...THIRD_AGE_IDS]);
 
 function partyhatBuyback(request) {
   if (!request || !isEnabled() || Number(request.shopId) !== PARTYHAT_SHOP) return;

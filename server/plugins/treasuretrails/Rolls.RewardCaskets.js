@@ -1,6 +1,7 @@
 "use strict";
 
 const TABLES = require("../../data/definitions/clue-caskets.json").tables;
+const ValClueUpgrades = require("./ValClueUpgrades.plugin");
 
 function randomValue(random) {
   const value = random();

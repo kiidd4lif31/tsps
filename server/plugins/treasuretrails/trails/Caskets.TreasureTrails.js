@@ -232,6 +232,7 @@ function open(event) {
     inventory.deleteAtSlot(slot, 1);
     player.setAttribute(Runtime.completedAttribute(tier), count);
     player.sendMessage(COMPLETED);
+    api?.emitCustomEvent?.("clue:completed", { player, tier: tier.name });
     player.sendMessage(completedCount(count, tier));
     const slots = give(player, drops, true);
     awardPets(player, pets);
