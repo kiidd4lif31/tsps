@@ -38,6 +38,54 @@ const PROFILE_LOOT_RULES = Object.freeze({
   }),
 });
 
+const BH_ORNAMENT_KITS = Object.freeze([
+  Object.freeze({ id: 26707, name: "Dragon claws ornament kit" }),
+  Object.freeze({ id: 26709, name: "Dragon warhammer ornament kit" }),
+  Object.freeze({ id: 27098, name: "Elder maul ornament kit" }),
+  Object.freeze({ id: 26713, name: "Armadyl armour ornament kit" }),
+  Object.freeze({ id: 26717, name: "Bandos armour ornament kit" }),
+  Object.freeze({ id: 26711, name: "Heavy ballista ornament kit" }),
+  Object.freeze({ id: 27121, name: "Dagon'hai robes ornament kit" }),
+  Object.freeze({ id: 27113, name: "Elder chaos robes ornament kit" }),
+]);
+
+const BH_KIT_DROP_DENOMINATOR = Object.freeze({
+  novice: 120,
+  standard: 80,
+  veteran: 50,
+  elite: 30,
+});
+
+function isWildernessPkBot(victim, runtime) {
+  return Boolean(runtime?.statesByName?.get?.(victim?.getUsername?.())?.pvp);
+}
+
+function rollBhOrnamentKitDrop(profileId, rng = Math.random) {
+  const denom = BH_KIT_DROP_DENOMINATOR[String(profileId ?? "").toLowerCase()] ?? BH_KIT_DROP_DENOMINATOR.standard;
+  if (rng() * denom >= 1) return null;
+  const idx = Math.min(BH_ORNAMENT_KITS.length - 1, Math.floor(rng() * BH_ORNAMENT_KITS.length));
+  return BH_ORNAMENT_KITS[idx];
+}
+
+function rewardBhOrnamentKit(killer, victim, profileId, rng = Math.random) {
+  // Not gated on PvpMode: Wilderness PK bots can drop rare BH ornament kits on normal worlds too.
+  const kit = rollBhOrnamentKitDrop(profileId, rng);
+  if (!kit) return null;
+  const payout = resolveBloodMoneyRecipient(killer);
+  const recipient = payout?.recipient;
+  if (!recipient) return null;
+  const loc = victim?.getLocation?.()?.clone?.() ?? victim?.getLocation?.();
+  if (loc && ItemOnGroundManager?.registerNonGlobals) {
+    ItemOnGroundManager.registerNonGlobals(recipient, new Item(kit.id, 1), loc);
+  } else if (recipient.getInventory?.()?.adds) {
+    recipient.getInventory().adds(kit.id, 1);
+  }
+  recipient.getPacketSender?.().sendMessage?.(
+    `@red@Rare drop! The Wilderness PKer dropped a ${kit.name}!`
+  );
+  return kit;
+}
+
 const deathLootPlans = new WeakMap();
 
 function getProfileLootRules(profileId) {
@@ -146,6 +194,9 @@ function getOrCreateDeathLootPlan(victim, killer, runtime) {
   const rules = getProfileLootRules(profileId);
   if (canRewardKiller) {
     rewardBloodMoney(killer, victim, rules.bloodMoney);
+    if (isWildernessPkBot(victim, runtime)) {
+      rewardBhOrnamentKit(killer, victim, profileId);
+    }
   }
 
   plan = {
@@ -200,4 +251,9 @@ module.exports = {
   initBotDeathLootCoreAccess,
   clearBotDeathLootPlan,
   handleBotDeathItemDrop,
+  BH_ORNAMENT_KITS,
+  BH_KIT_DROP_DENOMINATOR,
+  rollBhOrnamentKitDrop,
+  rewardBhOrnamentKit,
+  getOrCreateDeathLootPlan,
 };

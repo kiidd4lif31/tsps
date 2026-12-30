@@ -1,0 +1,133 @@
+{
+  "id": "val-wilderness-pk",
+  "name": "Kirk Scape Wilderness PKers (9)",
+  "description": "9 mixed-skill Wilderness PK bots (3 novice, 3 standard, 2 veteran, 1 elite) across Edgeville Wildy, Varrock ditch, and active roaming patrol across Wilderness boss caves. Non-persistent and excluded from leaderboards.",
+  "category": "combat",
+  "requires": {
+    "scripts": [
+      "pvp_fighter"
+    ]
+  },
+  "rows": [
+    {
+      "script": "pvp_fighter",
+      "count": 2,
+      "params": {
+        "profile": "novice",
+        "hotspot": "edge_low",
+        "chatter": "minimal",
+        "retreatChance": 30
+      },
+      "location": {
+        "x": 3076,
+        "y": 3532,
+        "z": 0
+      },
+      "keep": true,
+      "prefix": "WildyScout"
+    },
+    {
+      "script": "pvp_fighter",
+      "count": 1,
+      "params": {
+        "profile": "novice",
+        "hotspot": "varrock_ditch",
+        "chatter": "off",
+        "retreatChance": 35
+      },
+      "location": {
+        "x": 3245,
+        "y": 3533,
+        "z": 0
+      },
+      "keep": true,
+      "prefix": "DitchPk"
+    },
+    {
+      "script": "pvp_fighter",
+      "count": 2,
+      "params": {
+        "profile": "standard",
+        "hotspot": "edge_mid",
+        "chatter": "minimal",
+        "retreatChance": 35
+      },
+      "location": {
+        "x": 3090,
+        "y": 3533,
+        "z": 0
+      },
+      "keep": true,
+      "prefix": "EdgeHybrid"
+    },
+    {
+      "script": "pvp_fighter",
+      "count": 1,
+      "params": {
+        "profile": "standard",
+        "hotspot": "roaming",
+        "chatter": "minimal",
+        "retreatChance": 40
+      },
+      "location": {
+        "x": 3156,
+        "y": 3665,
+        "z": 0
+      },
+      "keep": true,
+      "prefix": "WildyRoam"
+    },
+    {
+      "script": "pvp_fighter",
+      "count": 1,
+      "params": {
+        "profile": "veteran",
+        "hotspot": "edge_mains",
+        "chatter": "minimal",
+        "retreatChance": 45
+      },
+      "location": {
+        "x": 3106,
+        "y": 3533,
+        "z": 0
+      },
+      "keep": true,
+      "prefix": "VengMain"
+    },
+    {
+      "script": "pvp_fighter",
+      "count": 1,
+      "params": {
+        "profile": "veteran",
+        "hotspot": "roaming",
+        "chatter": "minimal",
+        "retreatChance": 50
+      },
+      "location": {
+        "x": 3182,
+        "y": 3745,
+        "z": 0
+      },
+      "keep": true,
+      "prefix": "CaveHunter"
+    },
+    {
+      "script": "pvp_fighter",
+      "count": 1,
+      "params": {
+        "profile": "elite",
+        "hotspot": "roaming",
+        "style": "hybrid",
+        "chatter": "minimal",
+        "retreatChance": 60
+      },
+      "location": {
+        "x": 3222,
+        "y": 3786,
+        "z": 0
+      },
+      "keep": true,
+      "prefix": "DeepTribrid"
+    }
+  ]
+}

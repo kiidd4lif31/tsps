@@ -68,6 +68,7 @@ const pvpFighter = {
     briefing: Briefing.PARAM,
     retreatChance: { type: "number", label: "Chance (percent) it teleports away when it retreats; empty for the default", min: 0, max: 100 },
     fightsPerHour: { type: "number", label: "Fights it starts per hour; empty for its hotspot's", min: 0, max: 3600, integer: false },
+    chatter: { type: "choice", label: "PvP chatter", choices: ["normal", "minimal", "off"], default: "normal" },
     };
   },
   // At deploy, before its first turn: the bot's profile, kit and hotspot (its roaming bounds),

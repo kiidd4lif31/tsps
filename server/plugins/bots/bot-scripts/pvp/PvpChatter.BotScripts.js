@@ -64,7 +64,13 @@ function isAlive(player) {
   return !!player && S.healthRatio(player) > 0 && S.online(player) && !S.dying(player) && !S.teleporting(player);
 }
 
+function chatterMode() {
+  const mode = Briefing.params(S)?.chatter;
+  return mode === "off" || mode === "minimal" ? mode : "normal";
+}
+
 function canChat(player) {
+  if (chatterMode() === "off") return false;
   return !!player && Briefing.isBot(S, player) && isAlive(player);
 }
 
@@ -262,6 +268,7 @@ function maybeChat({ player }) {
       }
     }
   }
+  if (chatterMode() === "minimal") return false;
   if (nowMs < state.nextChatAt) return false;
   state.nextChatAt = Infinity;
   sendMessage(player, null, {

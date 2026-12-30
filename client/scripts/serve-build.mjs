@@ -542,6 +542,7 @@ function entryFromSave(username, save) {
     if (typeof username !== "string" || !username || username.includes(":")) return null;
     if (!save || typeof save !== "object" || save.unmade === true) return null;
     const attributes = save.attributes && typeof save.attributes === "object" ? save.attributes : {};
+    if (attributes["bots:pool"] !== undefined) return null; // saved bot accounts never appear on the hiscores (Val)
     const tutorial = attributes[TUTORIAL_ATTRIBUTE];
     if (tutorial !== undefined && tutorial !== null) {
         const progress = Number(tutorial);
