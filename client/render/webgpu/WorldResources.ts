@@ -38,6 +38,55 @@ import {
 
 const MAP_UNIFORM_MIN_BINDING_SIZE = 96;
 const SHADER_STAGES = GPU_SHADER_STAGE.VERTEX | GPU_SHADER_STAGE.FRAGMENT;
+const WORLD_TEXTURE_MIP_LEVELS = Math.floor(Math.log2(TEXTURE_SIZE)) + 1;
+
+/** Downsamples an RGBA8 square texture by 2x using a 2x2 box filter. */
+export function downsampleRgba2x(src: Uint8Array, srcSize: number): Uint8Array {
+    const dstSize = Math.max(1, srcSize >> 1);
+    const dst = new Uint8Array(dstSize * dstSize * 4);
+    for (let y = 0; y < dstSize; y++) {
+        const sy = y * 2;
+        const sy1 = Math.min(srcSize - 1, sy + 1);
+        for (let x = 0; x < dstSize; x++) {
+            const sx = x * 2;
+            const sx1 = Math.min(srcSize - 1, sx + 1);
+            const i00 = (sy * srcSize + sx) * 4;
+            const i10 = (sy * srcSize + sx1) * 4;
+            const i01 = (sy1 * srcSize + sx) * 4;
+            const i11 = (sy1 * srcSize + sx1) * 4;
+            const di = (y * dstSize + x) * 4;
+            dst[di] = (src[i00] + src[i10] + src[i01] + src[i11] + 2) >> 2;
+            dst[di + 1] = (src[i00 + 1] + src[i10 + 1] + src[i01 + 1] + src[i11 + 1] + 2) >> 2;
+            dst[di + 2] = (src[i00 + 2] + src[i10 + 2] + src[i01 + 2] + src[i11 + 2] + 2) >> 2;
+            dst[di + 3] = (src[i00 + 3] + src[i10 + 3] + src[i01 + 3] + src[i11 + 3] + 2) >> 2;
+        }
+    }
+    return dst;
+}
+
+function writeTextureLayerWithMipmaps(
+    queue: GPUQueue,
+    texture: GPUTexture,
+    layer: number,
+    basePixels: Uint8Array,
+    baseSize: number,
+    mipLevelCount: number,
+): void {
+    let pixels = basePixels;
+    let size = baseSize;
+    for (let level = 0; level < mipLevelCount; level++) {
+        queue.writeTexture(
+            { texture, mipLevel: level, origin: { x: 0, y: 0, z: layer } },
+            pixels,
+            { bytesPerRow: size * 4, rowsPerImage: size },
+            { width: size, height: size, depthOrArrayLayers: 1 },
+        );
+        if (level + 1 < mipLevelCount) {
+            pixels = downsampleRgba2x(pixels, size);
+            size = Math.max(1, size >> 1);
+        }
+    }
+}
 
 type WaterRgb = [number, number, number];
 
@@ -318,19 +367,26 @@ export class WorldResources {
         const textureArray = device.createTexture({
             label: "webgpu world texture atlas",
             size: [TEXTURE_SIZE, TEXTURE_SIZE, layerCount],
+            mipLevelCount: WORLD_TEXTURE_MIP_LEVELS,
             format: "rgba8unorm",
             usage: GPU_TEXTURE_USAGE.TEXTURE_BINDING | GPU_TEXTURE_USAGE.COPY_DST,
         });
         ownedTextures.push(textureArray);
 
-        const whitePixels = new Uint8Array(pixelCount * 4).fill(255);
+        const whiteMips: { size: number; data: Uint8Array }[] = [];
+        for (let level = 0, size = TEXTURE_SIZE; level < WORLD_TEXTURE_MIP_LEVELS; level++, size = Math.max(1, size >> 1)) {
+            whiteMips.push({ size, data: new Uint8Array(size * size * 4).fill(255) });
+        }
         for (let layer = 0; layer < layerCount; layer++) {
-            device.queue.writeTexture(
-                { texture: textureArray, origin: { x: 0, y: 0, z: layer } },
-                whitePixels,
-                { bytesPerRow: TEXTURE_SIZE * 4, rowsPerImage: TEXTURE_SIZE },
-                { width: TEXTURE_SIZE, height: TEXTURE_SIZE, depthOrArrayLayers: 1 },
-            );
+            for (let level = 0; level < whiteMips.length; level++) {
+                const { size, data } = whiteMips[level];
+                device.queue.writeTexture(
+                    { texture: textureArray, mipLevel: level, origin: { x: 0, y: 0, z: layer } },
+                    data,
+                    { bytesPerRow: size * 4, rowsPerImage: size },
+                    { width: size, height: size, depthOrArrayLayers: 1 },
+                );
+            }
         }
 
         let waterAvailable = true;
@@ -410,6 +466,7 @@ export class WorldResources {
             addressModeW: "repeat",
             magFilter: "linear",
             minFilter: "linear",
+            mipmapFilter: "linear",
         });
 
         const worldTextureEntries: GPUBindGroupEntry[] = [
@@ -747,11 +804,13 @@ export class WorldResources {
             if (this.loadedTextureIds.has(id)) continue;
             const layer = this.textureIdIndexMap.get(id) ?? 0;
             if (layer <= 0 || layer >= this.textureLayerCount) continue;
-            this.device.queue.writeTexture(
-                { texture: this.textureArray, origin: { x: 0, y: 0, z: layer } },
+            writeTextureLayerWithMipmaps(
+                this.device.queue,
+                this.textureArray,
+                layer,
                 new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength),
-                { bytesPerRow: TEXTURE_SIZE * 4, rowsPerImage: TEXTURE_SIZE },
-                { width: TEXTURE_SIZE, height: TEXTURE_SIZE, depthOrArrayLayers: 1 },
+                TEXTURE_SIZE,
+                WORLD_TEXTURE_MIP_LEVELS,
             );
             this.loadedTextureIds.add(id);
         }

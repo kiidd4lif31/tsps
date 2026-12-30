@@ -57,9 +57,10 @@ function rendererFixture() {
     const squares = new Map([["50,53", square(50, 53)], ["51,53", square(51, 53)]]);
     const renderer: any = {
         mapLoadEpoch: 0, instanceActive: false, mapsToLoad: new Denque(), device: {},
+        loginSceneHold: { shouldHold: () => false, reset() {}, noteLocUpdate() {} },
         world: { uploadMapTextures() {} },
         osrsClient: { loadedCache: {}, seqTypeLoader: {} },
-        mapManager: { getMap: (x: number, y: number) => squares.get(`${x},${y}`), loadingMapIds: new Set<number>() },
+        mapManager: { getMap: (x: number, y: number) => squares.get(`${x},${y}`), mapSquares: squares, loadingMapIds: new Set<number>() },
         locUpdates: { isCurrent: () => true, applied() {} },
         overlays: { onMapLocsRefreshed() {}, onMapAdded() {} },
         ui: { registerMinimapData() {} },

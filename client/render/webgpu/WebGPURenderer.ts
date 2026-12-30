@@ -815,10 +815,10 @@ export class WebGPURenderer extends GameRenderer<WebGPUMapSquare> {
         // Fresh login: keep finished squares queued until the login loc updates have landed, so
         // Edgeville is drawn once, already with its custom objects (see loginSceneHold.ts).
         if (
-            this.loginSceneHold.shouldHold(
+            this.loginSceneHold?.shouldHold(
                 performance.now(),
                 this.osrsClient?.gameState === GameState.LOADING_GAME,
-                this.mapManager.mapSquares.size > 0,
+                (this.mapManager.mapSquares?.size ?? 0) > 0,
             )
         ) {
             return;
@@ -845,6 +845,7 @@ export class WebGPURenderer extends GameRenderer<WebGPUMapSquare> {
             if (queued.locVersion !== undefined && !this.locUpdates.isCurrent(mapX, mapY, queued.locVersion)) {
                 this.mapsToLoad.shift();
                 WebGPUMapSquare.cancelPreparedLoad(mapData);
+                this.mapManager.loadingMapIds.delete(getMapSquareId(mapX, mapY));
                 continue;
             }
             if (!mapData.doorOnly && !mapData.locOnly && !WebGPUMapSquare.prepareLoad(this.device, mapData)) break;
@@ -1601,6 +1602,7 @@ export class WebGPURenderer extends GameRenderer<WebGPUMapSquare> {
      * client sits on "Loading - please wait".
      */
     override clearSessionCaches(): void {
+        this.loginSceneHold?.reset();
         this.setSkybox(-1);
         this.mapLoadEpoch++;
         this.cancelObsoleteSceneBuilds();

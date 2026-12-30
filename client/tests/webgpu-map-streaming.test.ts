@@ -301,6 +301,7 @@ function loaderFixture() {
     maps.isMapInTargetGrid = () => target;
     const renderer: any = {
         pendingMapBuilds: 0, mapLoadEpoch: 0, sceneBuilds: new Map(), mapManager: maps, mapsToLoad: new Denque(),
+        loginSceneHold: { shouldHold: () => false, reset() {}, noteLocUpdate() {} },
         stats: { frameCount: 10 },
         instances: { hasPendingWork: () => false },
         instanceActive: false,
