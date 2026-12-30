@@ -3,6 +3,19 @@
 const crypto = require("crypto");
 const Currency = require("./CasinoCurrency");
 const EscrowLedger = require("./EscrowLedger");
+const Stats = require("./CasinoStatsStore");
+
+// Settlement listeners (history / celebrations). Called from the settlement code itself so
+// timeouts, logout and leave settle exactly once, not only when a message handler notices.
+const settlementListeners = [];
+function onSettlement(fn) {
+  if (typeof fn === "function") settlementListeners.push(fn);
+}
+function emitSettlement(evt) {
+  for (const fn of settlementListeners) {
+    try { fn(evt); } catch { /* listener must not break settlement */ }
+  }
+}
 
 const SUITS = Object.freeze(["S", "H", "D", "C"]);
 const RANKS = Object.freeze(["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"]);
@@ -323,6 +336,8 @@ function tcpDeal(player, rawAnte, rawPairPlus = 0, injectedDeck = null) {
   }
 
   const totalCost = anteCheck.bet + pairPlus;
+  const limit = Stats.checkCanWager(player, totalCost);
+  if (!limit.ok) return limit;
   const spend = Currency.deductBet(player, totalCost);
   if (!spend.ok) return spend;
 
@@ -360,6 +375,12 @@ function tcpPlay(player) {
     return { ok: false, error: "No active Three Card Poker hand." };
   }
 
+  // Play policy: if the player paused or the Play bet would pass their daily loss limit,
+  // refuse Play and leave the hand in "decision" so they can Fold. Never auto-fold them.
+  const playLimit = Stats.checkCanWager(player, s.ante);
+  if (!playLimit.ok) {
+    return { ok: false, error: playLimit.error + " You can still Fold this hand." };
+  }
   const spend = Currency.deductBet(player, s.ante);
   if (!spend.ok) return spend;
   s.playBet = s.ante;
@@ -424,6 +445,7 @@ function tcpPlay(player) {
   s.pairPlusPayout = pairPlusPayout;
   s.totalPayout = totalPayout;
   s.message = parts.join(" ") + (totalPayout > 0 ? ` Total paid: ${Currency.fmtGp(totalPayout)} GP.` : "");
+  recordTcpSettlement(player, s);
 
   return { ok: true, state: serializeTcpSession(s) };
 }
@@ -438,6 +460,7 @@ function tcpFold(player) {
   s.outcome = "fold";
   s.totalPayout = 0;
   s.message = `Folded. Forfeited ${Currency.fmtGp(s.ante + s.pairPlus)} GP.`;
+  recordTcpSettlement(player, s);
   return { ok: true, state: serializeTcpSession(s) };
 }
 
@@ -447,8 +470,24 @@ function tcpLogout(player) {
   if (s && s.phase === "decision") {
     s.phase = "settled";
     s.outcome = "fold";
+    s.totalPayout = 0;
+    recordTcpSettlement(player, s);
   }
   tcpSessions.delete(key);
+}
+
+function recordTcpSettlement(player, s) {
+  if (!s || s.phase !== "settled" || s.statsRecorded) return;
+  s.statsRecorded = true;
+  const wager = (Number(s.ante) || 0) + (Number(s.pairPlus) || 0) + (Number(s.playBet) || 0);
+  const payout = Number(s.totalPayout) || 0;
+  Stats.recordRound(player, {
+    game: "threecard",
+    wager,
+    payout,
+    summary: s.message || "",
+  });
+  emitSettlement({ game: "threecard", player, wager, payout, summary: s.message || "" });
 }
 
 // ---- Side Pot Calculator ----
@@ -517,6 +556,8 @@ function newHoldemTable() {
     minRaise: BIG_BLIND,
     message: "Take a seat and buy in (500K – 1B GP). 2+ players to start Hold'em!",
     winners: [],
+    departed: [],
+    statsRecordedHand: 0,
     turnTimer: null,
     turnEndsAt: 0,
   };
@@ -568,6 +609,8 @@ function holdemJoin(player, rawBuyIn, rawSeat = null) {
   }
   const buyCheck = Currency.validateBet(rawBuyIn);
   if (!buyCheck.ok) return { ok: false, error: "Buy-in: " + buyCheck.error };
+  const buyLimit = Stats.checkCanWager(player, buyCheck.bet);
+  if (!buyLimit.ok) return buyLimit;
 
   let idx = -1;
   if (rawSeat !== null && rawSeat !== undefined && rawSeat !== "") {
@@ -610,6 +653,16 @@ function holdemLeave(player, { isLogout = false } = {}) {
   const s = t.seats[idx];
 
   const activeHand = t.phase !== "waiting" && t.phase !== "showdown";
+  if (activeHand && s.inHand && s.folded) {
+    // Folded but still in the hand: keep the seat (and its contribution) until settlement so
+    // the hand is recorded, then vacate. Refund the uncommitted stack now.
+    const refund = s.stack;
+    s.stack = 0;
+    s.leaving = true;
+    s.lastAction = isLogout ? "Disconnected" : "Left";
+    if (refund > 0) Currency.payoutGpSafe(s.player, refund);
+    return { ok: true, refunded: refund };
+  }
   if (activeHand && s.inHand && !s.folded) {
     // Auto-fold and refund remaining uncommitted stack immediately
     const refund = s.stack;
@@ -673,8 +726,20 @@ function holdemStartHand(injectedDeck = null) {
     }
   }
 
+  // Seated players who paused or are at/over their daily loss limit sit out the next hand.
+  // They stay seated and can cash out; they are not dealt in and post no blinds.
+  for (const s of t.seats) {
+    if (!s || s.leaving) continue;
+    const gate = Stats.checkCanWager(s.player, BIG_BLIND);
+    s.sitOut = !gate.ok;
+    if (s.sitOut) {
+      s.inHand = false;
+      s.lastAction = "Sitting out (paused or daily loss limit)";
+    }
+  }
+
   const eligible = t.seats
-    .map((s, i) => (s && s.stack >= SMALL_BLIND ? i : -1))
+    .map((s, i) => (s && !s.sitOut && s.stack >= SMALL_BLIND ? i : -1))
     .filter((i) => i >= 0);
 
   if (eligible.length < 2) {
@@ -683,6 +748,7 @@ function holdemStartHand(injectedDeck = null) {
   }
 
   t.handNumber++;
+  t.departed = [];
   t.winners = [];
   t.community = [];
   t.pot = 0;
@@ -695,20 +761,20 @@ function holdemStartHand(injectedDeck = null) {
   holdemInjectedDeck = null;
   t.deck = deck;
 
-  // Rotate dealer button
-  t.dealerSeat = nextOccupiedSeat(t, t.dealerSeat, (s) => s.stack >= SMALL_BLIND);
-
   for (const s of t.seats) {
     if (!s) continue;
-    s.inHand = s.stack >= SMALL_BLIND;
+    s.inHand = !s.sitOut && s.stack >= SMALL_BLIND;
     s.folded = !s.inHand;
     s.allIn = false;
     s.actedThisStreet = false;
     s.streetBet = 0;
     s.totalContributed = 0;
     s.holeCards = [];
-    s.lastAction = "";
+    s.lastAction = s.sitOut ? "Sitting out (paused or daily loss limit)" : "";
   }
+
+  // Rotate dealer button among players actually dealt in
+  t.dealerSeat = nextOccupiedSeat(t, t.dealerSeat, (s) => s.inHand);
 
   // Deal 2 hole cards to each active seat
   for (let r = 0; r < 2; r++) {
@@ -756,6 +822,37 @@ function allMatchedBet(t) {
   return t.seats.every((s) => !s || !s.inHand || s.folded || s.allIn || (s.actedThisStreet && s.streetBet === t.currentBet));
 }
 
+
+function recordHoldemSettlement(t, wonBySeat) {
+  if (!t || t.statsRecordedHand === t.handNumber) return;
+  t.statsRecordedHand = t.handNumber;
+  const rows = [];
+  for (let i = 0; i < HOLDEM_SEATS; i++) {
+    const s = t.seats[i];
+    if (!s || !s.inHand) continue;
+    rows.push({
+      player: s.player,
+      name: s.name,
+      wager: Number(s.totalContributed) || 0,
+      payout: Number(wonBySeat.get(i)) || 0,
+    });
+  }
+  for (const d of t.departed || []) {
+    rows.push({ player: d.player, name: d.name, wager: Number(d.totalContributed) || 0, payout: 0 });
+  }
+  for (const r of rows) {
+    const who = r.player || { getUsername: () => r.name };
+    Stats.recordRound(who, {
+      game: "holdem_pvp",
+      wager: r.wager,
+      payout: r.payout,
+      summary: `Hold'em hand #${t.handNumber}: contributed ${Currency.fmtGp(r.wager)} GP, returned ${Currency.fmtGp(r.payout)} GP`,
+      isPvp: true,
+    });
+    emitSettlement({ game: "holdem", player: r.player, name: r.name, wager: r.wager, payout: r.payout, handName: "" });
+  }
+}
+
 function checkSingleSurvivor(t) {
   const alive = t.seats.map((s, i) => (s && s.inHand && !s.folded ? i : -1)).filter((i) => i >= 0);
   if (alive.length === 1) {
@@ -770,6 +867,7 @@ function checkSingleSurvivor(t) {
     t.phase = "showdown";
     t.winners = [{ seat: winIdx, name: winner.name, amount: won, handName: "Opponents folded", winningCards: [] }];
     t.message = `${winner.name} wins ${Currency.fmtGp(won)} GP (everyone else folded).`;
+    recordHoldemSettlement(t, new Map([[winIdx, won]]));
     cleanupLeavingSeats(t);
     return true;
   }
@@ -904,6 +1002,7 @@ function resolveShowdown(t) {
   t.message = winners.length > 0
     ? winners.map((w) => `${w.name} wins ${Currency.fmtGp(w.amount)} GP (${w.handName})`).join(" · ")
     : "Hand complete.";
+  recordHoldemSettlement(t, wonBySeat);
   cleanupLeavingSeats(t);
 }
 
@@ -1204,6 +1303,7 @@ module.exports = {
   setHoldemInjectedDeck,
   refundAllHoldemEscrow,
   resetAllPoker,
+  onSettlement,
 };
 
 // ---- Crash-recovery escrow snapshots (EscrowLedger) ----

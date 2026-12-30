@@ -3,6 +3,7 @@
 const crypto = require("crypto");
 const Currency = require("./CasinoCurrency");
 const EscrowLedger = require("./EscrowLedger");
+const Stats = require("./CasinoStatsStore");
 
 const MITHRIL_SEEDS_ID = 299;
 const SEEDS_PER_GAME = 5;
@@ -16,10 +17,10 @@ const MAX_CLIENT_FLOWER_ROUNDS = 4;
 // All tiles verified walkable in the rev-243 cache inside CHALLENGE_ZONE (x=3353..3386, y=3256..3270),
 // keeping the entrance (x=3364..3370), center walkway, and Wheel of Fortune (3367, 3265) clear.
 const FLOWER_LANES = Object.freeze([
-  Object.freeze({ id: 1, name: "Courtyard West Outer", rowA: Object.freeze({ x: 3361, y: 3270 }), rowB: Object.freeze({ x: 3362, y: 3270 }), z: 0, dx: 0, dy: -1 }),
-  Object.freeze({ id: 2, name: "Courtyard West Inner", rowA: Object.freeze({ x: 3363, y: 3270 }), rowB: Object.freeze({ x: 3364, y: 3270 }), z: 0, dx: 0, dy: -1 }),
-  Object.freeze({ id: 3, name: "Courtyard East Inner", rowA: Object.freeze({ x: 3370, y: 3270 }), rowB: Object.freeze({ x: 3371, y: 3270 }), z: 0, dx: 0, dy: -1 }),
-  Object.freeze({ id: 4, name: "Courtyard East Outer", rowA: Object.freeze({ x: 3372, y: 3270 }), rowB: Object.freeze({ x: 3373, y: 3270 }), z: 0, dx: 0, dy: -1 }),
+  Object.freeze({ id: 1, name: "Courtyard West Outer", rowA: Object.freeze({ x: 3362, y: 3270 }), rowB: Object.freeze({ x: 3363, y: 3270 }), z: 0, dx: 0, dy: -1 }),
+  Object.freeze({ id: 2, name: "Courtyard West Inner", rowA: Object.freeze({ x: 3364, y: 3270 }), rowB: Object.freeze({ x: 3365, y: 3270 }), z: 0, dx: 0, dy: -1 }),
+  Object.freeze({ id: 3, name: "Courtyard East Inner", rowA: Object.freeze({ x: 3369, y: 3270 }), rowB: Object.freeze({ x: 3370, y: 3270 }), z: 0, dx: 0, dy: -1 }),
+  Object.freeze({ id: 4, name: "Courtyard East Outer", rowA: Object.freeze({ x: 3371, y: 3270 }), rowB: Object.freeze({ x: 3372, y: 3270 }), z: 0, dx: 0, dy: -1 }),
 ]);
 
 // Exact rev-243 flower weights and ground objects matching server/plugins/items/MithrilSeeds.plugin.js
@@ -72,6 +73,8 @@ function rollD100() {
 function playHouseDice(player, rawBet) {
   const check = Currency.validateBet(rawBet);
   if (!check.ok) return check;
+  const limit = Stats.checkCanWager(player, check.bet);
+  if (!limit.ok) return limit;
   const spend = Currency.deductBet(player, check.bet);
   if (!spend.ok) return spend;
   const escrowKey = holdHouseEscrow(player, "house_dice", check.bet);
@@ -404,6 +407,8 @@ function playHouseFlowerPoker(player, rawBet, {
 } = {}) {
   const check = Currency.validateBet(rawBet);
   if (!check.ok) return check;
+  const limit = Stats.checkCanWager(player, check.bet);
+  if (!limit.ok) return limit;
   if (!hasMithrilSeeds(player, SEEDS_PER_GAME)) {
     return { ok: false, error: `You need at least ${SEEDS_PER_GAME} Mithril seeds (item 299) to play Flower Poker. Buy them from the Casino Cashier!` };
   }
@@ -521,6 +526,10 @@ function createChallenge(challenger, target, { game = "dice", bet = Currency.MIN
   }
   const betCheck = Currency.validateBet(bet);
   if (!betCheck.ok) return betCheck;
+  const limitA = Stats.checkCanWager(challenger, betCheck.bet);
+  if (!limitA.ok) return limitA;
+  const limitB = Stats.checkCanWager(target, betCheck.bet);
+  if (!limitB.ok) return { ok: false, error: `${displayName(target)} cannot accept a wager right now (paused or daily loss limit).` };
 
   const balA = Currency.getBalance(challenger);
   if (balA.totalGp < betCheck.bet) {
@@ -598,6 +607,14 @@ function acceptChallenge(player, challengeId, {
       activeChallenges.delete(ch.id);
       return { ok: false, error: `${ch.targetName} does not have ${SEEDS_PER_GAME} Mithril seeds.` };
     }
+  }
+
+  const limA = Stats.checkCanWager(ch.challenger, ch.bet);
+  const limB = Stats.checkCanWager(ch.target, ch.bet);
+  if (!limA.ok || !limB.ok) {
+    ch.status = "cancelled";
+    activeChallenges.delete(ch.id);
+    return { ok: false, error: "Challenge cancelled — a player is paused or at their daily loss limit." };
   }
 
   const spendA = Currency.deductBet(ch.challenger, ch.bet);
@@ -867,6 +884,8 @@ function postBoardChallenge(poster, { game, bet, inZoneCheck } = {}) {
   }
   const check = Currency.validateBet(bet);
   if (!check.ok) return check;
+  const limit = Stats.checkCanWager(poster, check.bet);
+  if (!limit.ok) return limit;
 
   const posterKey = Currency.playerKey(poster);
   for (const existing of openBoardListings.values()) {
@@ -979,6 +998,9 @@ function acceptBoardChallenge(acceptor, rawId, {
       return { ok: false, error: `You need ${SEEDS_PER_GAME} Mithril seeds to accept a Flower Poker challenge.` };
     }
   }
+
+  const limAcc = Stats.checkCanWager(acceptor, item.bet);
+  if (!limAcc.ok) return limAcc;
 
   const spendB = Currency.deductBet(acceptor, item.bet);
   if (!spendB.ok) return spendB;
@@ -1172,7 +1194,7 @@ function challengeEscrowSnapshot() {
   const rows = [];
   for (const [id, e] of challengeEscrow.entries()) {
     rows.push({ key: "challenge:" + id + ":a", game: e.game, player: e.a, amount: e.bet });
-    rows.push({ key: "challenge:" + id + ":b", game: e.game, player: e.b, amount: e.bet });
+    if (e.b) rows.push({ key: "challenge:" + id + ":b", game: e.game, player: e.b, amount: e.bet });
   }
   return rows;
 }

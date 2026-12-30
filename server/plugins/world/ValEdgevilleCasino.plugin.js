@@ -457,6 +457,20 @@ function settleDealerAndFinish(player, session) {
   return session;
 }
 
+function recordSoloBlackjack(player, session) {
+  if (!session || session.phase !== "settled" || session.statsRecorded) return;
+  session.statsRecorded = true;
+  const wager = Number(session.bet) || 0;
+  const payout = Number(session.payout) || 0;
+  Stats.recordRound(player, {
+    game: "blackjack",
+    wager,
+    payout,
+    summary: "Blackjack: " + (session.outcome || "settled"),
+  });
+  if (payout > wager) celebrateCasinoWin(player, payout - wager, wager);
+}
+
 function blackjackDeal(player, rawBet, injectedDeck = null) {
   const key = playerKey(player);
   const existing = blackjackSessions.get(key);
@@ -466,6 +480,8 @@ function blackjackDeal(player, rawBet, injectedDeck = null) {
 
   const check = validateBet(rawBet);
   if (!check.ok) return check;
+  const limit = Stats.checkCanWager(player, check.bet);
+  if (!limit.ok) return limit;
 
   const maxPayout = Math.floor(check.bet * 2.5);
   const spend = deductBet(player, check.bet, maxPayout);
@@ -516,6 +532,7 @@ function blackjackDeal(player, rawBet, injectedDeck = null) {
   }
 
   blackjackSessions.set(key, session);
+  recordSoloBlackjack(player, session);
   return { ok: true, session };
 }
 
@@ -533,8 +550,10 @@ function blackjackHit(player) {
     session.payout = 0;
     session.platinumPaid = 0;
     session.message = `Bust (${pScore.total})! You lose ${fmtGp(session.bet)} GP.`;
+    recordSoloBlackjack(player, session);
   } else if (pScore.total === 21) {
     settleDealerAndFinish(player, session);
+    recordSoloBlackjack(player, session);
   } else {
     session.message = `Total: ${pScore.total}${pScore.soft ? " (soft)" : ""}. Hit or Stand.`;
   }
@@ -548,6 +567,7 @@ function blackjackStand(player) {
     return { ok: false, error: "No active Blackjack hand to stand." };
   }
   settleDealerAndFinish(player, session);
+  recordSoloBlackjack(player, session);
   return { ok: true, session };
 }
 
@@ -561,6 +581,8 @@ function blackjackDouble(player) {
     return { ok: false, error: "You can only Double Down on your initial 2-card hand." };
   }
   const extraBet = session.bet;
+  const dblLimit = Stats.checkCanWager(player, extraBet);
+  if (!dblLimit.ok) return dblLimit;
   const spend = deductBet(player, extraBet, session.bet * 4);
   if (!spend.ok) return spend;
 
@@ -574,8 +596,10 @@ function blackjackDouble(player) {
     session.payout = 0;
     session.platinumPaid = 0;
     session.message = `Doubled down and busted (${pScore.total})! Lost ${fmtGp(session.bet)} GP.`;
+    recordSoloBlackjack(player, session);
   } else {
     settleDealerAndFinish(player, session);
+    recordSoloBlackjack(player, session);
   }
   return { ok: true, session };
 }
@@ -622,6 +646,8 @@ function rouletteSpin(player, rawBet, rawBetType, rawNumber = null, forcedResult
   }
 
   const maxMult = (betType === "green" || betType === "straight") ? 36 : (betType.startsWith("dozen") ? 3 : 2);
+  const rlLimit = Stats.checkCanWager(player, check.bet);
+  if (!rlLimit.ok) return rlLimit;
   const spend = deductBet(player, check.bet, check.bet * maxMult);
   if (!spend.ok) return spend;
 
@@ -649,9 +675,7 @@ function rouletteSpin(player, rawBet, rawBetType, rawNumber = null, forcedResult
     ? `Wheel landed on ${result} (${color.toUpperCase()})! ${evalResult.label} wins ${fmtGp(payout)} GP${platNote}!`
     : `Wheel landed on ${result} (${color.toUpperCase()}). Better luck next spin!`;
 
-  return {
-    ok: true,
-    spin: {
+  const singleSpin = {
       result,
       color,
       bet: check.bet,
@@ -664,8 +688,22 @@ function rouletteSpin(player, rawBet, rawBetType, rawNumber = null, forcedResult
       platinumPaid,
       message,
       history: hist,
-    },
   };
+  recordRouletteSpin(player, singleSpin);
+  return { ok: true, spin: singleSpin };
+}
+
+function recordRouletteSpin(player, spin) {
+  if (!spin) return;
+  const wager = Number(spin.totalBet ?? spin.bet) || 0;
+  const payout = Number(spin.payout) || 0;
+  Stats.recordRound(player, {
+    game: "roulette",
+    wager,
+    payout,
+    summary: `Roulette #${spin.result} (${spin.color})`,
+  });
+  if (payout > wager) celebrateCasinoWin(player, payout - wager, wager);
 }
 
 
@@ -722,6 +760,8 @@ function rouletteSpinMulti(player, rawBets, forcedResult = null) {
   }
 
   const maxPotential = bets.reduce((s, b) => s + b.amount * rouletteMaxMult(b.betType), 0);
+  const rlLimit = Stats.checkCanWager(player, totalBet);
+  if (!rlLimit.ok) return rlLimit;
   const spend = deductBet(player, totalBet, maxPotential);
   if (!spend.ok) return spend;
 
@@ -772,9 +812,7 @@ function rouletteSpinMulti(player, rawBets, forcedResult = null) {
   }
 
   const first = breakdown[0];
-  return {
-    ok: true,
-    spin: {
+  const multiSpin = {
       result,
       color,
       // legacy single-bet fields (first spot)
@@ -794,8 +832,9 @@ function rouletteSpinMulti(player, rawBets, forcedResult = null) {
       totalPayout: payout,
       net,
       winningBets: winners,
-    },
   };
+  recordRouletteSpin(player, multiSpin);
+  return { ok: true, spin: multiSpin };
 }
 
 // ===================== MAR-162: Shared multiplayer Blackjack table =====================
@@ -1081,6 +1120,8 @@ function placeSeatBet(t, seat, rawBet) {
   if (seat.ready) return { ok: false, error: "Your bet is already placed for this hand." };
   const check = validateBet(rawBet);
   if (!check.ok) return check;
+  const seatLimit = Stats.checkCanWager(seat.player, check.bet);
+  if (!seatLimit.ok) return seatLimit;
   const spend = deductBet(seat.player, check.bet, Math.floor(check.bet * 2.5));
   if (!spend.ok) return spend;
   // new betting round clears previous results
@@ -1222,6 +1263,25 @@ function armTurnTimer(t, seatIdx) {
   if (typeof t.turnTimer.unref === "function") t.turnTimer.unref();
 }
 
+function recordBlackjackTable(t) {
+  if (!t || t.statsRecordedRound === t.round) return;
+  t.statsRecordedRound = t.round;
+  for (const s of t.seats) {
+    if (!s || !s.inRound) continue;
+    const wager = s.split && Array.isArray(s.hands)
+      ? s.hands.reduce((acc, h) => acc + (Number(h.bet) || 0), 0)
+      : (Number(s.bet) || 0);
+    const payout = Number(s.payout) || 0;
+    Stats.recordRound(s.player, {
+      game: "blackjack",
+      wager,
+      payout,
+      summary: "Blackjack: " + (s.outcome || "settled"),
+    });
+    if (payout > wager) celebrateCasinoWin(s.player, payout - wager, wager);
+  }
+}
+
 function bjFinishRound(t) {
   clearTurnTimer(t);
   t.activeSeat = -1;
@@ -1301,6 +1361,7 @@ function bjFinishRound(t) {
   t.results = results;
   t.phase = "settled";
   t.message = "Hand over — Dealer " + dScore.total + ". Place bets for the next hand.";
+  recordBlackjackTable(t);
   // Remove players who left/logged out mid-hand; their hands were settled normally.
   for (let i = 0; i < BJ_SEATS; i++) {
     const s = t.seats[i];
@@ -1355,6 +1416,8 @@ function tableSplit(player) {
   if (s.hand[0].rank !== s.hand[1].rank) return { ok: false, error: "Both cards must be the same rank to split." };
 
   const extraBet = s.bet;
+  const splitLimit = Stats.checkCanWager(s.player, extraBet);
+  if (!splitLimit.ok) return splitLimit;
   const spend = deductBet(s.player, extraBet, extraBet * 4);
   if (!spend.ok) return spend;
 
@@ -1486,6 +1549,8 @@ function tableDouble(player) {
       return { ok: false, error: "You can only Double Down on a 2-card non-Ace split hand." };
     }
     const extraBet = h.bet;
+    const dblLimit = Stats.checkCanWager(s.player, extraBet);
+    if (!dblLimit.ok) return dblLimit;
     const spend = deductBet(s.player, extraBet, extraBet * 4);
     if (!spend.ok) return spend;
     h.bet += extraBet;
@@ -1506,6 +1571,8 @@ function tableDouble(player) {
 
   if (s.hand.length !== 2 || s.doubled) return { ok: false, error: "You can only Double Down on your initial 2-card hand." };
   const extraBet = s.bet;
+  const dblLimit = Stats.checkCanWager(s.player, extraBet);
+  if (!dblLimit.ok) return dblLimit;
   const spend = deductBet(s.player, extraBet, s.bet * 4);
   if (!spend.ok) return spend;
   s.bet += extraBet;
@@ -1711,44 +1778,14 @@ function onPluginMessage(event) {
     if (action === "bj_sync") res = { ok: true };
     else if (action === "bj_join" || action === "bj_sit") res = bjJoin(player, data.seat);
     else if (action === "bj_leave" || action === "bj_leave_seat") res = bjLeaveSeat(player);
-    else if (action === "bj_bet" || action === "bj_ready") {
-      const lim = Stats.checkCanWager(player, data.bet);
-      res = lim.ok ? tableBet(player, data.bet) : lim;
-    } else if (action === "bj_deal") {
-      const lim = Stats.checkCanWager(player, data.bet);
-      res = lim.ok ? tableDeal(player, data.bet, false) : lim;
-    } else if (action === "bj_deal_now") {
-      const lim = Stats.checkCanWager(player, data.bet);
-      res = lim.ok ? tableDeal(player, data.bet, true) : lim;
-    } else if (action === "bj_hit") res = tableHit(player);
+    else if (action === "bj_bet" || action === "bj_ready") res = tableBet(player, data.bet);
+    else if (action === "bj_deal") res = tableDeal(player, data.bet, false);
+    else if (action === "bj_deal_now") res = tableDeal(player, data.bet, true);
+    else if (action === "bj_hit") res = tableHit(player);
     else if (action === "bj_stand") res = tableStand(player);
-    else if (action === "bj_double") {
-      const seat = bjTable.seats.find((s) => s && s.key === playerKey(player));
-      const extraBet = seat ? (seat.split && Array.isArray(seat.hands) ? (seat.hands[seat.activeHandIndex]?.bet || 0) : seat.bet) : 0;
-      const lim = Stats.checkCanWager(player, extraBet);
-      res = lim.ok ? tableDouble(player) : lim;
-    } else if (action === "bj_split") {
-      const seat = bjTable.seats.find((s) => s && s.key === playerKey(player));
-      const lim = Stats.checkCanWager(player, seat?.bet || 0);
-      res = lim.ok ? tableSplit(player) : lim;
-    } else res = { ok: false, error: "Unknown Blackjack action." };
-
-    if (prevPhase !== "settled" && bjTable.phase === "settled") {
-      for (const s of bjTable.seats) {
-        if (!s || !s.inRound) continue;
-        const wager = s.split && Array.isArray(s.hands)
-          ? s.hands.reduce((acc, h) => acc + (Number(h.bet) || 0), 0)
-          : (Number(s.bet) || 0);
-        const payout = Number(s.payout) || 0;
-        Stats.recordRound(s.player, {
-          game: "blackjack",
-          wager,
-          payout,
-          summary: `Blackjack: ${s.outcome || "settled"}`,
-        });
-        if (payout > wager) celebrateCasinoWin(s.player, payout - wager, wager);
-      }
-    }
+    else if (action === "bj_double") res = tableDouble(player);
+    else if (action === "bj_split") res = tableSplit(player);
+    else res = { ok: false, error: "Unknown Blackjack action." };
 
     const extra = new Map();
     if (!res.ok) extra.set(playerKey(player), { error: res.error });
@@ -1757,29 +1794,9 @@ function onPluginMessage(event) {
   }
 
   if (action === "rl_spin") {
-    const totalWager = Array.isArray(data.bets)
-      ? data.bets.reduce((acc, b) => acc + (Number(b?.bet) || 0), 0)
-      : (Number(data.bet) || 0);
-    const lim = Stats.checkCanWager(player, totalWager);
-    let res;
-    if (!lim.ok) {
-      res = lim;
-    } else if (Array.isArray(data.bets)) {
-      res = rouletteSpinMulti(player, data.bets);
-    } else {
-      res = rouletteSpin(player, data.bet, data.betType, data.number);
-    }
-    if (res.ok && res.spin) {
-      const w = Number(res.spin.totalBet ?? res.spin.bet ?? totalWager) || 0;
-      const p = Number(res.spin.payout) || 0;
-      Stats.recordRound(player, {
-        game: "roulette",
-        wager: w,
-        payout: p,
-        summary: `Roulette #${res.spin.result} (${res.spin.color})`,
-      });
-      if (p > w) celebrateCasinoWin(player, p - w, w);
-    }
+    const res = Array.isArray(data.bets)
+      ? rouletteSpinMulti(player, data.bets)
+      : rouletteSpin(player, data.bet, data.betType, data.number);
     const hist = rouletteHistory.get(playerKey(player)) || [];
     sendCasinoPacket(player, {
       type: "state",
@@ -1802,6 +1819,7 @@ function onPlayerLogout(event) {
   if (session && session.phase === "player_turn") {
     // Auto-stand on disconnect so player funds are cleanly settled without duping or trapping state
     settleDealerAndFinish(player, session);
+    recordSoloBlackjack(player, session);
   }
   blackjackSessions.delete(key);
   rouletteHistory.delete(key);

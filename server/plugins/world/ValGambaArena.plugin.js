@@ -914,10 +914,7 @@ function onPluginMessage(event) {
     let res = { ok: true };
     const prevPhase = Poker.getHoldemTable().phase;
     if (action === "he_sync") res = { ok: true };
-    else if (action === "he_join") {
-      const lim = Stats.checkCanWager(player, data.buyIn);
-      res = lim.ok ? Poker.holdemJoin(player, data.buyIn, data.seat) : lim;
-    }
+    else if (action === "he_join") res = Poker.holdemJoin(player, data.buyIn, data.seat);
     else if (action === "he_leave") res = Poker.holdemLeave(player);
     else if (action === "he_deal") res = Poker.holdemStartHand();
     else if (action === "he_fold") res = Poker.holdemAction(player, "fold");
@@ -928,21 +925,10 @@ function onPluginMessage(event) {
     else res = { ok: false, error: "Unknown Hold'em action." };
 
     const tAfter = Poker.getHoldemTable();
+    // History is recorded inside Hold'em settlement. Spectate feed still follows winners.
     if (prevPhase !== "showdown" && tAfter.phase === "showdown" && Array.isArray(tAfter.winners) && tAfter.winners.length > 0) {
       for (const w of tAfter.winners) {
-        const seatObj = tAfter.seats[w.seat];
-        const winPlayer = seatObj?.player;
         const winAmt = Number(w.amount || 0);
-        Stats.recordRound(winPlayer || { getUsername: () => w.name }, {
-          game: "holdem_pvp",
-          wager: 0,
-          payout: winAmt,
-          summary: `Hold'em pot ${Currency.fmtGp(winAmt)} GP${w.handName ? ` (${w.handName})` : ""}`,
-          isPvp: true,
-        });
-        if (winPlayer) {
-          celebrateWin(winPlayer, winAmt, 0, `Won ${Currency.fmtGp(winAmt)} GP!${w.handName ? ` (${w.handName})` : ""}`);
-        }
         pushSpectateEvent({
           game: "Hold'em",
           winner: w.name,
@@ -962,9 +948,7 @@ function onPluginMessage(event) {
   if (action.startsWith("tcp_")) {
     let res;
     if (action === "tcp_deal") {
-      const totalDeal = (Number(data.ante) || 0) + (Number(data.pairPlus) || 0);
-      const lim = Stats.checkCanWager(player, totalDeal);
-      res = lim.ok ? Poker.tcpDeal(player, data.ante, data.pairPlus || 0) : lim;
+      res = Poker.tcpDeal(player, data.ante, data.pairPlus || 0);
     } else if (action === "tcp_play") {
       res = Poker.tcpPlay(player);
     } else if (action === "tcp_fold") {
@@ -973,19 +957,7 @@ function onPluginMessage(event) {
       res = { ok: false, error: "Unknown Three Card Poker action." };
     }
 
-    if (res.ok && res.state?.phase === "settled") {
-      const wager = (Number(res.state.ante) || 0) + (Number(res.state.pairPlus) || 0) + (Number(res.state.playBet) || 0);
-      const payout = Number(res.state.payout) || 0;
-      Stats.recordRound(player, {
-        game: "threecard",
-        wager,
-        payout,
-        summary: res.state.message || "",
-      });
-      if (payout > wager) {
-        celebrateWin(player, payout - wager, wager);
-      }
-    }
+    // History is recorded inside Three Card Poker settlement (play, fold, logout).
 
     sendGambaPacket(player, {
       type: "state",
@@ -999,8 +971,7 @@ function onPluginMessage(event) {
 
   // --- House Dice 55x2 ---
   if (action === "dice_roll") {
-    const lim = Stats.checkCanWager(player, data.bet);
-    const res = lim.ok ? DiceFlower.playHouseDice(player, data.bet) : lim;
+    const res = DiceFlower.playHouseDice(player, data.bet);
     if (res.ok && res.result) {
       playSoundIfUnmuted(player, SOUND_DICE_ROLL);
       Stats.recordRound(player, {
@@ -1033,8 +1004,7 @@ function onPluginMessage(event) {
 
   // --- Flower Poker vs House ---
   if (action === "fp_play") {
-    const lim = Stats.checkCanWager(player, data.bet);
-    const res = lim.ok ? DiceFlower.playHouseFlowerPoker(player, data.bet, { core: api?.core }) : lim;
+    const res = DiceFlower.playHouseFlowerPoker(player, data.bet, { core: api?.core });
     if (res.ok && res.result) {
       Stats.recordRound(player, {
         game: "house_flower_poker",
@@ -1287,6 +1257,14 @@ module.exports = {
   register(pluginApi) {
     api = pluginApi;
     Poker.setHoldemBroadcastHook(() => holdemBroadcast());
+  Poker.onSettlement((evt) => {
+    if (!evt || !evt.player) return;
+    const wager = Number(evt.wager) || 0;
+    const payout = Number(evt.payout) || 0;
+    if (payout > wager) {
+      celebrateWin(evt.player, payout - wager, wager, `Won ${Currency.fmtGp(payout - wager)} GP profit!`);
+    }
+  });
     pluginApi.onServerStartup(onStartup);
     if (typeof pluginApi.onServerShutdown === "function") {
       pluginApi.onServerShutdown(onShutdown);
