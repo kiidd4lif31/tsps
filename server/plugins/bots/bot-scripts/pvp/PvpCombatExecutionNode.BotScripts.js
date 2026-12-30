@@ -50,8 +50,6 @@ const MANAGED_OFFENSIVE_PRAYERS = lazy(() => Object.freeze([
 ]));
 const STYLES = new Set(["melee", "ranged", "magic"]);
 const STYLE_LIST = Object.freeze(["melee", "ranged", "magic"]);
-const VENGEANCE_CAST_ANIMATION = 8316;
-const VENGEANCE_CAST_GRAPHIC = 726;
 const VENGEANCE_OBSERVED_MAX_AGE_TICKS = 15;
 const HABIT_RECENT_WINDOW = 8;
 const RAPID_WEAPON_FLIP_WINDOW_TICKS = 4;
@@ -189,8 +187,13 @@ function predictOpponentCombatStyle(habits) {
 }
 
 /**
- * Client-visible opponent Vengeance tracker (Upgrade 3): watches only the cast animation (8316)
- * and spotanim graphic (726) that any player sees on screen. Never calls hasVengeance(target).
+ * Client-visible opponent Vengeance tracker (Upgrade 3): uses only the cast animation (8316) and spotanim
+ * graphic (726) that any player sees on screen. Never calls hasVengeance(target).
+ *
+ * A bot's turn runs at the start of a tick (TaskManager, before player input is processed), and the engine
+ * clears every animation/graphic at the end of the tick it was shown, so polling them never sees a human's
+ * cast. The SDK read vengeanceCastCycle(target) returns the tick on which that visible cast was shown,
+ * remembered by the SDK just before the end-of-tick reset.
  */
 function observeOpponentVengeance(state, target, targetUsername, cycle, confidenceTier = 0) {
   const pvp = state?.pvp;
@@ -198,23 +201,29 @@ function observeOpponentVengeance(state, target, targetUsername, cycle, confiden
   const S = server();
   const c = Number.isFinite(cycle) ? cycle : 0;
   const hpRatio = Number(S.healthRatio(target) ?? 1);
-  const anim = typeof S.animation === "function" ? Number(S.animation(target) ?? -1) : -1;
-  const gfx = typeof S.graphic === "function" ? Number(S.graphic(target) ?? -1) : -1;
+  const castCycle =
+    typeof S.vengeanceCastCycle === "function" ? Number(S.vengeanceCastCycle(target) ?? -1) : -1;
+  const castSeen =
+    Number.isInteger(castCycle) &&
+    castCycle >= 0 &&
+    castCycle <= c &&
+    c - castCycle <= VENGEANCE_OBSERVED_MAX_AGE_TICKS;
 
-  if (anim === VENGEANCE_CAST_ANIMATION || gfx === VENGEANCE_CAST_GRAPHIC) {
-    const existing = pvp.observedTargetVeng;
-    if (existing && existing.targetUsername === targetUsername && existing.castCycle === c) {
-      return existing;
+  if (castSeen) {
+    const seen = pvp.seenTargetVengCast;
+    const alreadyHandled = seen && seen.targetUsername === targetUsername && seen.castCycle === castCycle;
+    if (!alreadyHandled) {
+      pvp.seenTargetVengCast = { targetUsername, castCycle };
+      pvp.observedTargetVeng = {
+        targetUsername,
+        castCycle,
+        targetHpRatio: hpRatio,
+        stallTicksUsed: 0,
+        maxStallTicks: confidenceTier >= 4 ? 3 : 2,
+        lastRollCycle: -1,
+      };
+      return pvp.observedTargetVeng;
     }
-    pvp.observedTargetVeng = {
-      targetUsername,
-      castCycle: c,
-      targetHpRatio: hpRatio,
-      stallTicksUsed: 0,
-      maxStallTicks: confidenceTier >= 4 ? 3 : 2,
-      lastRollCycle: -1,
-    };
-    return pvp.observedTargetVeng;
   }
 
   const current = pvp.observedTargetVeng;
@@ -1106,6 +1115,4 @@ module.exports = {
   predictOpponentCombatStyle,
   observeOpponentVengeance,
   isObservedOpponentVengeanceActive,
-  VENGEANCE_CAST_ANIMATION,
-  VENGEANCE_CAST_GRAPHIC,
 };

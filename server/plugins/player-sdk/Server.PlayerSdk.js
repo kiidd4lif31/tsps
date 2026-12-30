@@ -71,12 +71,40 @@ function setHandlesArePlayers(value) {
 }
 
 let boundCore = null;
+
+// Visible Vengeance casts, remembered per player (WeakMap: a logged-out player is collected with its entry).
+// Player.resetUpdating() runs at the end of every tick, after the update frames were built and sent, and clears
+// the tick's animation and graphic. Wrapping it records only what was actually shown on screen that tick.
+const visibleVengeanceCasts = new WeakMap();
+const VENGEANCE_CAST_ANIMATION = 8316;
+const VENGEANCE_CAST_GRAPHIC = 726;
+let visibleVengeanceCaptureInstalled = false;
+function installVisibleVengeanceCapture(core) {
+  if (visibleVengeanceCaptureInstalled) return;
+  const proto = core?.Player?.prototype;
+  if (!proto || typeof proto.resetUpdating !== "function" || !core?.World) return;
+  visibleVengeanceCaptureInstalled = true;
+  const original = proto.resetUpdating;
+  proto.resetUpdating = function resetUpdatingRememberingVengeance() {
+    try {
+      const anim = this.animation?.getId?.();
+      const gfx = this.graphic?.getId?.();
+      if (anim === VENGEANCE_CAST_ANIMATION || gfx === VENGEANCE_CAST_GRAPHIC) {
+        visibleVengeanceCasts.set(this, core.World.getProcessCycle());
+      }
+    } catch {
+      // Never let bookkeeping break the world's update reset.
+    }
+    return original.apply(this, arguments);
+  };
+}
 let world = null;
 let host = null;
 
 /** The PlayerSdk plugin hands the core API over at registration (tests bind their own). */
 function bindCore(core, { onCustomEvent = null } = {}) {
   boundCore = core;
+  installVisibleVengeanceCapture(core);
   boundSubscribe = onCustomEvent;
   world = null;
 }
@@ -251,7 +279,9 @@ function turnServer() {
 
 /** The plugin core API: the one bound here, else the SDK's (Core.PlayerSdk). */
 function coreApi() {
-  return boundCore ?? require("./Core.PlayerSdk").core();
+  const core = boundCore ?? require("./Core.PlayerSdk").core();
+  installVisibleVengeanceCapture(core);
+  return core;
 }
 
 /** A skill by its name ("attack", "hitpoints") as the game numbers it. */
@@ -612,16 +642,17 @@ class BotServer {
     return BotServer.playerOf(handle)?.isDyingReturn?.() === true;
   }
 
-  /** The animation id currently playing on the player this tick (-1 when none), as shown on screen. */
-  animation(handle) {
-    const id = BotServer.playerOf(handle)?.getAnimation?.()?.getId?.();
-    return Number.isInteger(id) ? id : -1;
-  }
-
-  /** The spotanim / graphic id currently playing on the player this tick (-1 when none), as shown on screen. */
-  graphic(handle) {
-    const id = BotServer.playerOf(handle)?.getGraphic?.()?.getId?.();
-    return Number.isInteger(id) ? id : -1;
+  /**
+   * The world tick on which this player was last seen casting Vengeance (-1 when none was seen): the cast
+   * animation (8316) or spotanim (726) as it was sent to nearby clients this tick, remembered just before
+   * the end-of-tick resetUpdating() clears it. A bot's turn runs at the start of the next tick, after that
+   * reset and before the player's input, so polling animation/graphic could never see a human's cast.
+   */
+  vengeanceCastCycle(handle) {
+    installVisibleVengeanceCapture(this.core);
+    const player = BotServer.playerOf(handle);
+    const cycle = player ? visibleVengeanceCasts.get(player) : undefined;
+    return Number.isInteger(cycle) ? cycle : -1;
   }
 
   /** A skill's current (boosted or drained) level: any player's, which a client cannot see. */
@@ -1605,5 +1636,8 @@ function tokenOf(object) {
   }
   return token;
 }
+
+// Tests bind the core through Core.PlayerSdk before loading this module; install now so casts before the first read count.
+try { installVisibleVengeanceCapture(coreApi()); } catch { /* core not bound yet: bindCore / coreApi install it */ }
 
 module.exports = { BotServer, setHandlesArePlayers, bindCore, bindBotWorld, worldServer, hostServer, playerServer, turnServer, asTurn, PLAYER_ACTIONS, coreApi, ATTR_BOT_OWNER, NPC_CLUSTER_KINDS };

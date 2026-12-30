@@ -15,8 +15,6 @@ const {
   predictOpponentCombatStyle,
   observeOpponentVengeance,
   isObservedOpponentVengeanceActive,
-  VENGEANCE_CAST_ANIMATION,
-  VENGEANCE_CAST_GRAPHIC,
 } = require("../plugins/bots/bot-scripts/pvp/PvpCombatExecutionNode.BotScripts");
 const {
   maybePlanSpecDeception,
@@ -214,25 +212,24 @@ test("v3 Upgrade 2: Planned 1-tick KO spec delay and pot-trick fake-eat only tri
 });
 
 test("v3 Upgrade 3: Respects opponent Vengeance from visible cast animation/graphic only, with capped stall", (t) => {
-  // Confirm animation and graphic are client-visible (NOT OWN_ONLY), while hasVengeance stays OWN_ONLY
-  assert.ok(CLIENT_READS.includes("animation"));
-  assert.ok(CLIENT_READS.includes("graphic"));
-  assert.equal(OWN_ONLY.has("animation"), false);
-  assert.equal(OWN_ONLY.has("graphic"), false);
+  // The remembered visible cast tick is a client-visible read (NOT OWN_ONLY), while hasVengeance stays OWN_ONLY
+  assert.ok(CLIENT_READS.includes("vengeanceCastCycle"));
+  assert.equal(OWN_ONLY.has("vengeanceCastCycle"), false);
+  assert.equal(CLIENT_READS.includes("animation"), false, "raw animation polling read removed");
+  assert.equal(CLIENT_READS.includes("graphic"), false, "raw graphic polling read removed");
   assert.equal(OWN_ONLY.has("hasVengeance"), true);
 
   const bot = { id: "bot", name: "Bot_VengRespect" };
   const target = { id: "target", name: "OppVeng" };
   let cycle = 50;
-  let targetAnim = VENGEANCE_CAST_ANIMATION;
-  let targetGfx = VENGEANCE_CAST_GRAPHIC;
+  // The opponent cast on tick 49 (input phase); the bot first observes on tick 50, after resetUpdating cleared it.
+  let targetCastCycle = 49;
   let targetHpRatio = 0.9;
   const stands = [];
   const mock = {
     self: () => bot,
     name: (p) => p.name,
-    animation: (p) => (p === target ? targetAnim : -1),
-    graphic: (p) => (p === target ? targetGfx : -1),
+    vengeanceCastCycle: (p) => (p === target ? targetCastCycle : -1),
     healthRatio: (p) => (p === target ? targetHpRatio : 0.78),
     hasVengeance: () => { throw new Error("must NEVER call hasVengeance(target)!"); },
     target: () => target,
@@ -277,10 +274,8 @@ test("v3 Upgrade 3: Respects opponent Vengeance from visible cast animation/grap
     assert.equal(stands.length, 1, "stepped/stood off instead of swinging into Vengeance");
     assert.equal(state.pvp.respectVengeanceHealRequested, true, "requested pre-hit heal when HP < 90%");
 
-    // Tick 51: anim cleared, Vengeance still observed -> stalls (2/2, hits Hard cap of 2)
+    // Tick 51: same remembered cast is not re-armed; Vengeance still observed -> stalls (2/2, hits Hard cap of 2)
     cycle = 51;
-    targetAnim = -1;
-    targetGfx = -1;
     node.tick({ player: bot, state, target, nowMs: 30_600 });
     assert.equal(stands.length, 2);
 
