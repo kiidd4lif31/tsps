@@ -277,6 +277,24 @@ function bossOnlyFullLayout(challenge = false, resources = false) {
   return { pattern: null, challenge, bossOnly: true, resources, ...bossOnly(CHALLENGE_FLOORS.map((rooms) => rooms.map(([room]) => room)), resources) };
 }
 
+/** Custom normal-raid layout built from a leader-chosen list of combat rooms (2..6 rooms). */
+function customCombatLayout(combatRooms, resources = false) {
+  const valid = (Array.isArray(combatRooms) ? combatRooms : []).filter((r) => ROOMS[r]?.kind === "combat");
+  if (valid.length < 2) return null;
+  const split = Math.ceil(valid.length / 2);
+  const f1 = ["RAID_START", ...valid.slice(0, split), ...(resources ? ["RESOURCES_A", "SMALL_SCAVENGER_RUNT"] : []), "FLOOR_END_DOWNSTAIRS"];
+  const f2 = ["FLOOR_START_UPSTAIRS", ...valid.slice(split), "FLOOR_END_DOWNSTAIRS"];
+  return {
+    pattern: null,
+    challenge: false,
+    bossOnly: true,
+    customRooms: [...valid],
+    resources,
+    floors: [snakeFloor(f1, false), snakeFloor(f2, true)],
+    skipped: [],
+  };
+}
+
 /**
  * The layout a party's map pool (Shared.LAYOUT_POOL: small, large, full) generates; `bossOnly`
  * (Raids:bossOnly) keeps only the combat rooms.
@@ -316,5 +334,5 @@ function sourceOf(chunk) {
 
 module.exports = {
   ROOMS, ROOM_CHUNKS, VARIANT_CHUNK_X, DIRECTIONS, PUZZLE_ROOMS, BOSS_ROTATIONS, LAYOUT_CODES, PATTERNS,
-  CHALLENGE_FLOORS, FLOOR_PLANES, SMALL_PATTERNS, LARGE_PATTERNS, parsePattern, generateRooms, normalLayout, fullLayout, challengeLayout, bossOnlyLayout, bossOnlyFullLayout, forPool, sizeOf, sourceOf,
+  CHALLENGE_FLOORS, FLOOR_PLANES, SMALL_PATTERNS, LARGE_PATTERNS, parsePattern, generateRooms, normalLayout, fullLayout, challengeLayout, bossOnlyLayout, bossOnlyFullLayout, customCombatLayout, forPool, sizeOf, sourceOf,
 };

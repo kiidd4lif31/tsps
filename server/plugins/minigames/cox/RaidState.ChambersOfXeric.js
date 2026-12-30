@@ -306,7 +306,12 @@ class Raid {
   // ---------------------------------------------------------------- building and entering
 
   build() {
-    const layout = Layout.forPool(this.party.layout, this.challenge, this.random, Shared.bossOnly(), Shared.coxKeepResourceRooms());
+    let custom = null;
+    try {
+      const ValCox = require("../../world/ValCoxCustomLayout.plugin");
+      custom = ValCox?.resolveCustomLayout?.(this, Layout, Shared.coxKeepResourceRooms()) ?? null;
+    } catch { /* ignore */ }
+    const layout = custom ?? Layout.forPool(this.party.layout, this.challenge, this.random, Shared.bossOnly(), Shared.coxKeepResourceRooms());
     this.layout = layout;
     this.map = CoxMap.createMap(layout, this.random);
     this.map.raid = this;
