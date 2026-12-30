@@ -881,7 +881,12 @@ export class PacketSender {
   setBusyModal(open: boolean): this {
     if (this.busyModal === open || (!open && this.busyModalHeld)) return this;
     this.busyModal = open;
-    return this.sendVarbit(12393, open ? 1 : 0);
+    this.sendVarbit(12393, open ? 1 : 0);
+    if (!open) {
+      const { PluginManager } = require("../../plugins/PluginManager") as typeof import("../../plugins/PluginManager");
+      PluginManager.emitCustomEvent("busy-modal:closed", { player: this.player });
+    }
+    return this;
   }
 
   isBusyModal(): boolean {

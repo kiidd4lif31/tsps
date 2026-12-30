@@ -84,4 +84,26 @@ function giveBonusItem(api, player, skill, itemId) {
   return true;
 }
 
-module.exports = { pauseForLevelUp, modalPause, actionInterval, delaySkilling, actionExperience, giveBonusItem };
+
+/**
+ * Val:skillingModalRestart. Gathering tasks run before player input, so a busy modal closed
+ * during the player's turn is first seen by the next task tick, one tick after live's busy-0
+ * tick (docs/busy-modals.md). When the switch is on, woodcutting and fishing restart on the
+ * close itself if their task already ran this tick. A close between ticks leaves the next
+ * task to restart, as before. Mining keeps its current timing: its restart swing is the tick
+ * after the restart, and that lands two ticks after busy-0, matching rsprox 227/00562 t177-179.
+ */
+const taskRanCycle = { woodcutting: -1, fishing: -1 };
+
+function noteGatheringTaskRan(skill) {
+  const { World } = require("../../src/main/typescript/elvarg/game/World");
+  taskRanCycle[skill] = World.getProcessCycle();
+}
+
+function busyCloseNeedsImmediateRestart(skill) {
+  const { World } = require("../../src/main/typescript/elvarg/game/World");
+  if (World.isTickFinished?.() === true) return false;
+  return taskRanCycle[skill] === World.getProcessCycle();
+}
+
+module.exports = { pauseForLevelUp, modalPause, actionInterval, delaySkilling, actionExperience, giveBonusItem, noteGatheringTaskRan, busyCloseNeedsImmediateRestart };

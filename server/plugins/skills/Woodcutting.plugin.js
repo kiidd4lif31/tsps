@@ -23,7 +23,7 @@ const SecateursAttachment = require("./woodcutting/SecateursAttachment.Woodcutti
 const NatureOfferings = require("./woodcutting/NatureOfferings.Woodcutting");
 const TwitchersGloves = require("./woodcutting/TwitchersGloves.Woodcutting");
 const FarmedRedwood = require("./farming/Redwood.Farming");
-const { pauseForLevelUp, modalPause, actionInterval, actionExperience, giveBonusItem } = require("./SkillActions");
+const { pauseForLevelUp, modalPause, actionInterval, actionExperience, giveBonusItem, noteGatheringTaskRan, busyCloseNeedsImmediateRestart } = require("./SkillActions");
 const SkillingTimer = require("./SkillingTimer");
 
 const DEFAULT_TREE_STUMP_ID = ObjectIds.TREE_STUMP_2;
@@ -1460,6 +1460,7 @@ function firstRollTick(player, tree) {
 /** `only`: a single player's session, rolled outside the task on the tick its timer runs out (startWoodcutting). */
 function processWoodcuttingTick(activeSessions, currentTick, only = null) {
   for (const [player, state] of only ? [[only, activeSessions.get(only)]] : activeSessions) {
+    if (only && !state) continue;
     if (!player || !player.isRegistered() || player.getHitpoints() <= 0) {
       activeSessions.delete(player);
       continue;
@@ -1667,6 +1668,7 @@ class WoodcuttingTask extends Task {
   execute() {
     this.currentTick++;
     woodcuttingTick = this.currentTick;
+    noteGatheringTaskRan("woodcutting");
     SkillingTimer.step("woodcutting");
     processWoodcuttingTick(this.activeSessions, this.currentTick);
     regenerateTreeDespawnTimers(this.currentTick);
@@ -1709,6 +1711,19 @@ function requestedAxe(event) {
 
 function countRequestedLog({ player }) {
   if (player) countLog(player);
+}
+
+/**
+ * A busy modal closed after this tick's chop task: start over now, on the busy-0 tick,
+ * instead of on the next task tick. Only a session the task already paused is restarted.
+ */
+function restartWoodcuttingAfterBusyModal({ player }) {
+  if (!require("./ValSkillingModalRestart.plugin").isEnabled()) return;
+  if (!player || !activeSessionsRef) return;
+  const state = activeSessionsRef.get(player);
+  if (!state || state.modalPaused !== true) return;
+  if (!busyCloseNeedsImmediateRestart("woodcutting")) return;
+  processWoodcuttingTick(activeSessionsRef, woodcuttingTick, player);
 }
 
 function pauseWoodcutting(event) {
@@ -1771,6 +1786,7 @@ module.exports = {
     api.onPlayerDisconnect(endWoodcuttingSession);
     api.onCustomEvent("skills:delay", SkillingTimer.delay);
     api.onCustomEvent("level-up:popup-opened", pauseWoodcutting);
+    api.onCustomEvent("busy-modal:closed", restartWoodcuttingAfterBusyModal);
     api.onCustomEvent("player:emote", interruptForEmote);
     api.onCustomEvent("player:interaction-cleared", interruptForInteraction);
     api.persistAttribute(LOGS_CHOPPED_ATTRIBUTE, 0);

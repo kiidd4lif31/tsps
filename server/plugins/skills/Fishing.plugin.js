@@ -17,7 +17,7 @@ const SpiritFlakes = require("./fishing/SpiritFlakes.Fishing");
 const KarambwanVessel = require("./fishing/Karambwan.Fishing");
 const ClueBottles = require("./fishing/ClueBottles.Fishing");
 const Relocation = require("./fishing/Relocation.Fishing");
-const { pauseForLevelUp, modalPause, actionExperience, giveBonusItem } = require("./SkillActions");
+const { pauseForLevelUp, modalPause, actionExperience, giveBonusItem, noteGatheringTaskRan, busyCloseNeedsImmediateRestart } = require("./SkillActions");
 const SkillingTimer = require("./SkillingTimer");
 
 // Ticks per resource roll (Wiki: Game tick/Action lengths): rods 5, net, cage and harpoon
@@ -1139,11 +1139,19 @@ class FishingTask extends Task {
   execute() {
     this.cycle++;
     fishingTick = this.cycle;
-    SkillingTimer.step("fishing");
+    noteGatheringTaskRan("fishing");
+    fishingTask = this;
+    this.processSessions();
+  }
+
+  /** `only`: one player, restarted on the tick a busy modal closes (Val:skillingModalRestart). */
+  processSessions(only = null) {
+    if (!only) SkillingTimer.step("fishing");
 
     // A session restarted this tick is re-added to the map, which the loop would visit again.
     const restarted = new Set();
-    for (const [player, session] of this.activeSessions) {
+    for (const [player, session] of only ? [[only, this.activeSessions.get(only)]] : this.activeSessions) {
+      if (only && !session) continue;
       if (restarted.has(player)) continue;
       if (!player || !player.isRegistered() || player.getHitpoints() <= 0) {
         this.activeSessions.delete(player);
@@ -1290,6 +1298,17 @@ function interruptFishingForEmote({ player }) {
   stopFishing(activeSessionsRef, player, false);
 }
 
+let fishingTask = null;
+
+function restartFishingAfterBusyModal({ player }) {
+  if (!require("./ValSkillingModalRestart.plugin").isEnabled()) return;
+  if (!player || !fishingTask) return;
+  const session = fishingTask.activeSessions.get(player);
+  if (!session || session.modalPaused !== true) return;
+  if (!busyCloseNeedsImmediateRestart("fishing")) return;
+  fishingTask.processSessions(player);
+}
+
 function pauseFishing(event) {
   pauseForLevelUp(event, activeSessionsRef, (player) => stopFishing(activeSessionsRef, player, false));
 }
@@ -1327,6 +1346,7 @@ module.exports = {
     api.onPlayerDisconnect(endFishingSession);
     api.onCustomEvent("skills:delay", SkillingTimer.delay);
     api.onCustomEvent("level-up:popup-opened", pauseFishing);
+    api.onCustomEvent("busy-modal:closed", restartFishingAfterBusyModal);
     api.onCustomEvent("player:interaction-cleared", interruptFishingForInteraction);
     api.onCustomEvent("player:emote", interruptFishingForEmote);
 

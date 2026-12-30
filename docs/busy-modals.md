@@ -48,7 +48,12 @@ Moving between the CA screens keeps busy at 1, with no 0 in between
   message), then a fresh click's first-roll delay. Star and rock mining swing without the
   "You swing your pick" line, as 227/00562 t179 shows. An overdue roll doesn't go off the moment the modal closes.
 - Timing: the restart runs on the task tick after the close, one tick later than live's busy-0
-  tick in 227/00555.
+  tick in 227/00555, because gathering tasks run before player input. With
+  `Val:skillingModalRestart` on (the live default; off under `node --test`), woodcutting and
+  fishing restart on the close itself when their task already ran that tick, so the start
+  animation is on the busy-0 tick. A close between ticks still restarts on the next task tick.
+  Mining is unchanged: its restart swing is the tick after the restart, which lands two ticks
+  after busy-0, matching rsprox 227/00562 t177-179.
 
 Tests: `server/tests/busy-modal-pause.test.cjs`.
 

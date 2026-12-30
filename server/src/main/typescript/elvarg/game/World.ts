@@ -130,6 +130,8 @@ export class World {
     private static removeNPCQueue = new Array<NPC>();
 
     private static processCycle = 0;
+    /** True once this cycle's process() has returned, until the next cycle starts. */
+    private static tickFinished = true;
 
     public players = new MobileList<Player>(0);
     public npcs = new MobileList<NPC>(0);
@@ -249,6 +251,14 @@ export class World {
 
     public static getProcessCycle(): number {
         return this.processCycle;
+    }
+
+    /**
+     * True between ticks, after process() returned. Gathering tasks run at the start of a tick,
+     * before player input, so a busy modal closed by that input is seen by the next task tick.
+     */
+    public static isTickFinished(): boolean {
+        return this.tickFinished;
     }
 
     public static getNpcs(): MobileList<NPC> {
@@ -1337,6 +1347,7 @@ export class World {
 
     public static process() {
         World.processCycle = (World.processCycle + 1) & 0x7fffffff;
+        World.tickFinished = false;
         const timed = <T>(phase: string, fn: () => T): T =>
             ServerPerf.measurePhase(`world.${phase}`, fn);
 
@@ -1615,6 +1626,7 @@ export class World {
             // Every observer has now been sent this cycle's removals; their indices are free again.
             World.npcs.releaseHeldSlots();
         });
+        World.tickFinished = true;
     }
 
 }
