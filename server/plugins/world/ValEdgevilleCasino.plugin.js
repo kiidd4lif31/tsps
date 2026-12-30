@@ -18,6 +18,7 @@
  */
 
 const crypto = require("crypto");
+const CasinoCurrency = require("./gamba/CasinoCurrency");
 
 const SWITCH = "Val:edgevilleCasino";
 const CHANNEL = "val-casino";
@@ -135,6 +136,15 @@ function isInsideHouse(x, y, z) {
     && y >= HOUSE_INTERIOR.minY && y <= HOUSE_INTERIOR.maxY;
 }
 
+function isGambaArenaEnabled() {
+  const pm = pluginManager();
+  if (pm && typeof pm.getPluginConfig === "function") {
+    const configured = pm.getPluginConfig("Val:gambaArena", undefined);
+    if (typeof configured === "boolean") return configured;
+  }
+  return process.env.NODE_TEST_CONTEXT === undefined;
+}
+
 function isNearCasino(player) {
   const loc = player?.getLocation?.();
   if (!loc) return true;
@@ -142,7 +152,9 @@ function isNearCasino(player) {
   const y = typeof loc.getY === "function" ? loc.getY() : loc.y;
   const z = typeof loc.getZ === "function" ? loc.getZ() : loc.z;
   if (z !== HOUSE_CENTER.z) return false;
-  return Math.max(Math.abs(x - HOUSE_CENTER.x), Math.abs(y - HOUSE_CENTER.y)) <= 12;
+  if (Math.max(Math.abs(x - HOUSE_CENTER.x), Math.abs(y - HOUSE_CENTER.y)) <= 12) return true;
+  if (isGambaArenaEnabled() && x >= 3350 && x <= 3390 && y >= 3255 && y <= 3288) return true;
+  return false;
 }
 
 function canSpawnNpc(event) {
@@ -303,45 +315,15 @@ function addItem(inv, id, amount) {
 }
 
 function payoutGp(player, amount) {
-  const gp = Math.floor(Number(amount) || 0);
-  if (gp <= 0) return { coinsAdded: 0, platinumAdded: 0, totalGp: 0 };
-  const inv = player?.getInventory?.();
-  if (!inv) return { coinsAdded: 0, platinumAdded: 0, totalGp: 0 };
-
-  const curCoins = Math.max(0, Math.floor(Number(inv.getAmount?.(COINS)) || 0));
-  const curPlat = Math.max(0, Math.floor(Number(inv.getAmount?.(PLATINUM_TOKEN)) || 0));
-
-  // If the full payout fits safely into Coins without exceeding 32-bit int max:
-  if (curCoins + gp <= MAX_STACK && canFitCurrency(inv, true, false)) {
-    addItem(inv, COINS, gp);
-    return { coinsAdded: gp, platinumAdded: 0, totalGp: gp };
-  }
-
-  // Otherwise pay large/overflow payouts in Platinum tokens (1,000 gp each) + remainder coins
-  let tokens = Math.floor(gp / GP_PER_TOKEN);
-  let remCoins = gp - tokens * GP_PER_TOKEN;
-
-  // Guard against Platinum token stack overflow (trillions)
-  const maxAddableTokens = Math.max(0, MAX_STACK - curPlat);
-  if (tokens > maxAddableTokens) {
-    tokens = maxAddableTokens;
-  }
-
-  if (curCoins + remCoins > MAX_STACK) {
-    // Convert existing coins excess into tokens if needed
-    const excessTokens = Math.ceil((curCoins + remCoins - MAX_STACK) / GP_PER_TOKEN);
-    if (curCoins >= excessTokens * GP_PER_TOKEN && tokens + excessTokens <= maxAddableTokens) {
-      inv.delete(COINS, excessTokens * GP_PER_TOKEN);
-      tokens += excessTokens;
-    } else {
-      remCoins = Math.max(0, MAX_STACK - curCoins);
-    }
-  }
-
-  if (tokens > 0) addItem(inv, PLATINUM_TOKEN, tokens);
-  if (remCoins > 0) addItem(inv, COINS, remCoins);
-
-  return { coinsAdded: remCoins, platinumAdded: tokens, totalGp: tokens * GP_PER_TOKEN + remCoins };
+  const res = CasinoCurrency.payoutGpSafe(player, amount);
+  return {
+    coinsAdded: res.coinsAdded,
+    platinumAdded: res.platinumAdded,
+    bankedGp: res.bankedGp,
+    pendingGp: res.pendingGp,
+    destination: res.destination,
+    totalGp: res.totalGp,
+  };
 }
 
 // --- Blackjack Engine ---
@@ -848,6 +830,9 @@ function newSeat(player, key) {
     ready: false,
     inRound: false,
     hand: [],
+    split: false,
+    hands: null,
+    activeHandIndex: 0,
     doubled: false,
     done: false,
     outcome: null,
@@ -875,20 +860,52 @@ function bjAddViewer(player) {
   return t;
 }
 
+function canSeatSplit(seat) {
+  return !!(seat && !seat.split && !seat.doubled && seat.hand.length === 2 && seat.hand[0].rank === seat.hand[1].rank);
+}
+
+function canSeatDouble(seat) {
+  if (!seat) return false;
+  if (seat.split && Array.isArray(seat.hands)) {
+    const h = seat.hands[seat.activeHandIndex];
+    return !!(h && !h.done && !h.doubled && !h.fromSplitAces && h.cards.length === 2);
+  }
+  return seat.hand.length === 2 && !seat.doubled;
+}
+
 function serializeTableSeat(t, seat, i, viewerKey) {
   if (!seat) return { index: i, occupied: false };
-  const score = seat.hand.length ? scoreHand(seat.hand) : { total: 0, soft: false, isBlackjack: false };
+  const activeHand = seat.split && Array.isArray(seat.hands) ? seat.hands[seat.activeHandIndex] || seat.hands[0] : null;
+  const displayCards = activeHand ? activeHand.cards : seat.hand;
+  const score = displayCards.length ? scoreHand(displayCards) : { total: 0, soft: false, isBlackjack: false };
+  const serializedHands = seat.split && Array.isArray(seat.hands)
+    ? seat.hands.map((h, hi) => ({
+        index: hi,
+        cards: h.cards,
+        score: h.cards.length ? scoreHand(h.cards) : { total: 0, soft: false, isBlackjack: false },
+        bet: h.bet,
+        doubled: h.doubled,
+        done: h.done,
+        active: t.phase === "playing" && t.activeSeat === i && seat.activeHandIndex === hi && !h.done,
+        outcome: h.outcome,
+        payout: h.payout,
+        platinumPaid: h.platinumPaid,
+      }))
+    : null;
   return {
     index: i,
     occupied: true,
     name: seat.name,
     isYou: seat.key === viewerKey,
-    bet: seat.bet,
+    bet: seat.split && Array.isArray(seat.hands) ? seat.hands.reduce((acc, h) => acc + h.bet, 0) : seat.bet,
     ready: seat.ready,
     inRound: seat.inRound,
-    hand: seat.hand,
+    hand: displayCards,
+    split: !!seat.split,
+    activeHandIndex: seat.split ? seat.activeHandIndex : 0,
+    hands: serializedHands,
     score,
-    doubled: seat.doubled,
+    doubled: activeHand ? activeHand.doubled : seat.doubled,
     done: seat.done,
     active: t.phase === "playing" && t.activeSeat === i,
     outcome: seat.outcome,
@@ -946,7 +963,8 @@ function serializeTableFor(player) {
       canBet: idx >= 0 && t.phase !== "playing" && !me.ready,
       canDeal: idx >= 0 && t.phase !== "playing" && (seated.length === 1 ? true : me.ready),
       canAct: myTurn,
-      canDouble: myTurn && me.hand.length === 2 && !me.doubled,
+      canDouble: myTurn && canSeatDouble(me),
+      canSplit: myTurn && canSeatSplit(me),
     },
     // legacy fields
     legacyPhase,
@@ -954,7 +972,8 @@ function serializeTableFor(player) {
     doubled: !!me?.doubled,
     playerHand: me?.hand ?? [],
     playerScore: me && me.hand.length ? scoreHand(me.hand) : { total: 0, soft: false, isBlackjack: false },
-    canDouble: myTurn && me.hand.length === 2 && !me.doubled,
+    canDouble: myTurn && canSeatDouble(me),
+    canSplit: myTurn && canSeatSplit(me),
     outcome: me?.outcome ?? null,
     payout: me?.payout ?? 0,
     platinumPaid: me?.platinumPaid ?? 0,
@@ -1058,6 +1077,9 @@ function clearRoundForBetting(t) {
   for (const s of t.seats) {
     if (!s) continue;
     s.hand = [];
+    s.split = false;
+    s.hands = null;
+    s.activeHandIndex = 0;
     s.inRound = false;
     s.done = false;
     s.doubled = false;
@@ -1105,7 +1127,7 @@ function bjStartRound(t, injectedDeck = null) {
 
   // Standard order: one card to each seat (seat order), dealer up, second card to each seat, dealer hole
   const order = t.seats.map((s, i) => (s && s.ready && s.bet > 0 ? i : -1)).filter((i) => i >= 0);
-  for (const i of order) { t.seats[i].hand = []; t.seats[i].inRound = true; t.seats[i].doubled = false; t.seats[i].done = false; t.seats[i].ready = false; }
+  for (const i of order) { t.seats[i].hand = []; t.seats[i].split = false; t.seats[i].hands = null; t.seats[i].activeHandIndex = 0; t.seats[i].inRound = true; t.seats[i].doubled = false; t.seats[i].done = false; t.seats[i].ready = false; }
   for (const s of t.seats) if (s && !s.inRound) { s.hand = []; s.message = s.bet > 0 ? s.message : "Sitting out this hand."; }
   for (const i of order) t.seats[i].hand.push(t.deck.pop());
   t.dealerHand = [t.deck.pop()];
@@ -1179,26 +1201,78 @@ function armTurnTimer(t, seatIdx) {
 function bjFinishRound(t) {
   clearTurnTimer(t);
   t.activeSeat = -1;
-  const contenders = t.seats.filter((s) => s && s.inRound && s.outcome == null);
-  if (contenders.length > 0) {
+  const hasContender = t.seats.some((s) => {
+    if (!s || !s.inRound) return false;
+    if (s.split && Array.isArray(s.hands)) {
+      return s.hands.some((h) => h.outcome == null);
+    }
+    return s.outcome == null;
+  });
+  if (hasContender) {
     while (scoreHand(t.dealerHand).total < 17) t.dealerHand.push(t.deck.pop());
   }
   const dScore = scoreHand(t.dealerHand);
   const results = [];
   for (const s of t.seats) {
     if (!s || !s.inRound) continue;
-    if (s.outcome == null) {
-      const pScore = scoreHand(s.hand);
-      if (dScore.total > 21 || pScore.total > dScore.total) {
-        const ret = s.bet * 2;
-        settleSeatBj(s, "win", ret, (dScore.total > 21 ? "Dealer busts (" + dScore.total + ")! " : "") + s.name + " wins (" + pScore.total + " vs " + dScore.total + ")! Paid " + fmtGp(ret) + " GP.");
-      } else if (pScore.total === dScore.total) {
-        settleSeatBj(s, "push", s.bet, "Push (" + pScore.total + " vs " + dScore.total + "). " + fmtGp(s.bet) + " GP returned.");
-      } else {
-        settleSeatBj(s, "lose", 0, "Dealer wins (" + dScore.total + " vs " + pScore.total + ").");
+    if (s.split && Array.isArray(s.hands)) {
+      let totalPayout = 0;
+      let totalPlat = 0;
+      const handSummaries = [];
+      for (let hi = 0; hi < s.hands.length; hi++) {
+        const h = s.hands[hi];
+        h.done = true;
+        if (h.outcome == null) {
+          const pScore = scoreHand(h.cards);
+          if (dScore.total > 21 || pScore.total > dScore.total) {
+            const ret = h.bet * 2;
+            const paid = payoutGp(s.player, ret);
+            h.outcome = "win";
+            h.payout = paid.totalGp;
+            h.platinumPaid = paid.platinumAdded;
+          } else if (pScore.total === dScore.total) {
+            const paid = payoutGp(s.player, h.bet);
+            h.outcome = "push";
+            h.payout = paid.totalGp;
+            h.platinumPaid = paid.platinumAdded;
+          } else {
+            h.outcome = "lose";
+            h.payout = 0;
+            h.platinumPaid = 0;
+          }
+        }
+        totalPayout += h.payout;
+        totalPlat += h.platinumPaid;
+        handSummaries.push("Hand " + (hi + 1) + ": " + h.outcome.toUpperCase() + (h.payout > 0 ? " (" + fmtGp(h.payout) + ")" : ""));
       }
+      s.done = true;
+      s.payout = totalPayout;
+      s.platinumPaid = totalPlat;
+      const outcomes = s.hands.map((h) => h.outcome);
+      s.outcome = outcomes.every((o) => o === outcomes[0]) ? outcomes[0] : "split";
+      s.message = "Split settled — " + handSummaries.join(" · ") + ".";
+      results.push({
+        seat: t.seats.indexOf(s),
+        name: s.name,
+        bet: s.hands.reduce((acc, h) => acc + h.bet, 0),
+        outcome: s.outcome,
+        payout: s.payout,
+        hands: s.hands.map((h) => ({ bet: h.bet, outcome: h.outcome, payout: h.payout })),
+      });
+    } else {
+      if (s.outcome == null) {
+        const pScore = scoreHand(s.hand);
+        if (dScore.total > 21 || pScore.total > dScore.total) {
+          const ret = s.bet * 2;
+          settleSeatBj(s, "win", ret, (dScore.total > 21 ? "Dealer busts (" + dScore.total + ")! " : "") + s.name + " wins (" + pScore.total + " vs " + dScore.total + ")! Paid " + fmtGp(ret) + " GP.");
+        } else if (pScore.total === dScore.total) {
+          settleSeatBj(s, "push", s.bet, "Push (" + pScore.total + " vs " + dScore.total + "). " + fmtGp(s.bet) + " GP returned.");
+        } else {
+          settleSeatBj(s, "lose", 0, "Dealer wins (" + dScore.total + " vs " + pScore.total + ").");
+        }
+      }
+      results.push({ seat: t.seats.indexOf(s), name: s.name, bet: s.bet, outcome: s.outcome, payout: s.payout });
     }
-    results.push({ seat: t.seats.indexOf(s), name: s.name, bet: s.bet, outcome: s.outcome, payout: s.payout });
   }
   t.results = results;
   t.phase = "settled";
@@ -1228,11 +1302,118 @@ function activeSeatFor(t, player) {
   return { ok: true, idx, seat };
 }
 
+function advanceSplitHandOrSeat(t, idx, s) {
+  if (!s.split || !Array.isArray(s.hands)) {
+    s.done = true;
+    advanceTurn(t, idx);
+    return;
+  }
+  const nextIdx = s.hands.findIndex((h, i) => i > s.activeHandIndex && !h.done);
+  if (nextIdx >= 0) {
+    s.activeHandIndex = nextIdx;
+    const h = s.hands[nextIdx];
+    s.message = "Playing Hand " + (nextIdx + 1) + " (total " + scoreHand(h.cards).total + "). Hit, Stand, or Double.";
+    clearTurnTimer(t);
+    armTurnTimer(t, idx);
+    return;
+  }
+  s.done = true;
+  advanceTurn(t, idx);
+}
+
+function tableSplit(player) {
+  const t = getBjTable();
+  const a = activeSeatFor(t, player);
+  if (!a.ok) return a;
+  const s = a.seat;
+  if (s.split) return { ok: false, error: "You can only split once per round (two-hand play)." };
+  if (s.hand.length !== 2 || s.doubled) return { ok: false, error: "You can only split your initial 2-card hand." };
+  if (s.hand[0].rank !== s.hand[1].rank) return { ok: false, error: "Both cards must be the same rank to split." };
+
+  const extraBet = s.bet;
+  const spend = deductBet(s.player, extraBet, extraBet * 4);
+  if (!spend.ok) return spend;
+
+  const isAces = s.hand[0].rank === "A";
+  const h0 = {
+    cards: [s.hand[0], t.deck.pop()],
+    bet: extraBet,
+    doubled: false,
+    done: isAces,
+    outcome: null,
+    payout: 0,
+    platinumPaid: 0,
+    fromSplitAces: isAces,
+  };
+  const h1 = {
+    cards: [s.hand[1], t.deck.pop()],
+    bet: extraBet,
+    doubled: false,
+    done: isAces,
+    outcome: null,
+    payout: 0,
+    platinumPaid: 0,
+    fromSplitAces: isAces,
+  };
+  s.split = true;
+  s.hands = [h0, h1];
+  s.activeHandIndex = 0;
+
+  if (isAces) {
+    s.done = true;
+    s.message = "Split Aces — 1 card each, auto-standing (" + scoreHand(h0.cards).total + " & " + scoreHand(h1.cards).total + ").";
+    advanceTurn(t, a.idx);
+    return { ok: true };
+  }
+
+  // Auto-stand any split hand that immediately hits 21 (pays 1:1, not 3:2)
+  if (scoreHand(h0.cards).total === 21) h0.done = true;
+  if (scoreHand(h1.cards).total === 21) h1.done = true;
+
+  if (h0.done && h1.done) {
+    s.done = true;
+    s.message = "Split hands both at 21 — standing.";
+    advanceTurn(t, a.idx);
+  } else if (h0.done) {
+    s.activeHandIndex = 1;
+    s.message = "Hand 1 at 21! Playing Hand 2 (total " + scoreHand(h1.cards).total + ").";
+    clearTurnTimer(t);
+    armTurnTimer(t, a.idx);
+  } else {
+    s.message = "Split! Playing Hand 1 (total " + scoreHand(h0.cards).total + "). Hit, Stand, or Double.";
+    clearTurnTimer(t);
+    armTurnTimer(t, a.idx);
+  }
+  return { ok: true };
+}
+
 function tableHit(player) {
   const t = getBjTable();
   const a = activeSeatFor(t, player);
   if (!a.ok) return a;
   const s = a.seat;
+
+  if (s.split && Array.isArray(s.hands)) {
+    const h = s.hands[s.activeHandIndex];
+    if (!h || h.done) return { ok: false, error: "No active split hand." };
+    h.cards.push(t.deck.pop());
+    const pScore = scoreHand(h.cards);
+    if (pScore.total > 21) {
+      h.done = true;
+      h.outcome = "bust";
+      h.payout = 0;
+      s.message = "Hand " + (s.activeHandIndex + 1) + " busted (" + pScore.total + ")!";
+      advanceSplitHandOrSeat(t, a.idx, s);
+    } else if (pScore.total === 21) {
+      h.done = true;
+      s.message = "Hand " + (s.activeHandIndex + 1) + " hit 21 — standing.";
+      advanceSplitHandOrSeat(t, a.idx, s);
+    } else {
+      s.message = "Hand " + (s.activeHandIndex + 1) + " total: " + pScore.total + (pScore.soft ? " (soft)" : "") + ". Hit or Stand.";
+    }
+    return { ok: true };
+  }
+
   s.hand.push(t.deck.pop());
   const pScore = scoreHand(s.hand);
   if (pScore.total > 21) {
@@ -1252,8 +1433,19 @@ function tableStand(player) {
   const t = getBjTable();
   const a = activeSeatFor(t, player);
   if (!a.ok) return a;
-  a.seat.done = true;
-  a.seat.message = "Standing on " + scoreHand(a.seat.hand).total + ".";
+  const s = a.seat;
+
+  if (s.split && Array.isArray(s.hands)) {
+    const h = s.hands[s.activeHandIndex];
+    if (!h || h.done) return { ok: false, error: "No active split hand." };
+    h.done = true;
+    s.message = "Hand " + (s.activeHandIndex + 1) + " standing on " + scoreHand(h.cards).total + ".";
+    advanceSplitHandOrSeat(t, a.idx, s);
+    return { ok: true };
+  }
+
+  s.done = true;
+  s.message = "Standing on " + scoreHand(s.hand).total + ".";
   advanceTurn(t, a.idx);
   return { ok: true };
 }
@@ -1263,6 +1455,31 @@ function tableDouble(player) {
   const a = activeSeatFor(t, player);
   if (!a.ok) return a;
   const s = a.seat;
+
+  if (s.split && Array.isArray(s.hands)) {
+    const h = s.hands[s.activeHandIndex];
+    if (!h || h.done || h.doubled || h.cards.length !== 2 || h.fromSplitAces) {
+      return { ok: false, error: "You can only Double Down on a 2-card non-Ace split hand." };
+    }
+    const extraBet = h.bet;
+    const spend = deductBet(s.player, extraBet, extraBet * 4);
+    if (!spend.ok) return spend;
+    h.bet += extraBet;
+    h.doubled = true;
+    h.cards.push(t.deck.pop());
+    h.done = true;
+    const pScore = scoreHand(h.cards);
+    if (pScore.total > 21) {
+      h.outcome = "bust";
+      h.payout = 0;
+      s.message = "Hand " + (s.activeHandIndex + 1) + " doubled and busted (" + pScore.total + ")!";
+    } else {
+      s.message = "Hand " + (s.activeHandIndex + 1) + " doubled — standing on " + pScore.total + ".";
+    }
+    advanceSplitHandOrSeat(t, a.idx, s);
+    return { ok: true };
+  }
+
   if (s.hand.length !== 2 || s.doubled) return { ok: false, error: "You can only Double Down on your initial 2-card hand." };
   const extraBet = s.bet;
   const spend = deductBet(s.player, extraBet, s.bet * 4);
@@ -1352,8 +1569,12 @@ function bjRemoveViewer(player, { logout = false } = {}) {
 }
 
 // --- Table Interactions & Plugin Message Handler ---
+function isAnyCasinoEnabled() {
+  return isEnabled() || isGambaArenaEnabled();
+}
+
 function openBlackjack(player) {
-  if (!isEnabled() || !player) return false;
+  if (!isAnyCasinoEnabled() || !player) return false;
   bjAddViewer(player);
   sendCasinoPacket(player, {
     type: "open",
@@ -1367,7 +1588,7 @@ function openBlackjack(player) {
 }
 
 function openRoulette(player) {
-  if (!isEnabled() || !player) return false;
+  if (!isAnyCasinoEnabled() || !player) return false;
   bjRemoveViewer(player);
   const hist = rouletteHistory.get(playerKey(player)) || [];
   sendCasinoPacket(player, {
@@ -1386,12 +1607,12 @@ function openRoulette(player) {
 }
 
 function onBlackjackTableClick(event) {
-  if (!isEnabled()) return false;
+  if (!isAnyCasinoEnabled()) return false;
   return openBlackjack(event?.player);
 }
 
 function onRouletteTableClick(event) {
-  if (!isEnabled()) return false;
+  if (!isAnyCasinoEnabled()) return false;
   return openRoulette(event?.player);
 }
 
@@ -1413,8 +1634,8 @@ function onPluginMessage(event) {
   const player = event.player;
   if (!player) return;
 
-  if (!isEnabled()) {
-    sendCasinoPacket(player, { type: "close", error: "Edgeville Casino is currently disabled." });
+  if (!isAnyCasinoEnabled()) {
+    sendCasinoPacket(player, { type: "close", error: "Casino is currently disabled." });
     return;
   }
 
@@ -1445,6 +1666,7 @@ function onPluginMessage(event) {
     else if (action === "bj_hit") res = tableHit(player);
     else if (action === "bj_stand") res = tableStand(player);
     else if (action === "bj_double") res = tableDouble(player);
+    else if (action === "bj_split") res = tableSplit(player);
     else res = { ok: false, error: "Unknown Blackjack action." };
 
     const extra = new Map();
@@ -1572,6 +1794,7 @@ module.exports = {
     tableHit,
     tableStand,
     tableDouble,
+    tableSplit,
     bjRemoveViewer,
     bjStartRound,
     BJ_TURN_TIMEOUT_MS,

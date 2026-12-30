@@ -187,6 +187,19 @@ function PlayingCard({ card }: { card: CasinoCard }) {
 
 type TablePhase = "betting" | "playing" | "settled";
 
+interface SplitHandState {
+    index: number;
+    cards: CasinoCard[];
+    score: HandScore;
+    bet: number;
+    doubled: boolean;
+    done: boolean;
+    active: boolean;
+    outcome: string | null;
+    payout: number;
+    platinumPaid: number;
+}
+
 interface TableSeat {
     index: number;
     occupied: boolean;
@@ -196,6 +209,9 @@ interface TableSeat {
     ready?: boolean;
     inRound?: boolean;
     hand?: CasinoCard[];
+    split?: boolean;
+    activeHandIndex?: number;
+    hands?: SplitHandState[] | null;
     score?: HandScore;
     doubled?: boolean;
     done?: boolean;
@@ -206,6 +222,7 @@ interface TableSeat {
 }
 
 interface TableYou {
+    canSplit?: boolean;
     seated: boolean;
     seat: number;
     role: "player" | "spectator";
@@ -636,12 +653,38 @@ export function EdgevilleCasinoModal() {
                 <div style={{ fontSize: 12, color: "#f4e6c8" }}>
                     Bet: {seat.bet ? `${fmtGp(seat.bet)} GP` : "—"}{seat.doubled ? " (doubled)" : ""}
                 </div>
-                <div style={{ display: "flex", gap: 4, flexWrap: "wrap", minHeight: 50 }}>
-                    {hand.map((c, i) => <MiniCard key={i} card={c} />)}
-                </div>
-                <div style={{ fontSize: 12 }}>
-                    {hand.length > 0 && seat.score ? `Total: ${seat.score.total}${seat.score.soft ? " (soft)" : ""}${seat.score.isBlackjack ? " · BJ" : ""}` : ""}
-                </div>
+                {seat.split && Array.isArray(seat.hands) ? (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                        {seat.hands.map((sh) => (
+                            <div
+                                key={sh.index}
+                                style={{
+                                    padding: 5,
+                                    borderRadius: 6,
+                                    border: sh.active ? "1px solid #ffd966" : "1px solid rgba(255,255,255,0.12)",
+                                    background: sh.active ? "rgba(255,217,102,0.12)" : "rgba(0,0,0,0.22)",
+                                }}
+                            >
+                                <div style={{ fontSize: 11, color: sh.active ? "#ffd966" : "#cbb790", marginBottom: 3 }}>
+                                    Hand {sh.index + 1} · {fmtGp(sh.bet)}{sh.doubled ? " (2x)" : ""} · Total: {sh.score.total}
+                                    {sh.outcome ? ` · ${sh.outcome.toUpperCase()}` : ""}
+                                </div>
+                                <div style={{ display: "flex", gap: 3, flexWrap: "wrap" }}>
+                                    {sh.cards.map((c, ci) => <MiniCard key={ci} card={c} />)}
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                ) : (
+                    <>
+                        <div style={{ display: "flex", gap: 4, flexWrap: "wrap", minHeight: 50 }}>
+                            {hand.map((c, i) => <MiniCard key={i} card={c} />)}
+                        </div>
+                        <div style={{ fontSize: 12 }}>
+                            {hand.length > 0 && seat.score ? `Total: ${seat.score.total}${seat.score.soft ? " (soft)" : ""}${seat.score.isBlackjack ? " · BJ" : ""}` : ""}
+                        </div>
+                    </>
+                )}
                 <div style={{ fontSize: 12, fontWeight: 700, color: outcomeColor(seat.outcome) }}>
                     {seat.active
                         ? `▶ ${seat.isYou ? "Your turn" : "Acting"}${turnLeftSec > 0 ? ` · ${turnLeftSec}s` : ""}`
@@ -841,6 +884,7 @@ export function EdgevilleCasinoModal() {
                                                 <button type="button" onClick={() => sendCasinoAction({ action: "bj_hit" })} style={actionBtn(true, "#2e7d32", "#1b5e20", "#4caf50")}>Hit</button>
                                                 <button type="button" onClick={() => sendCasinoAction({ action: "bj_stand" })} style={actionBtn(true, "#c62828", "#8e0000", "#e57373")}>Stand</button>
                                                 <button type="button" disabled={!you.canDouble} onClick={() => you.canDouble && sendCasinoAction({ action: "bj_double" })} style={actionBtn(you.canDouble, "#1976d2", "#0d47a1", "#64b5f6")}>Double Down</button>
+                                                <button type="button" disabled={!you.canSplit} onClick={() => you.canSplit && sendCasinoAction({ action: "bj_split" })} style={actionBtn(!!you.canSplit, "#8e24aa", "#4a148c", "#ce93d8")}>Split</button>
                                             </>
                                         ) : solo ? (
                                             <button

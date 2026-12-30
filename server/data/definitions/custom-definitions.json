@@ -214,6 +214,66 @@
     {
       "kind": "loc",
       "id": 65010,
+      "baseId": 39896,
+      "fields": {
+        "name": "Poker Table",
+        "actions": [
+          "Play-Holdem",
+          "Three-Card-Poker",
+          "Rules",
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "kind": "loc",
+      "id": 65011,
+      "baseId": 39892,
+      "fields": {
+        "name": "Dice Table",
+        "actions": [
+          "Play-Dice",
+          "Rules",
+          null,
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "kind": "loc",
+      "id": 65012,
+      "baseId": 29229,
+      "fields": {
+        "name": "Wheel of Fortune",
+        "actions": [
+          "Spin-Wheel",
+          "Status",
+          null,
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "kind": "loc",
+      "id": 65013,
+      "baseId": 26738,
+      "fields": {
+        "name": "Casino Portal",
+        "actions": [
+          "Enter-Casino",
+          null,
+          null,
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "kind": "loc",
+      "id": 65014,
       "baseId": 172,
       "fields": {
         "name": "Crystal chest",
@@ -221,6 +281,21 @@
           "Open",
           "Check-loot",
           null,
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "kind": "npc",
+      "id": 50050,
+      "baseId": 1613,
+      "fields": {
+        "name": "Casino Cashier",
+        "actions": [
+          "Talk-to",
+          "Exchange-Tokens",
+          "Buy-Seeds",
           null,
           null
         ]

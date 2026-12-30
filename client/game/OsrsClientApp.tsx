@@ -36,6 +36,7 @@ import {
 import { fetchCacheList, loadCacheFilesAuto } from "./Caches";
 import { GameContainer } from "./GameContainer";
 import { EdgevilleCasinoModal } from "../components/EdgevilleCasino/EdgevilleCasinoModal";
+import { GambaArenaModal } from "../components/EdgevilleCasino/GambaArenaModal";
 import { WheelOfFortuneModal } from "../components/WheelOfFortune/WheelOfFortuneModal";
 import { pickRendererType } from "./GameRenderers";
 import { OsrsClient } from "./OsrsClient";
@@ -727,6 +728,7 @@ function OsrsClientApp() {
             {iosInstallToast}
             {content}
             <EdgevilleCasinoModal />
+            <GambaArenaModal />
             <WheelOfFortuneModal client={osrsClient} />
             {cacheEditor ? (
                 <Suspense fallback={null}>

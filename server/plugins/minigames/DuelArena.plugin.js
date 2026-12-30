@@ -280,9 +280,24 @@ function setRules(session, mask) {
     }
   }
 }
+function isGambaArenaOwningLobby(player) {
+  try {
+    const { PluginManager } = require("../../dist/plugins/PluginManager");
+    const cfg = PluginManager.getPluginConfig("Val:gambaArena", undefined);
+    const enabled = typeof cfg === "boolean" ? cfg : process.env.NODE_TEST_CONTEXT === undefined;
+    if (!enabled) return false;
+    const loc = player?.getLocation?.();
+    if (!loc) return false;
+    const x = loc.getX(), y = loc.getY(), z = loc.getZ();
+    return z === 0 && x >= 3350 && x <= 3390 && y >= 3255 && y <= 3288;
+  } catch {
+    return false;
+  }
+}
 function updateMenu({ player }) {
   // An unranked fight's arena sets its own options (Battle.DuelArena.js).
   if (UnrankedDuel.inFight(player)) return;
+  if (isGambaArenaOwningLobby(player)) { menuState.delete(player); return; }
   const active = player.getDueling().inDuel();
   const mode = active ? "fight" : inZone(player) ? "offer" : "none";
   if (menuState.get(player) === mode) return;
@@ -302,7 +317,7 @@ function offersChallenge(player) {
 }
 /** Challenge (option 1 while the menu offers it): walk up, then UnrankedDuel asks which duel. */
 function routeChallenge(route) {
-  if (route.option !== DUEL_OPTION || !offersChallenge(route.player)) return;
+  if (route.handled || route.option !== DUEL_OPTION || isGambaArenaOwningLobby(route.player) || !offersChallenge(route.player)) return;
   route.handled = true;
   const { player, target } = route;
   player.getMovementQueue().walkToEntity(target, () => UnrankedDuel.challenge(player, target));
