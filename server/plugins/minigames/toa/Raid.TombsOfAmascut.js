@@ -126,7 +126,8 @@ function loggedIn(event) {
 
 function useTeleportCrystal(event) {
   const room = raidRoom(event.player);
-  if (!room || !room.def.challenge) return false;
+  if (!room) return followParty(event.player);
+  if (!room.def.challenge) return false;
   if (room.def.next === "REWARD" && room.isCompleted()) {
     room.raid.advance(event.player, true);
     return true;

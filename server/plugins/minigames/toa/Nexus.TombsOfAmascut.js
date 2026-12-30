@@ -96,7 +96,10 @@ class NexusRoom extends Raid.Room {
         Shared.statement(player, "You can't proceed as a different path has already been selected.");
         return;
       }
-      if (raid.enterRoom(player, Shared.pathStart(path), { leaderOnly: true })) raid.setHudPath(player, path.hud);
+      const targetKey = raid.roomKey && Shared.ROOMS[raid.roomKey]?.path === path.key
+        ? raid.roomKey
+        : Shared.pathStart(path);
+      if (raid.enterRoom(player, targetKey, { leaderOnly: false })) raid.setHudPath(player, path.hud);
       return;
     }
     if (!raid.isLeader(player)) {
@@ -137,7 +140,9 @@ class NexusRoom extends Raid.Room {
     }
     const go = () => {
       forfeitSupplies(raid, this);
-      if (raid.enterRoom(player, "WARDENS_P1", { leaderOnly: true })) {
+      const alreadyInWardens = raid.roomKey === "WARDENS_P1" || raid.roomKey === "WARDENS_P3" || raid.roomKey === "REWARD";
+      const targetKey = alreadyInWardens ? raid.roomKey : "WARDENS_P1";
+      if (raid.enterRoom(player, targetKey, { leaderOnly: !alreadyInWardens })) {
         raid.setHudPath(player, PATHS.length + 1);
         if (raid.isLeader(player)) raid.broadcast(`${Shared.displayName(player)} has proceeded to the lower level. Join ${Shared.pronoun(player)}...`, player);
       }
@@ -234,11 +239,14 @@ function followIntoPath(player, path) {
   if (!raid || !Shared.inTombs(player.getLocation())) return false;
   if (raid.roomFor(player)) return false;
   const key = path ? Shared.pathStart(path) : "WARDENS_P1";
-  if (raid.roomKey !== key) {
+  const sameBranch = raid.roomKey === key
+    || (path && Shared.ROOMS[raid.roomKey]?.path === path.key)
+    || (!path && (raid.roomKey === "WARDENS_P1" || raid.roomKey === "WARDENS_P3" || raid.roomKey === "REWARD"));
+  if (!sameBranch) {
     Shared.statement(player, "You can't proceed as a different path has already been selected.");
     return true;
   }
-  if (raid.enterRoom(player, key, { leaderOnly: false })) raid.setHudPath(player, path ? path.hud : PATHS.length + 1);
+  if (raid.enterRoom(player, raid.roomKey, { leaderOnly: false })) raid.setHudPath(player, path ? path.hud : PATHS.length + 1);
   return true;
 }
 

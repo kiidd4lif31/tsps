@@ -775,7 +775,7 @@ class Raid {
         player.sendMessage(`Your leader, ${Shared.displayName(this.leader)}, must go first.`);
         return false;
       }
-      this.buildRoom(key);
+      this.buildRoom(key, player);
     }
     const member = this.member(player);
     if (member.roomKey === null) {
@@ -791,6 +791,7 @@ class Raid {
       }
     }
     member.roomKey = key;
+    this.cleanupEmptyRooms();
     const target = destination ?? Shared.spread(def.spawn, def.spread);
     Shared.fadeMove(player, () => {
       if (player.getArea?.() !== this.area) this.area.enter(player);
@@ -801,7 +802,7 @@ class Raid {
     return true;
   }
 
-  buildRoom(key) {
+  buildRoom(key, movingPlayer = null) {
     const previous = this.room;
     const RoomClass = roomTypes.get(key) ?? Room;
     const room = new RoomClass(this, ROOMS[key]);
@@ -809,12 +810,31 @@ class Raid {
     this.rooms.set(key, room);
     this.roomKey = key;
     if (previous && previous !== room) {
-      previous.destroy({ keepObjects: this.players.some((player) => this.member(player).roomKey === previous.key) });
-      // Rebuilding the same room keeps its new entry.
-      if (previous.key !== key) this.rooms.delete(previous.key);
+      const othersRemain = this.players.some((p) => p !== movingPlayer && this.member(p).roomKey === previous.key);
+      if (!othersRemain) {
+        previous.destroy();
+        if (previous.key !== key) this.rooms.delete(previous.key);
+      } else {
+        // Keep the previous room alive (its doors, teleport crystal, Osmumten, spirit) until
+        // every remaining party member leaves it, so group members are never locked out.
+        previous.cancelTasks();
+        previous.closeBossHud();
+      }
     }
     room.build();
     return room;
+  }
+
+  /** Tears down any retired room once the last party member has left it. */
+  cleanupEmptyRooms() {
+    for (const [key, room] of [...this.rooms]) {
+      if (key === this.roomKey) continue;
+      const occupied = this.players.some((player) => this.member(player).roomKey === key);
+      if (!occupied) {
+        room.destroy();
+        this.rooms.delete(key);
+      }
+    }
   }
 
   /** Entry from a puzzle room to its boss (and Wardens P1 to P3). */
@@ -823,7 +843,8 @@ class Raid {
     if (!room?.def.next) return;
     const proceed = () => {
       const before = this.roomKey;
-      if (!this.enterRoom(player, room.def.next, { leaderOnly: false })) return;
+      const targetKey = this.roomKey && this.roomKey !== room.key ? this.roomKey : room.def.next;
+      if (!this.enterRoom(player, targetKey, { leaderOnly: false })) return;
       if (this.roomKey !== before) {
         const next = this.roomKey === "REWARD" ? "Osmumten's Burial Chamber" : "the next challenge";
         this.broadcast(`${Shared.displayName(player)} has proceeded to ${next}. Join ${Shared.pronoun(player)}...`, player);
@@ -893,10 +914,10 @@ class Raid {
     if (now === this.lastCycle || this.over) return;
     this.lastCycle = now;
     CombatAchievements.checkGear(this);
-    for (const room of this.rooms.values()) {
-      if (room.destroyed) continue;
-      room.tick();
-      room.updateBossHud();
+    const active = this.room;
+    if (active && !active.destroyed) {
+      active.tick();
+      active.updateBossHud();
     }
     if (now % 2 === 0) this.refreshHudStates();
   }
@@ -963,6 +984,7 @@ class Raid {
     }
     if (this.leader === player && this.players.length > 0) this.promoteLeader();
     player.setLocation(Shared.loc(Shared.LOBBY_RETURN));
+    this.cleanupEmptyRooms();
     this.refreshHudNames();
     this.refreshHudStates();
     if (this.players.length === 0) {
