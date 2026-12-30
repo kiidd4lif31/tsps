@@ -348,6 +348,41 @@ function attachOption({ player, itemId, slot }) {
   return jewel ? attachJewel(player, jewel, slot) : false;
 }
 
+/**
+ * Cache of runes (27293), Wiki (25 June 2025):
+ * - 1/5 each (6/30): 500-1,000 Death, Blood, or Soul runes
+ * - 1/10 each (3/30): 1,000-1,500 Death, Blood, or Soul runes
+ * - 1/30 each (1/30): 3,000 Death, Blood, or Soul runes
+ */
+function rollCacheOfRunes() {
+  const I = Shared.core().ItemIdentifiers;
+  const roll = Shared.random(1, 30);
+  if (roll <= 6) return { id: I.DEATH_RUNE, name: "death runes", amount: Shared.random(500, 1000) };
+  if (roll <= 12) return { id: I.BLOOD_RUNE, name: "blood runes", amount: Shared.random(500, 1000) };
+  if (roll <= 18) return { id: I.SOUL_RUNE, name: "soul runes", amount: Shared.random(500, 1000) };
+  if (roll <= 21) return { id: I.DEATH_RUNE, name: "death runes", amount: Shared.random(1000, 1500) };
+  if (roll <= 24) return { id: I.BLOOD_RUNE, name: "blood runes", amount: Shared.random(1000, 1500) };
+  if (roll <= 27) return { id: I.SOUL_RUNE, name: "soul runes", amount: Shared.random(1000, 1500) };
+  if (roll === 28) return { id: I.DEATH_RUNE, name: "death runes", amount: 3000 };
+  if (roll === 29) return { id: I.BLOOD_RUNE, name: "blood runes", amount: 3000 };
+  return { id: I.SOUL_RUNE, name: "soul runes", amount: 3000 };
+}
+
+function openCacheOfRunes({ player, itemId, slot }) {
+  const I = Shared.core().ItemIdentifiers;
+  if (itemId !== I.CACHE_OF_RUNES) return false;
+  const inventory = player.getInventory();
+  const targetSlot = Number.isInteger(slot) && inventory.get(slot)?.getId?.() === I.CACHE_OF_RUNES
+    ? slot
+    : inventory.getSlot(I.CACHE_OF_RUNES);
+  if (targetSlot < 0) return false;
+  const reward = rollCacheOfRunes();
+  inventory.deleteAtSlot(targetSlot, 1);
+  inventory.adds(reward.id, reward.amount);
+  player.sendMessage(`You open the cache of runes and find ${reward.amount.toLocaleString()} ${reward.name}.`);
+  return true;
+}
+
 module.exports = function registerTombsItems(api) {
   Shared.bind(api);
   for (const name of ["Masori mask", "Masori body", "Masori chaps"]) api.onItemOnItem("Armadylean plate", name, useArmadyleanPlate);
@@ -360,6 +395,7 @@ module.exports = function registerTombsItems(api) {
     api.onItemAction(name, { Dismantle: dismantlePartisan });
   }
   api.onItemAction("Elidinis' ward (f)", { Dismantle: dismantleWard });
+  api.onItemAction("Cache of runes", { Open: openCacheOfRunes });
   api.onItemOnNpc(remnantOnPet);
   api.onPlayerLogin(sendUnlocks);
   api.persistAttribute(ATTR_UNLOCKED);
