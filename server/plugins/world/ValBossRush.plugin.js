@@ -94,11 +94,14 @@ const MILESTONE_BOXES = Object.freeze({
 /** Every N waves past Wave 10 (15, 20, 25, ...), add +1 Boss mystery box. */
 const ENDLESS_BOX_INTERVAL = 5;
 
-/** Duo scaling & reward constants (tunable). */
-const MAX_PARTY_SIZE = 2;
+/** Party scaling & reward constants (1 to 4 players, tunable). */
+const MAX_PARTY_SIZE = 4;
 const DUO_HP_MULTIPLIER = 1.65;
 const DUO_DAMAGE_MULTIPLIER = 1.0;
 const DUO_REWARD_MULTIPLIER = 1.0;
+const PARTY_HP_MULTIPLIERS = Object.freeze({ 1: 1.0, 2: DUO_HP_MULTIPLIER, 3: 2.3, 4: 2.95 });
+const PARTY_DAMAGE_MULTIPLIERS = Object.freeze({ 1: 1.0, 2: DUO_DAMAGE_MULTIPLIER, 3: 1.05, 4: 1.1 });
+const PARTY_REWARD_MULTIPLIERS = Object.freeze({ 1: 1.0, 2: DUO_REWARD_MULTIPLIER, 3: 0.85, 4: 0.75 });
 const INVITE_TTL_MS = 60_000;
 
 /** Share of accumulated pot kept on death / mid-fight forfeit / disconnect (0.5 = 50%). Cashout = 100%. */
@@ -161,6 +164,12 @@ const ARENA_TEMPLATE = Object.freeze({
   playerLocalY: 8,
   partnerLocalX: 35,
   partnerLocalY: 8,
+  playerSpawnOffsets: Object.freeze([
+    Object.freeze({ x: 36, y: 8 }),
+    Object.freeze({ x: 35, y: 8 }),
+    Object.freeze({ x: 36, y: 7 }),
+    Object.freeze({ x: 35, y: 7 }),
+  ]),
   bossLocalX: 36,
   bossLocalY: 20,
   ropeLocalX: 37,
@@ -554,34 +563,55 @@ function damageMultiplierForWave(wave) {
   return Number(Math.min(MAX_DAMAGE_MULTIPLIER, raw).toFixed(4));
 }
 
+function clampPartySize(partySize) {
+  if (typeof partySize === "boolean") return partySize ? 2 : 1;
+  return Math.max(1, Math.min(MAX_PARTY_SIZE, Math.floor(Number(partySize) || 1)));
+}
+
+function partyHpMultiplier(partySize = 1) {
+  return PARTY_HP_MULTIPLIERS[clampPartySize(partySize)] ?? 1.0;
+}
+
+function partyDamageMultiplier(partySize = 1) {
+  return PARTY_DAMAGE_MULTIPLIERS[clampPartySize(partySize)] ?? 1.0;
+}
+
+function partyRewardMultiplier(partySize = 1) {
+  return PARTY_REWARD_MULTIPLIERS[clampPartySize(partySize)] ?? 1.0;
+}
+
 function bossForWave(wave, partySize = 1, hardMode = false) {
   const w = Math.max(1, Math.floor(Number(wave) || 1));
-  const isDuo = Number(partySize) >= 2;
+  const size = clampPartySize(partySize);
+  const isDuo = size >= 2;
   const roster = hardMode ? HARD_WAVE_ROSTER : WAVE_ROSTER;
   const index = (w - 1) % roster.length;
   const cycle = Math.floor((w - 1) / roster.length);
   const template = roster[index];
   const hpMult = hpMultiplierForWave(w);
   const dmgMult = damageMultiplierForWave(w);
-  const duoHpMult = isDuo ? DUO_HP_MULTIPLIER : 1.0;
-  const duoDmgMult = isDuo ? DUO_DAMAGE_MULTIPLIER : 1.0;
-  const scaledHp = Math.max(1, Math.round(template.baseHp * hpMult * duoHpMult));
-  const scaledMaxHit = Math.max(1, Math.round(template.baseMaxHit * dmgMult * duoDmgMult));
+  const partyHpMult = partyHpMultiplier(size);
+  const partyDmgMult = partyDamageMultiplier(size);
+  const scaledHp = Math.max(1, Math.round(template.baseHp * hpMult * partyHpMult));
+  const scaledMaxHit = Math.max(1, Math.round(template.baseMaxHit * dmgMult * partyDmgMult));
   return {
     ...template,
     wave: w,
     cycle,
+    partySize: size,
     isDuo,
     hpMultiplier: hpMult,
     damageMultiplier: dmgMult,
-    duoHpMultiplier: duoHpMult,
+    duoHpMultiplier: partyHpMult,
+    partyHpMultiplier: partyHpMult,
+    partyDamageMultiplier: partyDmgMult,
     scaledHp,
     scaledMaxHit,
     displayName: cycle > 0 ? template.short + " (Tier " + (cycle + 1) + ")" : template.short,
   };
 }
 
-function gpRewardForWave(wave, isDuo = false, hardMode = false) {
+function gpRewardForWave(wave, partySizeOrDuo = 1, hardMode = false) {
   const w = Math.max(1, Math.floor(Number(wave) || 1));
   const table = hardMode ? HARD_WAVE_GP_REWARDS : WAVE_GP_REWARDS;
   const mult = hardMode ? 3 : 1;
@@ -592,7 +622,7 @@ function gpRewardForWave(wave, isDuo = false, hardMode = false) {
     const base10 = table[table.length - 1];
     base = Math.min(ENDLESS_GP_CAP * mult, base10 + (w - table.length) * ENDLESS_GP_STEP * mult);
   }
-  return Math.floor(base * (isDuo ? DUO_REWARD_MULTIPLIER : 1.0));
+  return Math.floor(base * partyRewardMultiplier(partySizeOrDuo));
 }
 
 function boxRewardsForWave(wave, hardMode = false) {
@@ -971,6 +1001,22 @@ function createBossCombatMethod(bossDef) {
     }
 
     start(npc, target) {
+      const meta = npc?.__valBossRush;
+      if (meta) {
+        meta.attackCount = (meta.attackCount || 0) + 1;
+        const run = findRunById(meta.runId);
+        if (run && run.players.length > 1) {
+          const alive = run.players.filter((p) => p && !p.isDying?.() && (p.getHitpoints?.() ?? 1) > 0);
+          if (alive.length > 1 && (!alive.includes(target) || meta.attackCount % 2 === 0)) {
+            const others = alive.filter((p) => p !== target);
+            const next = others[Math.floor(rngFn() * others.length)] ?? alive[0];
+            if (next && next !== target) {
+              target = next;
+              try { npc.getCombat?.()?.attack?.(next); } catch { /* mock */ }
+            }
+          }
+        }
+      }
       const attack = pickAttack(bossDef.attacks);
       this.currentAttack = attack;
       this.hitDelay = 0;
@@ -1005,9 +1051,17 @@ function createBossCombatMethod(bossDef) {
   };
 }
 
+function findRunById(runId) {
+  if (!runId) return null;
+  for (const run of activeRunsByUser.values()) {
+    if (run && !run.ended && run.id === runId) return run;
+  }
+  return null;
+}
+
 function registerCombatMethods(pluginApi) {
   if (!pluginApi?.registerNpcCombatMethodProvider) return;
-  for (const boss of WAVE_ROSTER) {
+  for (const boss of ALL_ROSTER) {
     const MethodClass = createBossCombatMethod(boss);
     if (MethodClass) {
       pluginApi.registerNpcCombatMethodProvider(boss.id, MethodClass, { singleton: false });
@@ -1179,14 +1233,33 @@ function leaveParty(player, { silent = false } = {}) {
   const party = partiesByUser.get(key);
   if (!party) return false;
 
-  for (const m of party.members) {
-    const mk = userKeyOf(m);
-    if (mk) partiesByUser.delete(mk);
-    if (!silent && m !== player) {
-      tell(m, "<col=ff7000>[Boss Rush Duo]</col> " + usernameOf(player) + " left your Boss Rush party. Party disbanded.");
+  partiesByUser.delete(key);
+  party.members = party.members.filter((m) => m !== player && userKeyOf(m) !== key);
+
+  if (party.members.length <= 1) {
+    for (const m of party.members) {
+      const mk = userKeyOf(m);
+      if (mk) partiesByUser.delete(mk);
+      if (!silent) {
+        tell(m, "<col=ff7000>[Boss Rush Party]</col> " + usernameOf(player) + " left your Boss Rush party. Party disbanded.");
+      }
+    }
+  } else {
+    const promoted = party.leaderKey === key;
+    if (promoted) {
+      party.leaderKey = userKeyOf(party.members[0]);
+    }
+    for (const m of party.members) {
+      if (!silent) {
+        tell(
+          m,
+          "<col=ff7000>[Boss Rush Party]</col> " + usernameOf(player) + " left the party (" + party.members.length + "/" + MAX_PARTY_SIZE + ")." +
+          (promoted ? " " + usernameOf(party.members[0]) + " is now the party leader." : "")
+        );
+      }
     }
   }
-  if (!silent) tell(player, "<col=ff7000>[Boss Rush Duo]</col> You left your Boss Rush party.");
+  if (!silent) tell(player, "<col=ff7000>[Boss Rush Party]</col> You left your Boss Rush party.");
   return true;
 }
 
@@ -1211,9 +1284,15 @@ function inviteToParty(inviter, target) {
   }
 
   const existingInviterParty = partyOf(inviter);
-  if (existingInviterParty && existingInviterParty.members.length >= MAX_PARTY_SIZE) {
-    tell(inviter, "<col=ff0000>[Boss Rush Duo]</col> Your duo party is already full! Use ::bossrush leaveparty first.");
-    return { ok: false, reason: "party-full" };
+  if (existingInviterParty) {
+    if (existingInviterParty.leaderKey !== userKeyOf(inviter)) {
+      tell(inviter, "<col=ff0000>[Boss Rush Party]</col> Only the party leader can invite more players.");
+      return { ok: false, reason: "not-party-leader" };
+    }
+    if (existingInviterParty.members.length >= MAX_PARTY_SIZE) {
+      tell(inviter, "<col=ff0000>[Boss Rush Party]</col> Your party is already full (" + MAX_PARTY_SIZE + "/" + MAX_PARTY_SIZE + ")! Use ::bossrush leaveparty first.");
+      return { ok: false, reason: "party-full" };
+    }
   }
   const existingTargetParty = partyOf(target);
   if (existingTargetParty) {
@@ -1270,17 +1349,37 @@ function acceptInvite(target) {
     tell(target, "<col=ff0000>[Boss Rush Duo]</col> Both players must be in the Boss Rush Hub to form a duo.");
     return { ok: false, reason: "not-in-hub" };
   }
-  if (partyOf(leader) || partyOf(target)) {
-    tell(target, "<col=ff0000>[Boss Rush Duo]</col> One of you is already in a Boss Rush party.");
+  if (partyOf(target)) {
+    tell(target, "<col=ff0000>[Boss Rush Party]</col> You are already in a Boss Rush party.");
     return { ok: false, reason: "already-in-party" };
+  }
+  const leaderParty = partyOf(leader);
+  if (leaderParty) {
+    if (leaderParty.leaderKey !== inv.fromKey) {
+      tell(target, "<col=ff0000>[Boss Rush Party]</col> " + inv.fromName + " is no longer the party leader.");
+      return { ok: false, reason: "already-in-party" };
+    }
+    if (leaderParty.members.length >= MAX_PARTY_SIZE) {
+      tell(target, "<col=ff0000>[Boss Rush Party]</col> " + inv.fromName + "'s party is already full (" + MAX_PARTY_SIZE + "/" + MAX_PARTY_SIZE + ").");
+      return { ok: false, reason: "party-full" };
+    }
+    leaderParty.members.push(target);
+    partiesByUser.set(targetKey, leaderParty);
+    for (const m of leaderParty.members) {
+      if (m !== target) {
+        tell(m, "<col=006600>[Boss Rush Party]</col> " + usernameOf(target) + " joined the party (" + leaderParty.members.length + "/" + MAX_PARTY_SIZE + ")!");
+      }
+    }
+    tell(target, "<col=006600>[Boss Rush Party]</col> Joined " + inv.fromName + "'s Boss Rush party (" + leaderParty.members.length + "/" + MAX_PARTY_SIZE + ")! Waiting for the leader to start.");
+    return { ok: true, party: leaderParty };
   }
 
   const party = { leaderKey: inv.fromKey, members: [leader, target] };
   partiesByUser.set(inv.fromKey, party);
   partiesByUser.set(targetKey, party);
 
-  tell(leader, "<col=006600>[Boss Rush Duo]</col> " + usernameOf(target) + " joined your Duo! Click the Boss Rush Portal (or ::bossrush start) to begin.");
-  tell(target, "<col=006600>[Boss Rush Duo]</col> Joined " + inv.fromName + "'s Boss Rush Duo! Waiting for the leader to enter the portal.");
+  tell(leader, "<col=006600>[Boss Rush Party]</col> " + usernameOf(target) + " joined your party (2/" + MAX_PARTY_SIZE + ")! Invite up to " + MAX_PARTY_SIZE + " or click the Boss Rush Portal (::bossrush start / ::bossrush hard) to begin.");
+  tell(target, "<col=006600>[Boss Rush Party]</col> Joined " + inv.fromName + "'s Boss Rush party (2/" + MAX_PARTY_SIZE + ")! Waiting for the leader to enter the portal.");
   return { ok: true, party };
 }
 
@@ -1341,9 +1440,9 @@ function getAreaClass() {
     }
 
     playerSpawnTile(index = 0) {
-      const lx = index === 1 ? ARENA_TEMPLATE.partnerLocalX : ARENA_TEMPLATE.playerLocalX;
-      const ly = index === 1 ? ARENA_TEMPLATE.partnerLocalY : ARENA_TEMPLATE.playerLocalY;
-      return this.tile(lx, ly, ARENA_TEMPLATE.plane);
+      const offsets = ARENA_TEMPLATE.playerSpawnOffsets;
+      const slot = offsets[Math.max(0, Math.floor(index)) % offsets.length];
+      return this.tile(slot.x, slot.y, ARENA_TEMPLATE.plane);
     }
 
     bossSpawnTile() {
@@ -1578,7 +1677,7 @@ function spawnWaveBoss(run, wave) {
   run.readyUsers.clear();
   run.waveStartedAt = nowFn();
 
-  const modeTag = partySize >= 2 ? " [DUO " + DUO_HP_MULTIPLIER + "x HP]" : "";
+  const modeTag = partySize >= 2 ? " [" + partySize + "P " + bossInfo.partyHpMultiplier + "x HP]" : "";
   for (const p of run.players) {
     tell(
       p,
@@ -1619,8 +1718,10 @@ function startRun(player, options = {}) {
   const startedAsDuo = participants.length >= 2;
   const partnerNamesByUser = new Map();
   if (startedAsDuo) {
-    partnerNamesByUser.set(userKeyOf(participants[0]), usernameOf(participants[1]));
-    partnerNamesByUser.set(userKeyOf(participants[1]), usernameOf(participants[0]));
+    for (const p of participants) {
+      const others = participants.filter((o) => o !== p).map((o) => usernameOf(o));
+      partnerNamesByUser.set(userKeyOf(p), others.join(", "));
+    }
     // Disband lobby party now that they're entering the arena together
     for (const m of participants) partiesByUser.delete(userKeyOf(m));
   }
@@ -1629,6 +1730,7 @@ function startRun(player, options = {}) {
     id: ++runSerial,
     leader: participants[0],
     players: [...participants],
+    startedPartySize: participants.length,
     startedAsDuo,
     hardMode,
     partnerNamesByUser,
@@ -1677,7 +1779,8 @@ function startRun(player, options = {}) {
     activeRunsByPlayer.set(p, run);
     activeRunsByUser.set(userKeyOf(p), run);
     setHubInviteOption(p, false);
-    const spawnTile = run.area?.playerSpawnTile?.(idx) ?? locationOf(idx === 1 ? ARENA_TEMPLATE.partnerLocalX : ARENA_TEMPLATE.playerLocalX, ARENA_TEMPLATE.playerLocalY, 0);
+    const offset = ARENA_TEMPLATE.playerSpawnOffsets[idx % ARENA_TEMPLATE.playerSpawnOffsets.length];
+    const spawnTile = run.area?.playerSpawnTile?.(idx) ?? locationOf(offset.x, offset.y, 0);
     try { run.area?.add?.(p); } catch { /* mock */ }
     movePlayerSafely(p, spawnTile, run);
     tell(
@@ -1815,14 +1918,16 @@ function onBossKilled(run, killedNpc) {
   run.phase = "intermission";
   run.readyUsers.clear();
 
-  // Add wave rewards to EACH surviving participant's own pot
-  const reward = rewardForWave(wave, activeDuo, Boolean(run.hardMode));
+  // Add wave rewards to EACH surviving human participant's own pot (bots excluded)
+  const reward = rewardForWave(wave, run.players.length, Boolean(run.hardMode));
   for (const p of run.players) {
-    const pot = potForPlayer(run, p);
-    pot.gp += reward.gp;
-    for (const b of reward.boxes) {
-      const key = String(b.id);
-      pot.boxes[key] = (pot.boxes[key] || 0) + b.amount;
+    if (!p?.isPlayerBot?.()) {
+      const pot = potForPlayer(run, p);
+      pot.gp += reward.gp;
+      for (const b of reward.boxes) {
+        const key = String(b.id);
+        pot.boxes[key] = (pot.boxes[key] || 0) + b.amount;
+      }
     }
     try { p.getCombat?.()?.reset?.(); } catch { /* mock */ }
     applyOptionalIntermissionRestore(p);
@@ -1945,7 +2050,8 @@ function exitPlayerFromRun(player, mode) {
 
   for (const partner of survivingPartners) {
     const why = mode === "cashout" ? "cashed out to the Hub" : mode === "death" ? "was defeated (safe death)" : "left the arena";
-    tell(partner, "<col=ff7000>[Boss Rush Duo]</col> " + usernameOf(player) + " " + why + ". You are continuing solo!");
+    const contText = survivingPartners.length === 1 ? "You are continuing solo!" : "Continuing with " + survivingPartners.length + " players!";
+    tell(partner, "<col=ff7000>[Boss Rush Party]</col> " + usernameOf(player) + " " + why + ". " + contText);
   }
 
   // If the remaining partner was already marked ready during intermission, advance now!
@@ -2567,6 +2673,12 @@ module.exports = {
   DUO_HP_MULTIPLIER,
   DUO_DAMAGE_MULTIPLIER,
   DUO_REWARD_MULTIPLIER,
+  PARTY_HP_MULTIPLIERS,
+  PARTY_DAMAGE_MULTIPLIERS,
+  PARTY_REWARD_MULTIPLIERS,
+  partyHpMultiplier,
+  partyDamageMultiplier,
+  partyRewardMultiplier,
   DEATH_KEEP_RATIO,
   FORFEIT_KEEP_RATIO,
   INTERMISSION_RESTORE_RATIO,

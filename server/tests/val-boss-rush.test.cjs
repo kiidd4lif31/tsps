@@ -911,3 +911,112 @@ test("Boss Rush Hard Mode has Val's approved 10-boss roster (50061..50070) and e
   assert.equal(T.bossForWave(1, 1, false).short, "Giant Mole");
   assert.equal(T.bossForWave(1, 1, true).short, "Vorkath");
 });
+
+test("Boss Rush supports up to 4 players in Normal and Hard mode with scaling, target switching, and resilient member exits", () => {
+  PluginManager.getPluginConfig = (k) => (k === BossRush.SWITCH ? true : undefined);
+  assert.equal(BossRush.MAX_PARTY_SIZE, 4);
+
+  // Scaling check for 1..4 players
+  const s1 = BossRush.bossForWave(1, 1, false);
+  const s2 = BossRush.bossForWave(1, 2, false);
+  const s3 = BossRush.bossForWave(1, 3, false);
+  const s4 = BossRush.bossForWave(1, 4, false);
+  assert.equal(s1.scaledHp, 220);
+  assert.equal(s2.scaledHp, Math.round(220 * 1.65));
+  assert.equal(s3.scaledHp, Math.round(220 * 2.3));
+  assert.equal(s4.scaledHp, Math.round(220 * 2.95));
+  assert.equal(s3.scaledMaxHit, Math.round(21 * 1.05));
+  assert.equal(s4.scaledMaxHit, Math.round(21 * 1.1));
+
+  // Sensible per-player GP scaling (no exploitable multiplication)
+  assert.equal(BossRush.gpRewardForWave(1, 1, true), 750_000);
+  assert.equal(BossRush.gpRewardForWave(1, 2, true), 750_000);
+  assert.equal(BossRush.gpRewardForWave(1, 3, true), Math.floor(750_000 * 0.85));
+  assert.equal(BossRush.gpRewardForWave(1, 4, true), Math.floor(750_000 * 0.75));
+
+  // Form a 4-player party in the Hub; 5th invite rejected
+  const hubLoc = { x: BossRush.HUB_SPAWN.x, y: BossRush.HUB_SPAWN.y, z: 0 };
+  const p1 = makeFakePlayer("Leader", { loc: hubLoc });
+  const p2 = makeFakePlayer("Mate2", { loc: hubLoc });
+  const p3 = makeFakePlayer("Mate3", { loc: hubLoc });
+  const p4 = makeFakePlayer("Mate4", { loc: hubLoc });
+  const p5 = makeFakePlayer("Extra5", { loc: hubLoc });
+  const fakeApi = makeFakeApi([p1, p2, p3, p4, p5]);
+  const spawned = [];
+  const areas = [];
+  BossRush._test.attach(fakeApi);
+  BossRush._test.setHooks({
+    spawnObject: () => {},
+    createArea: makeFakeAreaFactory(areas),
+    spawnNpc: makeFakeNpcSpawner(spawned),
+  });
+
+  assert.equal(BossRush.inviteToParty(p1, p2).ok, true);
+  assert.equal(BossRush.acceptInvite(p2).ok, true);
+  assert.equal(BossRush.inviteToParty(p1, p3).ok, true);
+  assert.equal(BossRush.acceptInvite(p3).ok, true);
+  assert.equal(BossRush.inviteToParty(p1, p4).ok, true);
+  assert.equal(BossRush.acceptInvite(p4).ok, true);
+  assert.equal(BossRush.partyOf(p1).members.length, 4);
+
+  const fifth = BossRush.inviteToParty(p1, p5);
+  assert.equal(fifth.ok, false);
+  assert.equal(fifth.reason, "party-full");
+
+  // Start Hard Mode 4-player run
+  const started = BossRush.startRun(p1, { hardMode: true });
+  assert.equal(started.ok, true);
+  const run = started.run;
+  assert.equal(run.players.length, 4);
+  assert.equal(run.hardMode, true);
+  assert.equal(spawned[0].id, 50061, "Hard wave 1 Vorkath");
+  assert.equal(spawned[0].__valBossRush.scaledHp, Math.round(450 * 2.95));
+
+  // Member 4 dies safely mid-wave: run stays alive for p1, p2, p3
+  assert.equal(BossRush.handleSafeDeath(p4), true);
+  assert.equal(BossRush.isInBossRush(p4), false);
+  assert.equal(run.ended, false);
+  assert.equal(run.players.length, 3);
+
+  // Member 3 disconnects mid-wave: run stays alive for p1, p2
+  assert.equal(BossRush.handleDisconnectOrLogout(p3, "disconnect"), true);
+  assert.equal(BossRush.isInBossRush(p3), false);
+  assert.equal(run.ended, false);
+  assert.equal(run.players.length, 2);
+
+  // Boss dies -> intermission, p2 cashes out while p1 already marked ready -> auto-advances to wave 2!
+  BossRush._test.onBossKilled(run, spawned[0]);
+  assert.equal(run.phase, "intermission");
+  assert.equal(BossRush.continueNextWave(p1).waiting, true);
+  assert.equal(BossRush.cashoutRun(p2).ok, true);
+  assert.equal(BossRush.isInBossRush(p2), false);
+  assert.equal(run.ended, false);
+  assert.equal(run.players.length, 1);
+  assert.equal(run.phase, "fighting", "auto-advanced to wave 2 when partner cashed out");
+  assert.equal(run.currentWave, 2);
+});
+
+test("Boss Rush excludes bots from wave rewards while allowing human teammates to earn normally", () => {
+  PluginManager.getPluginConfig = (k) => (k === BossRush.SWITCH ? true : undefined);
+  const hubLoc = { x: BossRush.HUB_SPAWN.x, y: BossRush.HUB_SPAWN.y, z: 0 };
+  const human = makeFakePlayer("HumanVal", { loc: hubLoc });
+  const bot = makeFakePlayer("BotMate", { loc: hubLoc });
+  bot.isPlayerBot = () => true;
+
+  const fakeApi = makeFakeApi([human, bot]);
+  const spawned = [];
+  const areas = [];
+  BossRush._test.attach(fakeApi);
+  BossRush._test.setHooks({
+    spawnObject: () => {},
+    createArea: makeFakeAreaFactory(areas),
+    spawnNpc: makeFakeNpcSpawner(spawned),
+  });
+
+  BossRush.inviteToParty(human, bot);
+  BossRush.acceptInvite(bot);
+  const { run } = BossRush.startRun(human, { hardMode: false });
+  BossRush._test.onBossKilled(run, spawned[0]);
+  assert.equal(run.potsByUser.get("humanval").gp, 250_000);
+  assert.equal(run.potsByUser.get("botmate").gp, 0, "bot excluded from rewards");
+});
