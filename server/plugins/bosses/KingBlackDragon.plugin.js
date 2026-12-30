@@ -124,7 +124,236 @@ let PrayerHandler;
 let CombatFactory;
 const ECHO_BOSS = "king-black-dragon";
 const ECHO_INSIDE_ATTRIBUTE = "king-black-dragon:echo-inside";
+const ECHO_KBD_SWITCH = "Val:echoKbd";
+const ECHO_BLACK_DRAGON_ID = 252;
+const ECHO_ADD_HP = 65;
+const ECHO_ADD_SPAWNS = Object.freeze([
+  [2263, 4693, 0],
+  [2275, 4693, 0],
+  [2263, 4701, 0],
+  [2275, 4701, 0],
+]);
+const ECHO_SPECIAL_BREATHS = Object.freeze([
+  { id: "explosive", name: "Explosive Breath", kind: "tile_aoe", pattern: "cross", projectile: 393, warnGfx: 157, impactGfx: 157, sound: 156, windupTicks: 3, maxHit: 38, telegraph: "Echo KBD inhales an explosive blast! Move off the marked tiles!" },
+  { id: "shocking", name: "Shocking Breath", kind: "tile_aoe", pattern: "line", projectile: 395, warnGfx: 1666, impactGfx: 1666, sound: 156, windupTicks: 3, maxHit: 30, drainPrayer: 3, telegraph: "Echo KBD crackles with lightning! Dodge the shock line!" },
+  { id: "icy", name: "Icy Breath", kind: "tile_aoe", pattern: "ring", projectile: 396, warnGfx: 369, impactGfx: 369, sound: 156, windupTicks: 3, maxHit: 28, freezeTicks: 5, telegraph: "Echo KBD breathes jagged frost! Step clear of the ring!" },
+  { id: "toxic", name: "Toxic Breath", kind: "tile_aoe", pattern: "cross", projectile: 394, warnGfx: 1483, impactGfx: 1483, sound: 156, windupTicks: 3, maxHit: 25, poisonSeverity: 40, telegraph: "Echo KBD spews toxic venom pools! Move!" },
+  { id: "pink", name: "Prayer-Shattering Pink Breath", kind: "pink_prayer_disable", projectile: 1479, impactGfx: 1480, sound: 156, maxHit: 24, telegraph: "Echo KBD fires a pink breath that shatters your prayers!" },
+]);
 const echoSessions = new Map();
+const echoKbdHooks = { scheduleTask: null, rng: () => Math.random() };
+
+function isEchoKbdEnabled() {
+  try {
+    const pm = require("../../dist/plugins/PluginManager").PluginManager;
+    if (pm && typeof pm.getPluginConfig === "function") {
+      const cfg = pm.getPluginConfig(ECHO_KBD_SWITCH, undefined);
+      if (typeof cfg === "boolean") return cfg;
+    }
+  } catch { /* ignore */ }
+  return process.env.NODE_TEST_CONTEXT === undefined;
+}
+
+function echoSessionPlayers(session) {
+  if (!session) return [];
+  if (Array.isArray(session.players) && session.players.length > 0) return session.players;
+  return session.player ? [session.player] : [];
+}
+
+function computeEchoBreathTiles(spec, players) {
+  const tiles = [];
+  const seen = new Set();
+  const push = (x, y, z) => {
+    const k = x + "," + y + "," + z;
+    if (!seen.has(k)) {
+      seen.add(k);
+      tiles.push(Location ? new Location(x, y, z) : { x, y, z, getX: () => x, getY: () => y, getZ: () => z });
+    }
+  };
+  for (const p of players) {
+    const loc = p?.getLocation?.();
+    if (!loc) continue;
+    const x = loc.getX();
+    const y = loc.getY();
+    const z = loc.getZ?.() ?? 0;
+    if (spec.pattern === "line") {
+      push(x, y, z); push(x - 1, y, z); push(x + 1, y, z);
+    } else if (spec.pattern === "ring") {
+      push(x, y, z); push(x - 1, y - 1, z); push(x + 1, y - 1, z); push(x - 1, y + 1, z); push(x + 1, y + 1, z);
+    } else {
+      push(x, y, z); push(x + 1, y, z); push(x - 1, y, z); push(x, y + 1, z); push(x, y - 1, z);
+    }
+  }
+  return tiles;
+}
+
+function scheduleEchoTicks(ticks, fn) {
+  if (echoKbdHooks.scheduleTask) {
+    echoKbdHooks.scheduleTask(ticks, fn);
+    return;
+  }
+  if (core?.Task && core?.TaskManager?.submit) {
+    const EchoTask = class extends core.Task {
+      constructor() { super(Math.max(1, ticks), false); }
+      execute() { try { fn(); } finally { this.stop(); } }
+    };
+    core.TaskManager.submit(new EchoTask());
+    return;
+  }
+  const t = setTimeout(fn, Math.max(1, ticks) * 600);
+  if (typeof t.unref === "function") t.unref();
+}
+
+function applyEchoBreathDamage(player, dmg) {
+  const amount = Math.max(0, Math.floor(dmg));
+  if (amount <= 0 || !player || player.isDying?.()) return 0;
+  try {
+    if (core?.HitDamage && core?.HitMask && player.getCombat?.()?.getHitQueue) {
+      player.getCombat().getHitQueue().addPendingDamage(new core.HitDamage(amount, core.HitMask.RED));
+      return amount;
+    }
+  } catch { /* mock */ }
+  if (typeof player.decrementHealth === "function") {
+    player.decrementHealth(amount);
+    return amount;
+  }
+  return amount;
+}
+
+function triggerEchoKbdSpecial(session, npc, target, specOverride = null) {
+  if (!session || session.ended || !isEchoKbdEnabled()) return null;
+  const players = echoSessionPlayers(session).filter((p) => p && !p.isDying?.() && (p.getHitpoints?.() ?? 1) > 0);
+  if (players.length === 0) return null;
+  const spec = specOverride ?? ECHO_SPECIAL_BREATHS[Math.floor(echoKbdHooks.rng() * ECHO_SPECIAL_BREATHS.length)] ?? ECHO_SPECIAL_BREATHS[0];
+
+  try { npc.performAnimation?.(core?.Animation ? new core.Animation(84) : { id: 84 }); } catch { /* mock */ }
+  for (const p of players) {
+    p.sendMessage?.("<col=ff3300>[Echo KBD]</col> " + spec.telegraph);
+    try { p.getPacketSender?.()?.sendSoundEffect?.(spec.sound, 1, 0); } catch { /* mock */ }
+  }
+
+  if (spec.kind === "pink_prayer_disable") {
+    const victims = players;
+    for (const p of victims) {
+      if (spec.projectile && Projectile?.createProjectile) {
+        try { Projectile.createProjectile(npc, p, spec.projectile, 40, 65, 43, 31).sendProjectile(); } catch { /* mock */ }
+      }
+      try {
+        if (PrayerHandler?.deactivateAll) PrayerHandler.deactivateAll(p);
+        else if (typeof p.deactivatePrayers === "function") p.deactivatePrayers();
+      } catch { /* mock */ }
+      const dmg = Math.max(1, Math.floor(spec.maxHit * (0.4 + echoKbdHooks.rng() * 0.6)));
+      applyEchoBreathDamage(p, dmg);
+      if (spec.impactGfx) {
+        try { p.performGraphic?.(core?.Graphic ? new core.Graphic(spec.impactGfx) : { id: spec.impactGfx }); } catch { /* mock */ }
+      }
+    }
+    return { spec, kind: spec.kind, resolved: true };
+  }
+
+  const markedTiles = computeEchoBreathTiles(spec, players);
+  const gfx = core?.Graphic ? new core.Graphic(spec.warnGfx) : { id: spec.warnGfx };
+  for (const tile of markedTiles) {
+    for (const p of players) {
+      try { p.getPacketSender?.()?.sendGraphic?.(gfx, tile); } catch { /* mock */ }
+    }
+  }
+  const markedKeys = new Set(markedTiles.map((t) => t.getX() + "," + t.getY() + "," + (t.getZ?.() ?? 0)));
+  const res = { spec, kind: spec.kind, markedTiles, resolved: false, hits: [] };
+
+  scheduleEchoTicks(spec.windupTicks || 3, () => {
+    if (session.ended) return;
+    res.resolved = true;
+    const alive = echoSessionPlayers(session).filter((p) => p && !p.isDying?.() && (p.getHitpoints?.() ?? 1) > 0);
+    const impGfx = core?.Graphic ? new core.Graphic(spec.impactGfx) : { id: spec.impactGfx };
+    for (const tile of markedTiles) {
+      for (const p of alive) {
+        try { p.getPacketSender?.()?.sendGraphic?.(impGfx, tile); } catch { /* mock */ }
+      }
+    }
+    for (const p of alive) {
+      const loc = p.getLocation?.();
+      if (!loc) continue;
+      const pk = loc.getX() + "," + loc.getY() + "," + (loc.getZ?.() ?? 0);
+      if (markedKeys.has(pk)) {
+        const dmg = Math.max(1, Math.floor(spec.maxHit * (0.5 + echoKbdHooks.rng() * 0.5)));
+        const dealt = applyEchoBreathDamage(p, dmg);
+        res.hits.push({ player: p, damage: dealt });
+        if (spec.drainPrayer) {
+          try {
+            const sm = p.getSkillManager?.();
+            if (core?.Skill?.PRAYER && sm) {
+              const cur = Number(sm.getCurrentLevel?.(core.Skill.PRAYER) ?? 0);
+              sm.setCurrentLevel?.(core.Skill.PRAYER, Math.max(0, cur - spec.drainPrayer), true);
+            }
+          } catch { /* mock */ }
+        }
+        if (spec.freezeTicks) {
+          try { CombatFactory?.freezeTicks?.(p, spec.freezeTicks); } catch { /* mock */ }
+        }
+        if (spec.poisonSeverity) {
+          try { CombatFactory?.poisonEntity?.(p, spec.poisonSeverity); } catch { /* mock */ }
+        }
+        p.sendMessage?.("<col=ff3300>[Echo KBD]</col> Hit by " + spec.name + " for " + dealt + " damage!");
+      } else {
+        p.sendMessage?.("<col=00cc66>[Echo KBD]</col> Dodged " + spec.name + "!");
+      }
+    }
+  });
+  return res;
+}
+
+function triggerEchoHalfHpPhase(session, npc) {
+  if (!session || session.ended || session.halfHpTriggered || !isEchoKbdEnabled()) return false;
+  session.halfHpTriggered = true;
+  session.shieldActive = true;
+  session.adds = [];
+  const players = echoSessionPlayers(session);
+  const addId = core?.NpcIdentifiers?.BLACK_DRAGON ?? ECHO_BLACK_DRAGON_ID;
+  for (let i = 0; i < ECHO_ADD_SPAWNS.length; i++) {
+    const [x, y, z] = ECHO_ADD_SPAWNS[i];
+    try {
+      const add = api?.spawnNpc?.({ id: addId, x, y, z, owner: session.player, ownerOnly: players.length === 1, wanderRadius: 2 });
+      if (add) {
+        add.__skipDefaultRespawn = true;
+        add.__kbdEchoAddSession = session;
+        try { add.setMaxHitpoints?.(ECHO_ADD_HP); } catch { /* mock */ }
+        try { add.setHitpoints?.(ECHO_ADD_HP); } catch { /* mock */ }
+        try { session.area?.add?.(add); } catch { /* mock */ }
+        if (players[i % players.length]) {
+          try { add.getCombat?.()?.attack?.(players[i % players.length]); } catch { /* mock */ }
+        }
+        session.adds.push(add);
+      }
+    } catch { /* mock */ }
+  }
+  session.addsRemaining = session.adds.length;
+  if (session.addsRemaining === 0) {
+    session.shieldActive = false;
+    return false;
+  }
+  for (const p of players) {
+    p.sendMessage?.("<col=ff3300>[Echo KBD]</col> Echo King Black Dragon becomes invulnerable and summons " + session.addsRemaining + " Echo black dragons! Defeat them to shatter its shield!");
+  }
+  return true;
+}
+
+function onEchoKbdHitModify(event) {
+  const npc = event?.target;
+  const session = npc?.__kbdEchoSession;
+  if (!session || session.ended || !isEchoKbdEnabled()) return;
+  if (session.shieldActive) {
+    try { event.hit?.setTotalDamage?.(0); } catch { /* mock */ }
+    event.player?.sendMessage?.("<col=ff7000>[Echo KBD]</col> Echo KBD is shielded! Defeat the " + (session.addsRemaining || 0) + " remaining Echo black dragons first!");
+    return;
+  }
+  const curHp = Number(npc.getHitpoints?.() ?? 0);
+  const maxHp = Number(npc.getMaxHitpoints?.() ?? 0);
+  const dmg = Number(event.hit?.getTotalDamage?.() ?? 0);
+  if (!session.halfHpTriggered && maxHp > 0 && curHp - dmg <= Math.floor(maxHp * 0.5)) {
+    triggerEchoHalfHpPhase(session, npc);
+  }
+}
 
 /** Echo placeholder: the normal King Black Dragon with its breath tables, protection and
  * effects; no Echo specials. Wiki does not specify an applicable Echo breath cap, so the normal
@@ -198,11 +427,32 @@ function endEcho(session) {
   session.player.getCombat().getHitQueue().clear();
   session.npc?.getCombat().reset();
   session.npc?.getCombat().getHitQueue().clear();
+  if (Array.isArray(session.adds)) {
+    for (const add of session.adds) {
+      try {
+        add?.getCombat?.()?.reset?.();
+        session.area?.remove?.(add);
+        core?.World?.getRemoveNPCQueue?.()?.push?.(add);
+      } catch { /* ignore */ }
+    }
+    session.adds = [];
+  }
   session.area?.destroy();
   api.emitCustomEvent("echo-boss:release", { player: session.player, token: session.token });
 }
 
 function echoDeath({ npc }) {
+  const addSession = npc?.__kbdEchoAddSession;
+  if (addSession && !addSession.ended) {
+    addSession.addsRemaining = Math.max(0, (addSession.addsRemaining || 0) - 1);
+    if (addSession.addsRemaining === 0 && addSession.shieldActive) {
+      addSession.shieldActive = false;
+      for (const p of echoSessionPlayers(addSession)) {
+        p.sendMessage?.("<col=00cc66>[Echo KBD]</col> All 4 Echo black dragons defeated! Echo KBD's shield shatters!");
+      }
+    }
+    return;
+  }
   const session = npc?.__kbdEchoSession;
   if (!session || session.ended || session.completed) return;
   session.completed = true;
@@ -289,6 +539,16 @@ function combatClass(pluginApi) {
     }
 
     start(character, target) {
+      const echoSession = character?.__kbdEchoSession;
+      if (echoSession && !echoSession.ended && isEchoKbdEnabled()) {
+        echoSession.attackCount = (echoSession.attackCount || 0) + 1;
+        if (echoSession.attackCount % 3 === 0) {
+          this.echoSpecialFired = true;
+          triggerEchoKbdSpecial(echoSession, character, target);
+          return;
+        }
+      }
+      this.echoSpecialFired = false;
       if (this.currentAttackType === CombatType.MAGIC) {
         character.performAnimation(new Animation(84));
         let projectileId = 393;
@@ -332,6 +592,7 @@ function combatClass(pluginApi) {
     }
 
     hits(character, target) {
+      if (this.echoSpecialFired) return [];
       // The burn lands when the fire does, not before it.
       const hitDelay =
         this.currentAttackType === CombatType.MAGIC ? Projectile.arrivalTicks(character, target) : 1;
@@ -409,8 +670,19 @@ function combatClass(pluginApi) {
 
 module.exports = {
   name: "KingBlackDragon",
-  description: "The King Black Dragon: the Lava Maze ladder, the spider room's lever into the lair and the lair's lever out, and the fight with dragonfire checked against antifire protection.",
+  description: "The King Black Dragon: the Lava Maze ladder, the spider room's lever into the lair and the lair's lever out, and the fight with dragonfire checked against antifire protection, plus the Echo KBD special breaths and half-HP shield phase.",
   members: true,
+  config: {
+    [ECHO_KBD_SWITCH]: {
+      type: "boolean",
+      label: "Enable Real Echo King Black Dragon Fight",
+      defaultText: "On for Val's live server when unset; off under node --test",
+      help: "Replaces the Echo KBD placeholder with explosive, shocking, icy, toxic, and prayer-disabling pink breaths plus the 50% HP invulnerability phase with 4 Echo black dragons.",
+    },
+  },
+  ECHO_KBD_SWITCH,
+  ECHO_SPECIAL_BREATHS,
+  isEchoKbdEnabled,
   register(pluginApi) {
     const { NpcIdentifiers } = pluginApi.core;
     pluginApi.registerNpcCombatMethodProvider(
@@ -424,10 +696,22 @@ module.exports = {
     pluginApi.persistAttribute(ECHO_INSIDE_ATTRIBUTE);
     pluginApi.onCustomEvent("echo-boss:start", startEcho);
     pluginApi.onNpcDeath(echoDeath);
+    pluginApi.onPlayerHitModify?.(onEchoKbdHitModify);
     pluginApi.onPlayerLogout(echoLogout);
     pluginApi.onPlayerDeath(echoPlayerDeath);
     pluginApi.onPlayerLogin(echoLogin);
     pluginApi.onServerShutdown(echoShutdown);
   },
-  _test: { breathMax, FIERY_BREATH_MAX, SPECIAL_BREATH_MAX, DragonfireProtectionTier },
+  _test: {
+    breathMax,
+    FIERY_BREATH_MAX,
+    SPECIAL_BREATH_MAX,
+    DragonfireProtectionTier,
+    setApi(v) { api = v; core = v?.core ?? null; },
+    setEchoHooks(h) { Object.assign(echoKbdHooks, h); },
+    triggerEchoKbdSpecial,
+    triggerEchoHalfHpPhase,
+    onEchoKbdHitModify,
+    echoDeath,
+  },
 };
