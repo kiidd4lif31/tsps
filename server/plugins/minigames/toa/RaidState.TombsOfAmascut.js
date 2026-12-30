@@ -471,6 +471,7 @@ class Room {
     if (isEnd) raid.sendContributions();
     for (const player of this.roomPlayers()) {
       raid.revive(player);
+      raid.restoreBetweenRooms(player);
       if (this.def.puzzle) Shared.jingle(player, Shared.JINGLE.PUZZLE_DONE);
       if (!this.inChallenge(player) && this.def.challenge) player.moveTo(Shared.loc(this.def.challenge));
       if (!isEnd) {
@@ -1165,6 +1166,36 @@ class Raid {
     for (const { uid, group } of GHOST_TABS) sender.sendSubInterface(uid, group, 1);
     player.getInventory().refreshItems();
     player.getEquipment().refreshItems();
+  }
+
+  /**
+   * OSRS: after completing any ToA encounter, cure poison/venom and restore Hitpoints, Prayer,
+   * drained stats (preserving positive boosts/overheals), run energy, and special attack energy.
+   */
+  restoreBetweenRooms(player) {
+    const core = Shared.core();
+    const { Skill, CombatSpecial } = core;
+    player.setPoisonDamage?.(0);
+    player.setVenomed?.(false);
+    player.getPacketSender?.()?.sendPoisonType?.(0);
+    const manager = player.getSkillManager?.();
+    if (manager && Skill) {
+      const hpMax = manager.getMaxLevel(Skill.HITPOINTS);
+      if (player.getHitpoints() < hpMax) player.setHitpoints(hpMax);
+      const prayerMax = manager.getMaxLevel(Skill.PRAYER);
+      if (manager.getCurrentLevel(Skill.PRAYER) < prayerMax) manager.setCurrentLevels(Skill.PRAYER, prayerMax);
+      for (const skill of Skill.values?.() ?? []) {
+        if (skill === Skill.HITPOINTS || skill === Skill.PRAYER) continue;
+        const max = manager.getMaxLevel(skill);
+        if (manager.getCurrentLevel(skill) < max) manager.setCurrentLevels(skill, max);
+      }
+    }
+    player.setRunEnergy?.(100);
+    player.getPacketSender?.()?.sendRunEnergy?.();
+    if (typeof player.setSpecialPercentage === "function") {
+      player.setSpecialPercentage(100);
+      CombatSpecial?.updateBar?.(player);
+    }
   }
 
   /**
