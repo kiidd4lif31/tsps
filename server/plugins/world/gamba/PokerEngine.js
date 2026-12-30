@@ -2,6 +2,7 @@
 
 const crypto = require("crypto");
 const Currency = require("./CasinoCurrency");
+const EscrowLedger = require("./EscrowLedger");
 
 const SUITS = Object.freeze(["S", "H", "D", "C"]);
 const RANKS = Object.freeze(["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"]);
@@ -918,6 +919,22 @@ function armHoldemTimer(t, seatIdx) {
   if (typeof t.turnTimer.unref === "function") t.turnTimer.unref();
 }
 
+/**
+ * Val: every Hold'em bet/raise must put in 500K..1B GP on that action.
+ * "Amount" = chips put in by this action (for a raise, raise-to minus what you already have in
+ * this street). Exception: an all-in for less than 500K is allowed only when the player's whole
+ * remaining stack is under 500K. Calls are exempt from the minimum (they only match a bet).
+ */
+function checkHoldemBetSize(amount, stackBefore, { isCall = false } = {}) {
+  if (amount > Currency.MAX_BET) {
+    return { ok: false, error: "Maximum bet is " + Currency.MAX_BET.toLocaleString("en-US") + " GP (1B) per bet or raise." };
+  }
+  if (!isCall && amount < Currency.MIN_BET && !(amount === stackBefore && stackBefore < Currency.MIN_BET)) {
+    return { ok: false, error: "Minimum bet or raise is " + Currency.MIN_BET.toLocaleString("en-US") + " GP (500K), unless you are all-in with less than 500K left." };
+  }
+  return { ok: true };
+}
+
 function holdemAction(player, action, rawAmount = 0) {
   const t = getHoldemTable();
   if (t.phase === "waiting" || t.phase === "showdown") {
@@ -949,6 +966,8 @@ function holdemAction(player, action, rawAmount = 0) {
 
   if (action === "call") {
     const pay = Math.min(s.stack, toCall);
+    const callLimit = checkHoldemBetSize(pay, s.stack, { isCall: true });
+    if (!callLimit.ok) return callLimit;
     s.stack -= pay;
     s.streetBet += pay;
     s.totalContributed += pay;
@@ -963,6 +982,9 @@ function holdemAction(player, action, rawAmount = 0) {
   if (action === "allin") {
     const pay = s.stack;
     if (pay <= 0) return { ok: false, error: "No chips left." };
+    // An all-in that merely calls (does not raise) is treated like a call.
+    const allInLimit = checkHoldemBetSize(pay, s.stack, { isCall: s.streetBet + pay <= t.currentBet });
+    if (!allInLimit.ok) return allInLimit;
     s.stack = 0;
     s.streetBet += pay;
     s.totalContributed += pay;
@@ -996,6 +1018,8 @@ function holdemAction(player, action, rawAmount = 0) {
     }
     const raiseDelta = raiseTo - t.currentBet;
     const isAllIn = needed === s.stack;
+    const raiseLimit = checkHoldemBetSize(needed, s.stack);
+    if (!raiseLimit.ok) return raiseLimit;
     if (!isAllIn && raiseDelta < t.minRaise) {
       return { ok: false, error: `Minimum raise is ${Currency.fmtGp(t.currentBet + t.minRaise)} GP.` };
     }
@@ -1152,3 +1176,28 @@ module.exports = {
   refundAllHoldemEscrow,
   resetAllPoker,
 };
+
+// ---- Crash-recovery escrow snapshots (EscrowLedger) ----
+function holdemEscrowSnapshot() {
+  const rows = [];
+  const t = holdemTable;
+  if (!t) return rows;
+  const handLive = t.phase !== "waiting" && t.phase !== "showdown";
+  for (const s of t.seats) {
+    if (!s) continue;
+    const amount = s.stack + (handLive && s.inHand ? s.totalContributed : 0);
+    if (amount > 0) rows.push({ game: "holdem", player: s.key, amount });
+  }
+  return rows;
+}
+function tcpEscrowSnapshot() {
+  const rows = [];
+  for (const [key, s] of tcpSessions.entries()) {
+    if (!s || s.phase !== "decision") continue;
+    const amount = s.ante + s.pairPlus + (s.playBet || 0);
+    if (amount > 0) rows.push({ game: "threecard", player: key, amount });
+  }
+  return rows;
+}
+EscrowLedger.registerProvider("holdem", holdemEscrowSnapshot);
+EscrowLedger.registerProvider("threecard", tcpEscrowSnapshot);

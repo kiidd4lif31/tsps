@@ -413,4 +413,5 @@ module.exports = {
   exchangeCoinsToTokens,
   exchangeTokensToCoins,
   clearPendingFallback,
+  tryDepositToBank,
 };

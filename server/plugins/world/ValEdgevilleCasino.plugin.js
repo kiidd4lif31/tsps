@@ -19,6 +19,7 @@
 
 const crypto = require("crypto");
 const CasinoCurrency = require("./gamba/CasinoCurrency");
+const EscrowLedger = require("./gamba/EscrowLedger");
 
 const SWITCH = "Val:edgevilleCasino";
 const CHANNEL = "val-casino";
@@ -981,6 +982,7 @@ function serializeTableFor(player) {
 }
 
 function bjBroadcast(extraByKey = null) {
+  EscrowLedger.sync();
   const t = getBjTable();
   for (const v of t.viewers.values()) {
     const payload = {
@@ -1711,8 +1713,33 @@ function onPlayerLogout(event) {
 }
 
 function onStartup() {
+  EscrowLedger.recoverOnStartup();
   clearHouseAndSpawnTables(api?.core);
 }
+
+// ---- Crash-recovery escrow snapshot (EscrowLedger) ----
+// Held Blackjack escrow: locked bets waiting for the deal, and in-round bets (including split
+// hands and doubles) whose hand has not been settled yet. Busted hands are already settled (lost).
+function escrowSnapshot() {
+  const rows = [];
+  const t = bjTable;
+  if (!t) return rows;
+  for (const s of t.seats) {
+    if (!s) continue;
+    let amount = 0;
+    if (s.split && Array.isArray(s.hands)) {
+      if (s.inRound) for (const h of s.hands) if (h && h.outcome == null) amount += h.bet;
+    } else if (s.inRound && t.phase === "playing") {
+      if (s.outcome == null) amount = s.bet;
+    } else if (s.ready && !s.inRound) {
+      amount = s.bet;
+    }
+    if (amount > 0) rows.push({ game: "blackjack", player: s.key, amount });
+  }
+  return rows;
+}
+EscrowLedger.registerProvider("blackjack", escrowSnapshot);
+
 
 module.exports = {
   name: "ValEdgevilleCasino",
@@ -1729,8 +1756,12 @@ module.exports = {
     api = pluginApi;
     pluginApi.onServerStartup(onStartup);
     pluginApi.onCanSpawnNpc(canSpawnNpc);
-    pluginApi.onPlayerLogout(onPlayerLogout);
-    pluginApi.onCustomEvent("network:plugin-message", onPluginMessage);
+    pluginApi.onPlayerLogout((e) => { onPlayerLogout(e); EscrowLedger.sync(); });
+    if (typeof pluginApi.onPlayerLogin === "function") {
+      pluginApi.onPlayerLogin((e) => EscrowLedger.deliverTo(e?.player ?? e));
+    }
+    pluginApi.persistAttribute?.(EscrowLedger.RECEIPTS_ATTR, []);
+    pluginApi.onCustomEvent("network:plugin-message", (e) => { onPluginMessage(e); EscrowLedger.sync(); });
     pluginApi.onObjectInteraction(BLACKJACK_TABLE_NAME, {
       "Play-Blackjack": onBlackjackTableClick,
       Rules: onBlackjackRules,
@@ -1795,6 +1826,7 @@ module.exports = {
     tableStand,
     tableDouble,
     tableSplit,
+    escrowSnapshot,
     bjRemoveViewer,
     bjStartRound,
     BJ_TURN_TIMEOUT_MS,

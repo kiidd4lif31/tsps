@@ -2,6 +2,7 @@
 
 const crypto = require("crypto");
 const Currency = require("./CasinoCurrency");
+const EscrowLedger = require("./EscrowLedger");
 
 const MITHRIL_SEEDS_ID = 299;
 const SEEDS_PER_GAME = 5;
@@ -58,6 +59,7 @@ function playHouseDice(player, rawBet) {
   if (!check.ok) return check;
   const spend = Currency.deductBet(player, check.bet);
   if (!spend.ok) return spend;
+  const escrowKey = holdHouseEscrow(player, "house_dice", check.bet);
 
   const roll = rollD100();
   const win = roll >= 55;
@@ -82,6 +84,7 @@ function playHouseDice(player, rawBet) {
   hist.unshift(entry);
   if (hist.length > 15) hist.length = 15;
   diceHistory.set(key, hist);
+  releaseHouseEscrow(escrowKey);
 
   return { ok: true, result: entry, history: hist };
 }
@@ -222,6 +225,7 @@ function playHouseFlowerPoker(player, rawBet, { core = null, despawnMs = FLOWER_
   const spend = Currency.deductBet(player, check.bet);
   if (!spend.ok) return spend;
   consumeMithrilSeeds(player, SEEDS_PER_GAME);
+  const escrowKey = holdHouseEscrow(player, "house_flower", check.bet);
 
   let playerEval;
   let houseEval;
@@ -263,6 +267,8 @@ function playHouseFlowerPoker(player, rawBet, { core = null, despawnMs = FLOWER_
     : outcome === "push"
       ? `Repeated ties${replantNote} — ${Currency.fmtGp(payout)} GP refunded.`
       : `House wins${replantNote} with ${houseEval.name} vs your ${playerEval.name}.`;
+
+  releaseHouseEscrow(escrowKey);
 
   return {
     ok: true,
@@ -391,6 +397,14 @@ function acceptChallenge(player, challengeId, { inZoneCheck, core = null, despaw
     return { ok: false, error: `${ch.targetName}: ${spendB.error}` };
   }
 
+  challengeEscrow.set(ch.id, {
+    game: ch.game === "dice" ? "pvp_dice" : "pvp_flower",
+    a: ch.challengerKey,
+    b: ch.targetKey,
+    bet: ch.bet,
+  });
+  EscrowLedger.sync();
+
   const pot = ch.bet * 2;
   let result;
 
@@ -515,6 +529,8 @@ function acceptChallenge(player, challengeId, { inZoneCheck, core = null, despaw
     }
   }
 
+  challengeEscrow.delete(ch.id);
+  EscrowLedger.sync();
   ch.status = "resolved";
   ch.result = result;
   activeChallenges.delete(ch.id);
@@ -562,6 +578,8 @@ function serializeChallenge(ch) {
 function resetAllDiceAndFlowers() {
   diceHistory.clear();
   activeChallenges.clear();
+  challengeEscrow.clear();
+  houseEscrow.clear();
   despawnAllFlowers();
   nextChallengeId = 1;
 }
@@ -594,3 +612,34 @@ module.exports = {
   getActiveFlowerCount: () => activeFlowerObjects.size,
   resetAllDiceAndFlowers,
 };
+
+// ---- Crash-recovery escrow (EscrowLedger) ----
+// PvP challenges resolve synchronously, so their escrow is journaled explicitly between the
+// deductions and the payouts. House dice / house flower poker also settle synchronously.
+const challengeEscrow = new Map(); // challengeId -> { game, a, b, bet }
+const houseEscrow = new Map(); // key -> { game, player, amount }
+
+function challengeEscrowSnapshot() {
+  const rows = [];
+  for (const [id, e] of challengeEscrow.entries()) {
+    rows.push({ key: "challenge:" + id + ":a", game: e.game, player: e.a, amount: e.bet });
+    rows.push({ key: "challenge:" + id + ":b", game: e.game, player: e.b, amount: e.bet });
+  }
+  return rows;
+}
+function houseEscrowSnapshot() {
+  return [...houseEscrow.entries()].map(([k, e]) => ({ key: k, game: e.game, player: e.player, amount: e.amount }));
+}
+EscrowLedger.registerProvider("challenge", challengeEscrowSnapshot);
+EscrowLedger.registerProvider("house", houseEscrowSnapshot);
+
+function holdHouseEscrow(player, game, amount) {
+  const key = "house:" + game + ":" + Currency.playerKey(player);
+  houseEscrow.set(key, { game, player: String(Currency.playerKey(player)).toLowerCase(), amount });
+  EscrowLedger.sync();
+  return key;
+}
+function releaseHouseEscrow(key) {
+  houseEscrow.delete(key);
+  EscrowLedger.sync();
+}

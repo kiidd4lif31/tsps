@@ -25,6 +25,7 @@
 const Currency = require("./gamba/CasinoCurrency");
 const Poker = require("./gamba/PokerEngine");
 const DiceFlower = require("./gamba/DiceAndFlowerEngine");
+const EscrowLedger = require("./gamba/EscrowLedger");
 
 const SWITCH = "Val:gambaArena";
 const CHANNEL = "val-gamba";
@@ -423,6 +424,7 @@ function onCasinoCommand(event) {
   const sub = String(parts[1] || "").toLowerCase();
 
   if (sub === "claim") {
+    EscrowLedger.deliverTo(player);
     const res = Currency.claimPendingGp(player);
     if (!res.ok) {
       player.sendMessage?.("<col=ff7000>[Casino]</col> " + res.error);
@@ -443,6 +445,7 @@ function onCasinoCommand(event) {
 // ---- Table & Object Click Handlers ----
 
 function holdemBroadcast(extraByKey = null) {
+  EscrowLedger.sync();
   const t = Poker.getHoldemTable();
   for (const v of t.viewers.values()) {
     const payload = {
@@ -790,6 +793,7 @@ function onPlayerLogout(event) {
 }
 
 function onStartup() {
+  EscrowLedger.recoverOnStartup();
   syncTeleportDestination();
   clearAreaAndSpawnCasino(api?.core);
 }
@@ -797,6 +801,7 @@ function onStartup() {
 function onShutdown() {
   Poker.refundAllHoldemEscrow();
   DiceFlower.despawnAllFlowers();
+  EscrowLedger.sync();
 }
 
 module.exports = {
@@ -818,15 +823,17 @@ module.exports = {
       pluginApi.onServerShutdown(onShutdown);
     }
     pluginApi.onCanSpawnNpc(canSpawnNpc);
-    pluginApi.onPlayerLogout(onPlayerLogout);
+    pluginApi.onPlayerLogout((e) => { onPlayerLogout(e); EscrowLedger.sync(); });
     if (typeof pluginApi.onPlayerLogin === "function") {
-      pluginApi.onPlayerLogin((e) => syncChallengeOption(e?.player ?? e));
+      pluginApi.onPlayerLogin((e) => { const p = e?.player ?? e; EscrowLedger.deliverTo(p); syncChallengeOption(p); });
     }
     if (typeof pluginApi.onPlayerTick === "function") {
       pluginApi.onPlayerTick((e) => syncChallengeOption(e?.player ?? e));
     }
     pluginApi.onCustomEvent("player:option-route", routeChallengeOption);
-    pluginApi.onCustomEvent("network:plugin-message", onPluginMessage);
+    pluginApi.onCustomEvent("network:plugin-message", (e) => { onPluginMessage(e); EscrowLedger.sync(); });
+    pluginApi.persistAttribute?.(EscrowLedger.RECEIPTS_ATTR, []);
+    EscrowLedger.setPlayerLookup((name) => findOnlinePlayerByName(name));
 
     pluginApi.registerCommand(
       "casino",

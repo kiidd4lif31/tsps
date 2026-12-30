@@ -374,7 +374,10 @@ export function GambaArenaModal() {
                                                 ) : (
                                                     <button type="button" onClick={() => sendGamba({ action: "he_call" })} style={btnStyle(true, "#2e7d32", "#1b5e20", "#4caf50")}>Call ({fmtGp(holdemState.you.toCall)})</button>
                                                 )}
-                                                <input value={raiseText} onChange={(e) => setRaiseText(e.target.value)} style={{ width: 90, padding: "6px 8px", borderRadius: 6, border: "1px solid #8a6d3b", background: "#140f0a", color: "#ffd966", fontWeight: 700 }} />
+                                                <input value={raiseText} onChange={(e) => setRaiseText(e.target.value)} onBlur={() => {
+                                                        const v = parseBetInput(raiseText);
+                                                        if (v !== null) setRaiseText(fmtGp(Math.min(MAX_BET, Math.max(MIN_BET, v))).toLowerCase());
+                                                    }} title="Raise-to amount: 500K – 1B GP (short-stack all-in under 500K: use All-In)" style={{ width: 90, padding: "6px 8px", borderRadius: 6, border: "1px solid #8a6d3b", background: "#140f0a", color: "#ffd966", fontWeight: 700 }} />
                                                 <button type="button" disabled={!holdemState.you.canRaise} onClick={() => {
                                                     const val = parseBetInput(raiseText);
                                                     if (val) sendGamba({ action: "he_raise", amount: val });
