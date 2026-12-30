@@ -39,6 +39,38 @@ const BUYBACK_RATE = 850;
 const SKILLING_SHOPS = [44, 21];
 const HOME_SHOPS = [40, 41, 42, 43, 44, 45, 46];
 const UNTRADEABLES_SHOP = 45;
+
+/** Val (MAR-229): Dec 30 new shop items batch (buyback = listed price via listedBuybackPrice). */
+const DEC30_SHOP_ADDITIONS = [
+  // Armadyl armour set (20M each) in Edgeville Ranged Shop (42) and Range Armor Shop (10)
+  [42, [
+    [11826, 20_000_000], // Armadyl helmet
+    [11828, 20_000_000], // Armadyl chestplate
+    [11830, 20_000_000], // Armadyl chainskirt
+  ]],
+  [10, [
+    [11826, 20_000_000],
+    [11828, 20_000_000],
+    [11830, 20_000_000],
+  ]],
+  // Fang (35M), Lightbearer (15M), Justiciar (15M each), Keris partisan + all variants (5M each) in Edgeville Melee Shop (40)
+  [40, [
+    [26219, 35_000_000], // Osmumten's fang
+    [25975, 15_000_000], // Lightbearer
+    [22326, 15_000_000], // Justiciar faceguard
+    [22327, 15_000_000], // Justiciar chestguard
+    [22328, 15_000_000], // Justiciar legguards
+    [25979, 5_000_000],  // Keris partisan
+    [25981, 5_000_000],  // Keris partisan of breaching
+    [27287, 5_000_000],  // Keris partisan of corruption
+    [27291, 5_000_000],  // Keris partisan of the sun
+    [30891, 5_000_000],  // Keris partisan of amascut
+  ]],
+  // Cooked marlin (32352, Sailing update) in Food Shop (2) and Edgeville Food, Potions & Supplies Shop (43)
+  [2, [[32352, 3_500]]],
+  [43, [[32352, 3_500]]],
+];
+
 const ENDGAME_SHOP = 48;
 
 /** [item id, fixed price or null for guide price] */
@@ -464,6 +496,7 @@ function apply() {
     for (const id of TORMENTED_BRACELET_SHOPS) addStock(id, TORMENTED_BRACELET_STOCK, (_, fixed) => fixed);
     for (const [shopId, rows] of ENDGAME_GLOVES_STOCK) addStock(shopId, rows, (_, fixed) => fixed);
     for (const [shopId, rows] of DRAGONFIRE_SHIELD_STOCK) addStock(shopId, rows, (_, fixed) => fixed);
+    for (const [shopId, rows] of DEC30_SHOP_ADDITIONS) addStock(shopId, rows, (_, fixed) => fixed);
     buildChargedBases();
     core.ShopManager.lowestUnlimitedPrices = null; cachedLowestCoinPrices = null;
     applied = true;
@@ -500,6 +533,9 @@ function onShopOpened(event) {
     }
     for (const [dfsShop, rows] of DRAGONFIRE_SHIELD_STOCK) {
       if (dfsShop === shopId) changed = addStock(shopId, rows, (_, fixed) => fixed) || changed;
+    }
+    for (const [addShop, rows] of DEC30_SHOP_ADDITIONS) {
+      if (addShop === shopId) changed = addStock(shopId, rows, (_, fixed) => fixed) || changed;
     }
     syncEdgevillePrices(false);
     if (changed) {
@@ -615,6 +651,7 @@ const EDGEVILLE_UNTRADEABLE_GEAR = new Set([
   28260, 28262, 28264, 28266, // Ancient sceptres (shop 41, 15m)
   27251, 27253, // Elidinis' ward (f) (shop 41, 25m)
   12954, // Dragon defender (shop 40, 150k)
+  25979, 25981, 27287, 27291, 30891, // Keris partisan & all variants (shop 40, 5m)
 ]);
 
 /** Edgeville coin shops whose stock "every item should have a buy back" covers. */
@@ -909,4 +946,4 @@ module.exports._test = {
   syncEdgevillePrices, edgevillePriceMap, raisedPrices, EDGEVILLE_PRICE_SHOPS, NAMED_PRICE_OVERRIDES, applyNamedOverrides,
   get applied() { return applied; },
 };
-Object.assign(module.exports._test, { ladderSellPrice, lowestShopBuyPrice, lowestCoinShopPriceForBuyback, listedBuybackPrice, referencePrice, sellPriceOfBase });
+Object.assign(module.exports._test, { DEC30_SHOP_ADDITIONS,  ladderSellPrice, lowestShopBuyPrice, lowestCoinShopPriceForBuyback, listedBuybackPrice, referencePrice, sellPriceOfBase });
