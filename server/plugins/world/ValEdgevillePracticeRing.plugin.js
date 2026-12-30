@@ -395,6 +395,7 @@ function despawnPracticeBot(match) {
     match.bot = findOnlinePlayerByUsername(match.botUsername);
   }
   if (match.bot) {
+    rememberPracticeBot(match.bot);
     clearCombatAndIncomingHits(match.bot);
     // Allow immediate despawn instead of holding the practice bot in the ring for the 10s combat logout timer.
     try { match.bot.getForcedLogoutTimer?.()?.start?.(0); } catch {}
@@ -507,10 +508,11 @@ function startPracticeMatch(player, tierId) {
     startedAt: Date.now(),
   };
 
+  rememberPracticeBot(bot);
   showRingAttackOption(player, true);
   syncBotCombatState(activeMatch);
   player.sendMessage?.(
-    "Practice match started vs " + tier.shortName + " PK Bot (" + botUsername + ")! Safe 1v1 - you lose nothing on death. Click the ring ropes anytime to forfeit.",
+    "Practice match started vs " + tier.shortName + " PK Bot (" + botUsername + ")! Safe 1v1 - no XP is gained and you lose nothing on death. Click the ring ropes anytime to forfeit.",
   );
   return { ok: true, botUsername, planId, tier: tier.id };
 }
@@ -720,6 +722,75 @@ function createPracticeRingArea(core) {
   return new EdgevillePracticeRingArea();
 }
 
+// Practice NPCs/bots and hits remain identifiable after the match, so delayed XP stays blocked.
+const practiceBots = new WeakSet();
+const practiceHits = new WeakSet();
+const blockedExperiencePlayers = [];
+
+function inPracticeMatch(player) {
+  if (!player || !activeMatch) return false;
+  const match = activeMatch;
+  if (player === match.player || player === match.bot) return true;
+  if (match.playerKey && playerKey(player) === match.playerKey) return true;
+  return Boolean(match.botUsername && playerKey(player) === String(match.botUsername).toLowerCase());
+}
+
+function rememberPracticeBot(bot) {
+  if (bot && typeof bot === "object") practiceBots.add(bot);
+}
+
+function isPracticeBot(target) {
+  if (!target || typeof target !== "object") return false;
+  if (practiceBots.has(target)) return true;
+  if (activeMatch && activeMatch.player !== target && activeMatch.botUsername
+      && playerKey(target) === String(activeMatch.botUsername).toLowerCase()) {
+    rememberPracticeBot(target);
+    return true;
+  }
+  return false;
+}
+
+function onCanGainExperience(event) {
+  const player = event?.player;
+  if (!player) return;
+  if (inPracticeMatch(player) || blockedExperiencePlayers.includes(player)) event.allow = false;
+}
+
+function onCombatExperience(event) {
+  if (!event) return;
+  if (inPracticeMatch(event.player) || isPracticeBot(event.target)
+      || blockedExperiencePlayers.includes(event.player)) {
+    event.multiplier = 0;
+  }
+}
+
+function onHitQueued(event) {
+  const player = event?.player;
+  const hit = event?.hit;
+  if (!hit || typeof hit !== "object") return;
+  if (inPracticeMatch(player) || isPracticeBot(event.target) || blockedExperiencePlayers.includes(player)) {
+    practiceHits.add(hit);
+    if (activeMatch && player !== activeMatch.player) rememberPracticeBot(player);
+  }
+}
+
+function onExecuteHit(event) {
+  const hit = event?.hit;
+  if (!hit || !practiceHits.has(hit)) return;
+  const attacker = hit.getAttacker?.();
+  const player = attacker?.isPlayer?.() ? attacker.getAsPlayer() : null;
+  if (!player) return;
+  event.wrap = (execute) => {
+    blockedExperiencePlayers.push(player);
+    try {
+      return execute();
+    } finally {
+      const index = blockedExperiencePlayers.lastIndexOf(player);
+      if (index >= 0) blockedExperiencePlayers.splice(index, 1);
+    }
+  };
+}
+
 function onStartup() {
   clearHouseAndBuildRing(api?.core);
 }
@@ -750,6 +821,10 @@ module.exports = {
     pluginApi.onServerShutdown?.(onShutdown);
     pluginApi.onCanSpawnNpc(canSpawnNpc);
     pluginApi.onPlayerBeforeDeath(onPlayerBeforeDeath);
+    pluginApi.onCanGainExperience(onCanGainExperience);
+    pluginApi.onCustomEvent("combat:experience", onCombatExperience);
+    pluginApi.onCustomEvent("combat:hit-queued", onHitQueued);
+    pluginApi.onCustomEvent("combat:execute-hit", onExecuteHit);
     pluginApi.onPlayerLogin?.(onPlayerLogin);
     pluginApi.onPlayerLogout(onPlayerLogout);
     pluginApi.onObjectInteraction(RING_OBJECT_NAME, {

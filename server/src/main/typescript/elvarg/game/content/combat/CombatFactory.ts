@@ -1113,6 +1113,15 @@ export class CombatFactory {
 
     public static executeHit(qHit: PendingHit) {
         if(qHit&&!ActorPresentation.inScope(qHit))return ActorPresentation.run(qHit,()=>CombatFactory.executeHit(qHit));
+        if (qHit) {
+            const scope: { hit: PendingHit; wrap?: (execute: () => void) => void } = { hit: qHit };
+            PluginManager.emitCustomEvent("combat:execute-hit", scope);
+            if (scope.wrap) return scope.wrap(() => CombatFactory.executeHitNow(qHit));
+        }
+        return CombatFactory.executeHitNow(qHit);
+    }
+
+    private static executeHitNow(qHit: PendingHit) {
         if (!qHit) {
             return;
         }
