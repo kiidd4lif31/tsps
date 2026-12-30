@@ -613,7 +613,19 @@ function loseHelmetOnPvpDeath(event, helm) {
  * `onPlayerDeathItemDrop`: an unprotected black mask (i) lost to a PvP death becomes the plain mask, which the death
  * drops for the killer, and its imbue is owed to the victim.
  */
+
+/** Val: while Val:neverDegradeGear is on, a PvP death never breaks, degrades or destroys this item. */
+function valKeepsAfterPvpDeath(event) {
+  try {
+    const val = require("../world/ValNeverDegradeGear.plugin");
+    return val.keepsPvpItems() === true && val.killedByPlayer(event);
+  } catch {
+    return false;
+  }
+}
+
 function loseImbueOnPvpDeath(event) {
+  if (valKeepsAfterPvpDeath(event)) return;
   const { player, killer, item } = event;
   if (event.kept || event.shouldDropItems === false || !isPvpDeath(player, killer) || !losesImbueToKiller(item)) return;
   const helm = helmetLostToKiller(item);

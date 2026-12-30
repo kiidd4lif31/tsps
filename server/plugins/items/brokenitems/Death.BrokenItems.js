@@ -45,8 +45,18 @@ function breakable(item) {
   return found;
 }
 
+/** Val: while Val:neverDegradeGear is on, PKing never breaks, mangles or loses an item (and pays no repair coins). */
+function valKeepsPvpItems() {
+  try {
+    return require("../../world/ValNeverDegradeGear.plugin").keepsPvpItems() === true;
+  } catch {
+    return false;
+  }
+}
+
 function breakOnPvpDeath(event) {
   const { player, killer, item } = event;
+  if (valKeepsPvpItems()) return;
   if (event.kept || !isPvpDeath(player, killer)) return;
   const found = breakable(item);
   if (!found) return;
@@ -74,6 +84,7 @@ function breakOnPvpDeath(event) {
  * repair cost, Wiki: Items Kept on Death (Interface)). `cost` stays null for an item that does not break.
  */
 function answerDeathCost(query) {
+  if (valKeepsPvpItems()) return;
   const found = query?.item ? breakable(query.item) : null;
   if (!found) return;
   const { entry, form } = found;

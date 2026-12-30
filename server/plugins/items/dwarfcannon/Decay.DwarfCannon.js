@@ -18,7 +18,28 @@ const PICKED_UP = "You pick up the cannon. It's really heavy.";
 const LOST = "<col=ef1020>Your cannon has decayed. Speak to Nulodion to get a new one!";
 
 /** Every tick the cannon stands. */
+/** Val: while Val:cannonNeverDecays is on, a cannon never breaks or decays (ValCannonQol). */
+function valNeverDecays() {
+  try {
+    return require("../ValCannonQol.plugin").neverDecays?.() === true;
+  } catch {
+    return false;
+  }
+}
+
+/** A cannon broken by decay before the switch was on goes back to working order. */
+function restoreBroken(cannon) {
+  if (!cannon.broken || cannon.stage !== 4) return;
+  cannon.broken = false;
+  Cannon.setLoc(cannon, Cannon.KINDS[cannon.kind].locs[3]);
+}
+
 function tick(cannon) {
+  if (valNeverDecays()) {
+    cannon.age = 0;
+    restoreBroken(cannon);
+    return;
+  }
   cannon.age++;
   if (cannon.age >= Data.LOSE_TICKS) lose(cannon);
   else if (!cannon.broken && cannon.age >= Data.BREAK_TICKS && cannon.stage === 4) breakDown(cannon);
@@ -92,6 +113,10 @@ function reattach({ player }) {
   if (loadX > 0) player.getPacketSender().sendVarbit(Data.VARBIT.LOAD_X, loadX);
   const cannon = Cannon.cannonOf(player);
   if (cannon) {
+    if (valNeverDecays()) {
+      cannon.age = 0;
+      restoreBroken(cannon);
+    }
     cannon.player = player;
     Cannon.resendVars(cannon);
     return;

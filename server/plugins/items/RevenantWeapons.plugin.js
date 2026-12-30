@@ -281,7 +281,19 @@ const meleeBoost = (attacker, value) => (passiveApplies(attacker, core.hitTarget
 
 // ------------------------------------------------------------------ death
 
+
+/** Val: while Val:neverDegradeGear is on, a PvP death never breaks, degrades or destroys this item. */
+function valKeepsAfterPvpDeath(event) {
+  try {
+    const val = require("../world/ValNeverDegradeGear.plugin");
+    return val.keepsPvpItems() === true && val.killedByPlayer(event);
+  } catch {
+    return false;
+  }
+}
+
 function deathItemDrop(event) {
+  if (valKeepsAfterPvpDeath(event)) return;
   const { player, killer, item, location } = event;
   if (!event.shouldDropItems || !killer || killer === player || !weaponFor(item) || !activated(item) || restricted(item)
       || !core.Wilderness.isInLocation(location)) return;

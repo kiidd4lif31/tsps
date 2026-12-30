@@ -153,7 +153,19 @@ function emptyForDeathDrop(item) {
 }
 
 /** A charged bracelet drops uncharged, with its ether beside it (Wiki: always lost on death). */
+
+/** Val: while Val:neverDegradeGear is on, a PvP death never uncharges the bracelet of ethereum. */
+function valKeepsAfterPvpDeath(event) {
+  try {
+    const val = require("../../world/ValNeverDegradeGear.plugin");
+    return val.keepsPvpItems() === true && val.killedByPlayer(event);
+  } catch {
+    return false;
+  }
+}
+
 function braceletDeathDrop(event) {
+  if (valKeepsAfterPvpDeath(event)) return;
   const id = event.item?.getId?.();
   if (id !== ITEMS.BRACELET_CHARGED || !event.shouldDropItems) return;
   const { core } = Revenants;

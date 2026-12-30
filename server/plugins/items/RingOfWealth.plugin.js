@@ -273,7 +273,19 @@ function handleRingAction(event, action) {
  * PlayerDeathTask.lootOwner). Any other death puts them with what the death loses (`extraDrops`): the grave, or the
  * floor where there is none. They used to go straight on the floor on every PvM death.
  */
+
+/** Val: while Val:neverDegradeGear is on, a PvP death never breaks, degrades or destroys this item. */
+function valKeepsAfterPvpDeath(event) {
+  try {
+    const val = require("../world/ValNeverDegradeGear.plugin");
+    return val.keepsPvpItems() === true && val.killedByPlayer(event);
+  } catch {
+    return false;
+  }
+}
+
 function removeImbueOnDeath(event, itemOnGroundManager) {
+  if (valKeepsAfterPvpDeath(event)) return;
   const unimbuedId = UNIMBUED_RING_IDS.get(event.item?.getId?.());
   if (!unimbuedId) {
     return;

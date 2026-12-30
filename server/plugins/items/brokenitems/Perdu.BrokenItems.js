@@ -121,10 +121,20 @@ function slotsWhere(player, test) {
 
 // ------------------------------------------------------------------ repair
 
+/** Val: free Perdu repairs while Val:neverDegradeGear is on. */
+function valKeepsPvpItems() {
+  try {
+    return require("../../world/ValNeverDegradeGear.plugin").keepsPvpItems() === true;
+  } catch {
+    return false;
+  }
+}
+
 function repairSlot(player, { slot, id }) {
   const at = slotOf(player, id, slot);
   if (at < 0) return false;
-  if (!pay(player, Common.repairFee(id))) {
+  // Val: while Val:neverDegradeGear is on, Perdu repairs broken items for free.
+  if (!pay(player, valKeepsPvpItems() ? 0 : Common.repairFee(id))) {
     player.sendMessage(MESSAGE.NO_COINS);
     return false;
   }
@@ -141,12 +151,12 @@ function repairAll(player) {
 
 function offerRepair(player, slot, itemId) {
   const all = slotsWhere(player, (id) => Common.repairFee(id) > 0);
-  const total = all.reduce((sum, { id }) => sum + Common.repairFee(id), 0);
+  const total = valKeepsPvpItems() ? 0 : all.reduce((sum, { id }) => sum + Common.repairFee(id), 0);
   const repairOne = () => {
     repairSlot(player, { slot, id: itemId });
     player.getInventory().refreshItems();
   };
-  const options = [`Repair that item: ${Common.formatCoins(Common.repairFee(itemId))} coins.`, repairOne];
+  const options = [`Repair that item: ${Common.formatCoins(valKeepsPvpItems() ? 0 : Common.repairFee(itemId))} coins.`, repairOne];
   if (all.length > 1) options.push(`Repair all items: ${Common.formatCoins(total)} coins.`, () => repairAll(player));
   options.push("Cancel.", () => {});
   Common.getApi().sendMultiChatboxPrompt(player, "What would you like to do?", ...options);

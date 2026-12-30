@@ -21,6 +21,17 @@
  * Perilous Moons armour and weapons have no degradation in this build (no durability or charge code), so
  * they never degrade either way. The crystal shield has no charge code in this build either.
  * Only the charge spent on a swing/shot/hit is skipped: Check, shards, revert, uncharge and corruption are untouched.
+ *
+ * PKing (Dec 30): while enabled, no item breaks, mangles, is lost as a broken untradeable, or degrades on a PvP
+ * death. Each PvP death conversion asks keepsPvpItems() and leaves the item as it was:
+ *   - brokenitems/Death.BrokenItems.js: void, fire/infernal capes, defenders, assembler, halos, torso, ... (broken,
+ *     mangled, or lost above level 20 Wilderness), and the repair-cost coins for the killer.
+ *   - Dizana's quiver (own death rules), rune pouch and bolt pouch (destroyed), quest rewards that turn into coins
+ *     (barrelchest anchor, barrows gloves), Neitiznot faceguard (jaw comes off), Saradomin's blessed sword (to tear),
+ *     imbued rings of wealth and black masks / slayer helmets (imbue lost), ornament kit recolours (dye lost),
+ *     revenant weapons, webweaver bow and accursed/Thammaron's sceptre (ether lost).
+ * Repair path for items already broken: on login every broken or mangled item in the inventory, worn equipment and
+ * every bank tab is turned back into its repaired form for free; Perdu also repairs for free (use the broken item on him).
  */
 
 const SWITCH = "Val:neverDegradeGear";
@@ -109,6 +120,83 @@ function keepCharge(event) {
   event.skip = true;
 }
 
+/** True while PKing must not break or degrade any item (same switch as the never-degrade gear). */
+function keepsPvpItems() {
+  return isEnabled();
+}
+
+/** A death to another player. */
+function killedByPlayer(event) {
+  const killer = event?.killer;
+  return killer != null && killer !== event.player && killer.isPlayer?.() === true;
+}
+
+/** The repaired id for a broken or mangled item (broken-items.json forms), or null. */
+function repairedId(itemId) {
+  try {
+    const Common = require("../items/brokenitems/Common.BrokenItems");
+    const found = Common.lookup(Number(itemId));
+    if (!found || (found.form.kind !== "broken" && found.form.kind !== "mangled")) return null;
+    const to = found.form.repairsTo;
+    return Number.isInteger(to) && to > 0 ? to : null;
+  } catch {
+    return null;
+  }
+}
+
+function bankTabs(player) {
+  let Bank = null;
+  try { Bank = require("../../dist/game/model/container/impl/Bank").Bank; } catch { /* ignore */ }
+  const tabs = [];
+  const total = Bank?.TOTAL_BANK_TABS ?? 11;
+  const search = Bank?.BANK_SEARCH_TAB_INDEX ?? total - 1;
+  for (let tab = 0; tab < total; tab++) {
+    if (tab === search) continue;
+    try {
+      const container = player.getBank?.(tab);
+      if (container && !tabs.includes(container)) tabs.push(container);
+    } catch { /* ignore */ }
+  }
+  return tabs;
+}
+
+/** Turns every broken/mangled item in `container` back into its repaired form. Returns how many. */
+function repairContainer(container) {
+  let fixed = 0;
+  const items = container?.getItems?.();
+  if (!items) return 0;
+  for (const item of items) {
+    const id = item?.getId?.();
+    if (!(id > 0)) continue;
+    const to = repairedId(id);
+    if (to == null) continue;
+    item.setId(to);
+    fixed++;
+  }
+  return fixed;
+}
+
+/** Login: items already broken by an earlier PvP death are repaired for free. */
+function repairBrokenOnLogin({ player } = {}) {
+  if (!player || !isEnabled()) return 0;
+  let fixed = 0;
+  try {
+    fixed += repairContainer(player.getInventory?.());
+    fixed += repairContainer(player.getEquipment?.());
+    for (const tab of bankTabs(player)) fixed += repairContainer(tab);
+  } catch { /* ignore */ }
+  if (fixed > 0) {
+    try { player.getInventory?.().refreshItems?.(); } catch { /* ignore */ }
+    try { player.getEquipment?.().refreshItems?.(); } catch { /* ignore */ }
+    try {
+      player.sendMessage?.(fixed === 1
+        ? "Your broken item has been repaired for free."
+        : `Your ${fixed} broken items have been repaired for free.`);
+    } catch { /* ignore */ }
+  }
+  return fixed;
+}
+
 module.exports = {
   name: "ValNeverDegradeGear",
   description: "Barrows, Perilous Moons, crystal gear, and charged endgame gear (Scythe, Shadow, Sanguinesti, Venator, Revenant weapons, Blood fury, Dizana's quiver) never degrade or lose charges.",
@@ -123,9 +211,13 @@ module.exports = {
   register(api) {
     buildSparedIds();
     api.onCustomEvent("combat:consume-charge", keepCharge);
+    api.onPlayerLogin(repairBrokenOnLogin);
   },
   SWITCH,
   isEnabled,
   sparesCharge,
-  _test: { keepCharge, buildSparedIds },
+  keepsPvpItems,
+  killedByPlayer,
+  repairBrokenOnLogin,
+  _test: { keepCharge, buildSparedIds, repairedId, repairContainer, killedByPlayer },
 };

@@ -163,7 +163,19 @@ function onAttackFinished({ attacker }) {
 }
 
 /** Unprotected, it fully degrades into the tear, which core then loses as the tradeable item it is. */
+
+/** Val: while Val:neverDegradeGear is on, a PvP death never breaks, degrades or destroys this item. */
+function valKeepsAfterPvpDeath(event) {
+  try {
+    const val = require("../world/ValNeverDegradeGear.plugin");
+    return val.keepsPvpItems() === true && val.killedByPlayer(event);
+  } catch {
+    return false;
+  }
+}
+
 function onDeathItemDrop(event) {
+  if (valKeepsAfterPvpDeath(event)) return;
   if (event.kept || event.shouldDropItems === false || !isBlessedSword(event.item)) return;
   toTear(event.item);
   // Core judged eligibility on the untradeable sword; the tear is a normal loss (a loot key takes it).

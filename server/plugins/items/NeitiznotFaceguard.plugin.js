@@ -174,7 +174,19 @@ function detach(player) {
 }
 
 /** An unprotected faceguard lost to a Wilderness player kill becomes the helm and the jaw. */
+
+/** Val: while Val:neverDegradeGear is on, a PvP death never breaks, degrades or destroys this item. */
+function valKeepsAfterPvpDeath(event) {
+  try {
+    const val = require("../world/ValNeverDegradeGear.plugin");
+    return val.keepsPvpItems() === true && val.killedByPlayer(event);
+  } catch {
+    return false;
+  }
+}
+
 function revertOnPvpDeath(event) {
+  if (valKeepsAfterPvpDeath(event)) return;
   const { player, killer, item } = event;
   if (event.kept || event.shouldDropItems === false || !item || item.isPresetItem?.() === true) return;
   if (item.getId?.() !== core.ItemIdentifiers.NEITIZNOT_FACEGUARD) return;

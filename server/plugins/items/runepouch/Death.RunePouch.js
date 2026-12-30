@@ -19,7 +19,19 @@ function deathContainers(query) {
   query.containers.push(container);
 }
 
+
+/** Val: while Val:neverDegradeGear is on, a PvP death never breaks, degrades or destroys this item. */
+function valKeepsAfterPvpDeath(event) {
+  try {
+    const val = require("../../world/ValNeverDegradeGear.plugin");
+    return val.keepsPvpItems() === true && val.killedByPlayer(event);
+  } catch {
+    return false;
+  }
+}
+
 function lostOnPvpDeath(event) {
+  if (valKeepsAfterPvpDeath(event)) return;
   const { player, killer, item } = event;
   if (event.kept || event.shouldDropItems === false || !killer || killer === player) return;
   if (Pouch.isPouch(item)) event.handled = true;

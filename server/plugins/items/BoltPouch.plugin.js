@@ -396,7 +396,19 @@ function shouldKeepPouch(event) {
  * A PvP death destroys the pouch: it is neither dropped nor given back (Wiki). A death that keeps
  * everything (an owner's or developer's) keeps it too.
  */
+
+/** Val: while Val:neverDegradeGear is on, a PvP death never breaks, degrades or destroys this item. */
+function valKeepsAfterPvpDeath(event) {
+  try {
+    const val = require("../world/ValNeverDegradeGear.plugin");
+    return val.keepsPvpItems() === true && val.killedByPlayer(event);
+  } catch {
+    return false;
+  }
+}
+
 function deathItemDrop(event) {
+  if (valKeepsAfterPvpDeath(event)) return;
   if (isPouch(event.item) && isPvpDeath(event) && event.shouldDropItems !== false) event.handled = true;
 }
 

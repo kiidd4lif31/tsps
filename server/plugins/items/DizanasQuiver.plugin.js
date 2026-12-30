@@ -755,7 +755,19 @@ function maxCapeDeathAmmo(event) {
   store(player, null);
 }
 
+
+/** Val: while Val:neverDegradeGear is on, a PvP death never breaks, degrades or destroys this item. */
+function valKeepsAfterPvpDeath(event) {
+  try {
+    const val = require("../world/ValNeverDegradeGear.plugin");
+    return val.keepsPvpItems() === true && val.killedByPlayer(event);
+  } catch {
+    return false;
+  }
+}
+
 function deathItemDrop(event) {
+  if (valKeepsAfterPvpDeath(event)) return;
   const { player, item } = event;
   if (!stageOf(item?.getId?.())) {
     maxCapeDeathAmmo(event);

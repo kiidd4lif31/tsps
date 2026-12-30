@@ -29,7 +29,19 @@ function deathCoins(item) {
   return COINS_BY_ID.get(item.getId()) ?? 0;
 }
 
+
+/** Val: while Val:neverDegradeGear is on, a PvP death never breaks, degrades or destroys this item. */
+function valKeepsAfterPvpDeath(event) {
+  try {
+    const val = require("../world/ValNeverDegradeGear.plugin");
+    return val.keepsPvpItems() === true && val.killedByPlayer(event);
+  } catch {
+    return false;
+  }
+}
+
 function toCoinsOnPvpDeath(event, api) {
+  if (valKeepsAfterPvpDeath(event)) return;
   const { player, killer, item } = event;
   if (event.kept || event.shouldDropItems === false || !killer || killer === player) return;
   // A preset copy was never paid for: it does not turn into coins, or every free preset would mint them.

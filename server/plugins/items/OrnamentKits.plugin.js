@@ -189,7 +189,19 @@ function deathRecolour(item) {
 }
 
 /** Items Kept on Death rev15403330: an unprotected PvP recolour drops its base, destroying the dye. */
+
+/** Val: while Val:neverDegradeGear is on, a PvP death never breaks, degrades or destroys this item. */
+function valKeepsAfterPvpDeath(event) {
+  try {
+    const val = require("../world/ValNeverDegradeGear.plugin");
+    return val.keepsPvpItems() === true && val.killedByPlayer(event);
+  } catch {
+    return false;
+  }
+}
+
 function loseRecolourOnPvpDeath(event) {
+  if (valKeepsAfterPvpDeath(event)) return;
   const entry = deathRecolour(event.item);
   if (!entry || event.kept || event.shouldDropItems !== true || !event.killer
     || event.killer === event.player || event.killer.isPlayer?.() !== true) return;

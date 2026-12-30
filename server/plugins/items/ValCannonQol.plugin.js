@@ -18,6 +18,11 @@
 const Cannon = require("./dwarfcannon/Common.DwarfCannon");
 
 const SWITCH = "Val:cannonQol";
+/**
+ * Val: the dwarf multicannon never breaks or decays (Dec 30). Separate switch "Val:cannonNeverDecays": unset in
+ * world.json; ON live outside node --test, OFF under node --test; an explicit boolean wins.
+ */
+const NEVER_DECAYS_SWITCH = "Val:cannonNeverDecays";
 const CAPACITY = 75;
 
 function pluginManager() {
@@ -36,6 +41,15 @@ function isEnabled() {
   const pm = pluginManager();
   if (pm && typeof pm.getPluginConfig === "function") {
     const configured = pm.getPluginConfig(SWITCH, undefined);
+    if (typeof configured === "boolean") return configured;
+  }
+  return process.env.NODE_TEST_CONTEXT === undefined;
+}
+
+function neverDecays() {
+  const pm = pluginManager();
+  if (pm && typeof pm.getPluginConfig === "function") {
+    const configured = pm.getPluginConfig(NEVER_DECAYS_SWITCH, undefined);
     if (typeof configured === "boolean") return configured;
   }
   return process.env.NODE_TEST_CONTEXT === undefined;
@@ -89,6 +103,12 @@ module.exports = {
   name: "ValCannonQol",
   description: "Dwarf multicannon holds up to 75 cannonballs and refills itself from the owner's inventory while firing (Val).",
   config: {
+    [NEVER_DECAYS_SWITCH]: {
+      type: "boolean",
+      label: "Dwarf multicannon never breaks or decays",
+      defaultText: "On for Val's live server when unset; off under the base unit tests",
+      help: "A placed dwarf multicannon never breaks after 25 minutes and never decays away after 35; one already broken is restored to working order.",
+    },
     [SWITCH]: {
       type: "boolean",
       label: "Cannon QoL: 75 cannonball capacity and auto-refill from inventory",
@@ -101,4 +121,6 @@ module.exports = {
   },
 };
 
-module.exports._test = { isEnabled, capacity, baseCapacity, afterShot, install, SWITCH, CAPACITY };
+module.exports.neverDecays = neverDecays;
+module.exports.NEVER_DECAYS_SWITCH = NEVER_DECAYS_SWITCH;
+module.exports._test = { neverDecays, isEnabled, capacity, baseCapacity, afterShot, install, SWITCH, CAPACITY };

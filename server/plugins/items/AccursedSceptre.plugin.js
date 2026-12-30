@@ -362,7 +362,19 @@ function dismantleThammaronsNow(player, item) {
 }
 
 /** Wiki: dying in the Wilderness drops all the ether, even when the sceptre is protected. */
+
+/** Val: while Val:neverDegradeGear is on, a PvP death never breaks, degrades or destroys this item. */
+function valKeepsAfterPvpDeath(event) {
+  try {
+    const val = require("../world/ValNeverDegradeGear.plugin");
+    return val.keepsPvpItems() === true && val.killedByPlayer(event);
+  } catch {
+    return false;
+  }
+}
+
 function deathItemDrop(event) {
+  if (valKeepsAfterPvpDeath(event)) return;
   const { player, killer, item, location } = event;
   const staff = variantOf(item?.getId?.());
   if (!event.shouldDropItems || !killer || killer === player || !staff || !isActivated(item) || restricted(item)
