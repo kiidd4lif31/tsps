@@ -449,6 +449,8 @@ class PvpController {
 
   queueReturnToWildernessIfNeeded(player, state, nowMs = Date.now()) {
     const S = server();
+    // Practice ring bots stay in their ring south of the Wilderness ditch.
+    if (state?.roaming?.roamBounds?.id === "edgeville_practice_ring") return false;
     if (!this.isPvpOnly(state) || S.inWilderness(player) || S.dying(player) ||
         S.teleporting(player) || S.forceMoving(player) || this.isInCombat(player) ||
         state?.pvp?.retreat) {

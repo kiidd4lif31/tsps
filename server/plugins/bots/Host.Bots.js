@@ -306,6 +306,23 @@ function takenName(name, { persistent = false } = {}) {
   if (World?.getPlayerByName?.(name)) return true;
   if (World?.getAddPlayerQueue?.()?.some((player) => player?.getUsername?.().toLowerCase() === lower)) return true;
   if (!persistent && savedAccountExists(name)) return true;
+  if (!persistent) {
+    // Display names, alternate characters, other save profiles and logins still in progress.
+    const DisplayNames = host.api?.core?.DisplayNames;
+    if (typeof DisplayNames?.loginNameInUse === "function") {
+      try {
+        if (DisplayNames.ownerOf(name) !== undefined || DisplayNames.loginNameInUse(DisplayNames.key(name))) return true;
+        // An online or queued player may also be showing this name under another account.
+        for (const player of [...(World?.getPlayers?.() ?? []), ...(World?.getAddPlayerQueue?.() ?? [])]) {
+          const shown = player?.getDisplayName?.();
+          if (shown && DisplayNames.key(shown) === DisplayNames.key(name)) return true;
+        }
+      } catch {
+        // If the name registry cannot be read, do not give this name to a bot.
+        return true;
+      }
+    }
+  }
   return false;
 }
 
