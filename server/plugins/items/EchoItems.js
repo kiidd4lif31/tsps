@@ -9,13 +9,15 @@
 
 /** The Demonic Pacts league type (data/leagues.json, cache enum 2670). */
 const DEMONIC_PACTS = 6;
+const ValEcho = require("../world/ValEchoBosses.plugin");
 
 /** Whether `player` is a Demonic Pacts league character (LeagueMode's `league:profile`). */
 function inDemonicPacts(api, player) {
   if (!player?.isPlayer?.()) return false;
   const query = { player, league: null };
   api.emitCustomEvent("league:profile", query);
-  return Number(query.league) === DEMONIC_PACTS;
+  if (Number(query.league) === DEMONIC_PACTS) return true;
+  return query.league === null && ValEcho.isEnabled(api);
 }
 
 /** The Raging Echoes league type: the same items as Demonic Pacts', some with the older effects. */
@@ -26,7 +28,8 @@ function inRagingEchoes(api, player) {
   if (!player?.isPlayer?.()) return false;
   const query = { player, league: null };
   api.emitCustomEvent("league:profile", query);
-  return Number(query.league) === RAGING_ECHOES;
+  if (Number(query.league) === RAGING_ECHOES) return true;
+  return query.league === null && ValEcho.isEnabled(api);
 }
 
 /** Whether `player` is a Grid Master character (`gridmaster:is-playing`). */

@@ -2793,5 +2793,24 @@
       "tradeable": false,
       "sellable": false
     }
+  },
+  {
+    "id": 50051,
+    "name": "Echo orb",
+    "examine": "A crackling universal orb that awakens an Echo boss for one encounter.",
+    "tradeable": true,
+    "stackable": true,
+    "dropable": true,
+    "sellable": true,
+    "value": 5000000,
+    "highAlch": 0,
+    "lowAlch": 0,
+    "weight": 0.1,
+    "equipmentType": "NONE",
+    "objType": {
+      "cloneFrom": 30393,
+      "name": "Echo orb",
+      "isStackable": 1
+    }
   }
 ]

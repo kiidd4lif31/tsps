@@ -468,6 +468,13 @@ function getUnlockedTitles(player) {
     }
   }
 
+  if (api?.emitCustomEvent) {
+    const ev = { player, titles: [] };
+    api.emitCustomEvent("val:titles:collect", ev);
+    for (const t of ev.titles) {
+      if (t && t.plain) push(t);
+    }
+  }
   return list;
 }
 

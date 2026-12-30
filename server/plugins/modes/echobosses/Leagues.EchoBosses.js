@@ -19,4 +19,9 @@ function hasEchoes(type) {
   return data.leagues.includes(type);
 }
 
-module.exports = { orbIn, hasEchoes };
+/** Any boss's orb row regardless of league (used by ValEchoBosses for normal accounts). */
+function anyOrb(boss) {
+  return data.orbs[boss] ?? null;
+}
+
+module.exports = { orbIn, hasEchoes, anyOrb };

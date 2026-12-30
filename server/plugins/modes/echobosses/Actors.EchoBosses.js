@@ -18,6 +18,7 @@
  *   weaknesses stay the normal boss's: no per-instance override exists for them.
  */
 const variants = require("../../../data/definitions/npc-encounter-variants.json");
+const ValEcho = require("../../world/ValEchoBosses.plugin");
 
 /**
  * Every role an Echo adapter configures. `normal` is the gameval of the normal form the role's
@@ -158,9 +159,15 @@ function dress(npc, boss, role, fresh) {
   const override = { stats: stats(api.core.NpcDefinition.forId(entry.normalId).getStats(), profile) };
   if (Number.isSafeInteger(profile.max_hit) && profile.max_hit >= 0) override.maxHit = profile.max_hit;
   if (Number.isSafeInteger(profile.attack_speed) && profile.attack_speed > 0) override.attackSpeed = profile.attack_speed;
+  const harder = ValEcho.isEnabled(api);
+  const hp = harder ? Math.max(1, Math.round(profile.hitpoints * 1.5)) : profile.hitpoints;
+  if (harder) {
+    if (Number.isSafeInteger(override.maxHit)) override.maxHit = Math.max(1, Math.round(override.maxHit * 1.25));
+    if (Array.isArray(override.stats)) override.stats = override.stats.map((v) => Number.isFinite(v) && v > 0 ? Math.round(v * 1.25) : v);
+  }
   npc.setCombatOverride(override);
-  npc.setMaxHitpoints(profile.hitpoints);
-  if (fresh) npc.setHitpoints(profile.hitpoints);
+  npc.setMaxHitpoints(hp);
+  if (fresh) npc.setHitpoints(hp);
   npc.setTypeCustomisation(entry.custom);
   return { maxHits: (profile.max_hits ?? []).filter((row) => row.label && Number.isSafeInteger(row.max_hit))
     .map((row) => ({ label: row.label, maxHit: row.max_hit })) };

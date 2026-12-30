@@ -4,19 +4,32 @@ const { randomUUID } = require("node:crypto");
 const League = require("../league/Common.LeagueMode");
 const Actors = require("./Actors.EchoBosses");
 const Leagues = require("./Leagues.EchoBosses");
+const ValEcho = require("../../world/ValEchoBosses.plugin");
 const ENCOUNTER_ATTRIBUTE = "echo-boss:encounter";
 const sessions = new Map();
 let api;
 
+function isValNormalEcho(player) {
+  return ValEcho.isEnabled(api) && League.leagueOf(player) === null;
+}
+
 function eligible(player, boss) {
+  if (player.isRegistered?.() === false || player.getHitpoints() <= 0) return false;
+  if (isValNormalEcho(player)) {
+    const orb = Leagues.anyOrb(boss);
+    return !!orb && player.getInventory().contains(ValEcho.UNIVERSAL_ECHO_ORB_ID);
+  }
   const orb = Leagues.orbIn(League.leagueOf(player), boss);
-  return !!orb && player.isRegistered?.() !== false &&
-    player.getHitpoints() > 0 && player.getInventory().contains(api.core.ItemIdentifiers[orb.item]);
+  return !!orb && player.getInventory().contains(api.core.ItemIdentifiers[orb.item]);
 }
 
 /** Claim before starting any fade, spawn or temporary loadout transaction. */
 function claim(event) {
   if (event.token || !eligible(event.player, event.boss) || sessions.has(event.player)) return;
+  if (isValNormalEcho(event.player)) {
+    if (!event.player.getInventory().contains(ValEcho.UNIVERSAL_ECHO_ORB_ID)) return;
+    event.player.getInventory().delete(ValEcho.UNIVERSAL_ECHO_ORB_ID, 1);
+  }
   const token = randomUUID();
   // Live times an Echo from entry (Echo Hunllef's personal best is its whole Gauntlet run).
   sessions.set(event.player, { player: event.player, boss: event.boss, token, actors: new Set(), state: "active",
@@ -64,7 +77,8 @@ function completed(event) {
   const session = matching(event);
   // Hunllef's temporary kit replaces the inventory containing the orb. Possession was
   // checked before escrow; completion must not require it to exist in the supplied kit.
-  if (!session || session.state !== "active" || !Leagues.orbIn(League.leagueOf(event.player), session.boss) ||
+  const validOrb = isValNormalEcho(event.player) ? !!Leagues.anyOrb(session.boss) : !!Leagues.orbIn(League.leagueOf(event.player), session.boss);
+  if (!session || session.state !== "active" || !validOrb ||
       event.player.isRegistered?.() === false || event.player.getHitpoints() <= 0 ||
       !Array.isArray(event.npcs) || !event.npcs.length ||
       event.npcs.some(npc => !session.actors.has(npc))) return;

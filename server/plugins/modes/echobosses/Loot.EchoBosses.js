@@ -15,6 +15,7 @@
  */
 const variants = require("../../../data/definitions/npc-encounter-variants.json");
 const League = require("../league/Common.LeagueMode");
+const ValEcho = require("../../world/ValEchoBosses.plugin");
 
 const RAGING_ECHOES = 5;
 const RAGING_ECHOES_EQUIPMENT = require("../data/league-5-echo-equipment.json").bosses;
@@ -63,6 +64,20 @@ function amountOf(entry, random) {
 /** One Echo completion's equipment: each row rolled on its own, guaranteed on the listed kill. */
 function rollUniques(boss, killCount, received, random, league = 6) {
   const drops = [];
+  if (league === null && ValEcho.isEnabled(api)) {
+    // Normal-account Echo boss: exact 1/100 real Echo equipment rate (no bossRareMultiplier)
+    const seen = new Set();
+    const combined = [...uniquesOf(boss, 6), ...uniquesOf(boss, RAGING_ECHOES)];
+    for (const entry of combined) {
+      if (seen.has(entry.item_id)) continue;
+      seen.add(entry.item_id);
+      const key = `${boss}:${entry.item_id}`;
+      if (random() * ValEcho.ECHO_GEAR_RATE < 1) {
+        drops.push({ itemId: entry.item_id, amount: amountOf(entry, random), key });
+      }
+    }
+    return drops;
+  }
   const boost = multiplier();
   for (const entry of uniquesOf(boss, league)) {
     const key = `${boss}:${entry.item_id}`;

@@ -1,0 +1,343 @@
+"use strict";
+/**
+ * Val (MAR-174): Normal-account Echo Bosses, Universal Echo Orb, Echo Rewards,
+ * Echo Cosmetic Ornament Kits, Blood Torva Milestone, and Echo Titles.
+ *
+ * Switch: Val:echoBosses (ON live outside node --test; OFF under node --test; explicit boolean wins).
+ */
+
+const ORBS_DATA = require("../modes/data/league-echo-orbs.json");
+
+const SWITCH = "Val:echoBosses";
+const ATTR = "val:echoBosses";
+const UNIVERSAL_ECHO_ORB_ID = 50051;
+const COINS_ID = 995;
+const BOSS_MYSTERY_BOX_ID = 50007;
+const BLOOD_TORVA_KIT_ID = 28336;
+const ECHO_ORNAMENT_KITS = Object.freeze([
+  30443, // Echo virtus ornament kit
+  30432, // Echo venator bow ornament kit
+  30451, // Echo ahrim's ornament kit
+]);
+
+const ECHO_GP_REWARD = 10_000_000;
+const ORB_BOSS_RATE = 75;   // 1/75 from any boss
+const ORB_RAID_RATE = 15;   // 1/15 from any raid clear
+const BMB_RATE = 10;        // 1/10 Boss Mystery Box per Echo kill
+const ECHO_KIT_RATE = 50;   // 1/50 Echo cosmetic ornament kit per Echo kill
+const ECHO_GEAR_RATE = 100; // exact 1/100 real Echo equipment per Echo kill
+const BOSS_MIN_HP = 150;
+
+const ALL_ECHO_BOSSES = Object.freeze(Object.keys(ORBS_DATA.orbs || {}));
+
+const ECHO_TITLES = Object.freeze({
+  hunter: { key: "echo-hunter", plain: "Echo Hunter", formatted: "<col=00cccc>Echo Hunter</col>", source: "Echo Bosses (1st kill)" },
+  slayer: { key: "echo-slayer", plain: "Echo Slayer", formatted: "<col=cc2222>Echo Slayer</col>", source: "Echo Bosses (All 9 Echo bosses)" },
+  awakened: { key: "echo-awakened", plain: "the Awakened", formatted: "<col=aa44ff>the Awakened</col>", source: "Echo Bosses (100 Echo kills)" },
+});
+
+let api = null;
+
+function isTestProcess() {
+  return process.argv.includes("--test") || Boolean(process.env.NODE_TEST_CONTEXT);
+}
+
+function isEnabled(pluginApi = api) {
+  const a = pluginApi || api;
+  const raw = a?.getPluginConfig?.(SWITCH, undefined);
+  if (typeof raw === "boolean") return raw;
+  return !isTestProcess();
+}
+
+function isBot(player) {
+  return !player || player.isBot === true || player.isPlayerBot === true ||
+    (typeof player.getAttribute === "function" && Boolean(player.getAttribute("bot:isBot")));
+}
+
+function getLeagueType(player, pluginApi = api) {
+  if (!player) return null;
+  const a = pluginApi || api;
+  if (!a?.emitCustomEvent) return null;
+  const query = { player, league: null };
+  a.emitCustomEvent("league:profile", query);
+  return Number.isSafeInteger(query.league) ? query.league : null;
+}
+
+function getState(player) {
+  const raw = player?.getAttribute?.(ATTR);
+  if (raw && typeof raw === "object") {
+    return {
+      kills: raw.kills && typeof raw.kills === "object" ? { ...raw.kills } : {},
+      totalKills: Number.isSafeInteger(raw.totalKills) ? raw.totalKills : 0,
+      bossesDefeated: Array.isArray(raw.bossesDefeated) ? [...raw.bossesDefeated] : [],
+      bloodTorvaClaimed: Boolean(raw.bloodTorvaClaimed),
+    };
+  }
+  return { kills: {}, totalKills: 0, bossesDefeated: [], bloodTorvaClaimed: false };
+}
+
+function saveState(player, state) {
+  player?.setAttribute?.(ATTR, state);
+}
+
+function giveItemOrBank(player, itemId, amount, label) {
+  if (!player || !amount || amount <= 0) return;
+  const inv = player.getInventory?.();
+  const def = api?.core?.ItemDefinition?.forId?.(itemId);
+  const stackable = Boolean(def?.isStackable?.());
+  const fitsInv = inv && (stackable ? (inv.contains?.(itemId) || inv.getFreeSlots?.() >= 1) : (inv.getFreeSlots?.() >= amount));
+  if (fitsInv && typeof inv.add === "function") {
+    inv.add(itemId, amount);
+    return;
+  }
+  const bank = player.getBank?.(0);
+  if (bank && typeof bank.add === "function") {
+    bank.add(itemId, amount);
+    player.sendMessage?.(`<col=005f00>Your ${label || "reward"} was sent to your bank.</col>`);
+  }
+}
+
+function getUnlockedEchoTitles(player) {
+  const s = getState(player);
+  const out = [];
+  if (s.totalKills >= 1) out.push({ ...ECHO_TITLES.hunter });
+  if (ALL_ECHO_BOSSES.length > 0 && ALL_ECHO_BOSSES.every((b) => s.bossesDefeated.includes(b))) {
+    out.push({ ...ECHO_TITLES.slayer });
+  }
+  if (s.totalKills >= 100) out.push({ ...ECHO_TITLES.awakened });
+  return out;
+}
+
+function broadcast(msg) {
+  try {
+    const players = api?.core?.World?.getPlayers?.();
+    if (!players) return;
+    for (const p of players) {
+      if (p && !isBot(p)) p.sendMessage?.(msg);
+    }
+  } catch { /* ignore */ }
+}
+
+function onEntryPrompt(event) {
+  if (!isEnabled() || !event || event.handled) return;
+  const { player, boss, enter } = event;
+  if (!player || typeof enter !== "function" || isBot(player)) return;
+  if (getLeagueType(player) !== null) return;
+  const orbRow = ORBS_DATA.orbs?.[boss];
+  if (!orbRow) return;
+  const inv = player.getInventory?.();
+  if (!inv?.contains?.(UNIVERSAL_ECHO_ORB_ID)) return;
+
+  const origin = player.getLocation?.()?.clone?.();
+  const privateArea = player.getPrivateArea?.();
+  let answered = false;
+  const canAnswer = () => {
+    if (answered || player.isRegistered?.() === false || player.getHitpoints?.() <= 0) return false;
+    if (player.getPrivateArea?.() !== privateArea) return false;
+    if (!origin) return true;
+    const at = player.getLocation?.();
+    return at && at.getX() === origin.getX() && at.getY() === origin.getY() && at.getZ() === origin.getZ();
+  };
+
+  const title = (orbRow.title || `Fight the Echo of ${boss}?`) + " (Consumes 1 Echo orb)";
+  const accept = () => {
+    if (!canAnswer()) return;
+    answered = true;
+    if (!player.getInventory?.()?.contains?.(UNIVERSAL_ECHO_ORB_ID)) {
+      player.sendMessage?.("You need an Echo orb to awaken this Echo boss.");
+      return;
+    }
+    const { startEchoFight } = require("../modes/league/EchoOrbs.LeagueMode");
+    startEchoFight(player, boss);
+  };
+  const decline = () => {
+    if (!canAnswer()) return;
+    answered = true;
+    enter();
+  };
+
+  const shown = api.sendMultiChatboxPrompt?.(player, title, "Yes, use 1 Echo orb.", accept, "No, fight normal boss.", decline);
+  if (shown !== false) event.handled = true;
+}
+
+function onNpcDropsChance(event) {
+  if (!isEnabled() || !event) return;
+  const npc = event.npc;
+  if (!npc?.getAttribute?.("echo-boss:encounter")) return;
+  if (getLeagueType(event.player) !== null) return;
+  if (typeof event.chance === "number" && event.chance > 0 && event.chance < 1) {
+    const isRareOrPet = event.isPet === true || event.rare === true || event.unique === true || event.chance <= 0.05;
+    if (isRareOrPet) {
+      event.chance = Math.min(1, event.chance * 5);
+    }
+  }
+}
+
+function onNpcDropsRoll(event, random = Math.random) {
+  if (!isEnabled() || !event) return;
+  const player = event.player;
+  if (!player || isBot(player)) return;
+
+  if (!event.echo && event.npc?.getAttribute?.("echo-boss:encounter") && getLeagueType(player) === null) {
+    if (Array.isArray(event.drops)) {
+      for (const drop of event.drops) {
+        if (!drop || !Number.isSafeInteger(drop.amount) || drop.amount <= 0) continue;
+        const def = api?.core?.ItemDefinition?.forId?.(drop.itemId);
+        const isStackableOrNoted = Boolean(def?.isStackable?.() || def?.isNoted?.());
+        if (isStackableOrNoted || drop.amount > 1) {
+          drop.amount = Math.min(0x7fffffff, drop.amount * 3);
+        }
+      }
+    }
+    return;
+  }
+
+  if (event.echo || event.countKill === false) return;
+  const src = String(event.source ?? "").toLowerCase();
+  if (src.includes("chambers") || src.includes("cox") || src.includes("olm")) {
+    if (random() * ORB_RAID_RATE < 1) {
+      if (Array.isArray(event.drops)) event.drops.push({ itemId: UNIVERSAL_ECHO_ORB_ID, amount: 1 });
+      else giveItemOrBank(player, UNIVERSAL_ECHO_ORB_ID, 1, "Echo orb");
+      player.sendMessage?.("<col=005f00>You received a universal Echo orb from your raid clear!</col>");
+    }
+    return;
+  }
+  const maxHp = Number(event.npc?.getDefinition?.()?.getHitpoints?.() ?? event.npc?.getMaxHitpoints?.() ?? 0);
+  if (maxHp >= BOSS_MIN_HP && random() * ORB_BOSS_RATE < 1) {
+    if (Array.isArray(event.drops)) event.drops.push({ itemId: UNIVERSAL_ECHO_ORB_ID, amount: 1 });
+    else giveItemOrBank(player, UNIVERSAL_ECHO_ORB_ID, 1, "Echo orb");
+    player.sendMessage?.("<col=005f00>You received a rare drop: Echo orb!</col>");
+  }
+}
+
+function awardRaidEchoOrb(player, random = Math.random) {
+  if (!isEnabled() || !player || isBot(player)) return;
+  if (random() * ORB_RAID_RATE < 1) {
+    giveItemOrBank(player, UNIVERSAL_ECHO_ORB_ID, 1, "Echo orb");
+    player.sendMessage?.("<col=005f00>You received a universal Echo orb from your raid clear!</col>");
+  }
+}
+
+function onEchoCredited(event, random = Math.random) {
+  if (!isEnabled() || !event?.player || isBot(event.player)) return;
+  const player = event.player;
+  if (getLeagueType(player) !== null) return;
+  const boss = String(event.boss || "");
+  const state = getState(player);
+  const prevTotal = state.totalKills;
+  const prevAll = ALL_ECHO_BOSSES.length > 0 && ALL_ECHO_BOSSES.every((b) => state.bossesDefeated.includes(b));
+
+  state.kills[boss] = (state.kills[boss] || 0) + 1;
+  state.totalKills = prevTotal + 1;
+  if (boss && !state.bossesDefeated.includes(boss)) state.bossesDefeated.push(boss);
+
+  giveItemOrBank(player, COINS_ID, ECHO_GP_REWARD, "10,000,000 coins");
+  player.sendMessage?.(`<col=005f00>Echo victory! You receive 10,000,000 gp (Total Echo kills: ${state.totalKills}).</col>`);
+
+  if (random() * BMB_RATE < 1) {
+    giveItemOrBank(player, BOSS_MYSTERY_BOX_ID, 1, "Boss mystery box");
+    player.sendMessage?.("<col=ff8800>Bonus Echo reward: Boss mystery box!</col>");
+  }
+
+  if (random() * ECHO_KIT_RATE < 1) {
+    const kitId = ECHO_ORNAMENT_KITS[Math.floor(random() * ECHO_ORNAMENT_KITS.length)];
+    const kitName = api?.core?.ItemDefinition?.forId?.(kitId)?.getName?.() || "Echo ornament kit";
+    giveItemOrBank(player, kitId, 1, kitName);
+    broadcast(`<col=aa44ff>[Echo] ${player.getUsername?.() || "A player"} received a rare ${kitName} from Echo ${boss}!</col>`);
+  }
+
+  if (prevTotal === 0 && state.totalKills >= 1) {
+    player.sendMessage?.("<col=00cccc>Title unlocked: Echo Hunter! Equip it with ::title Echo Hunter</col>");
+  }
+
+  const nowAll = ALL_ECHO_BOSSES.length > 0 && ALL_ECHO_BOSSES.every((b) => state.bossesDefeated.includes(b));
+  if (nowAll && !state.bloodTorvaClaimed) {
+    state.bloodTorvaClaimed = true;
+    giveItemOrBank(player, BLOOD_TORVA_KIT_ID, 1, "Ancient blood ornament kit");
+    player.sendMessage?.("<col=cc2222>Echo Slayer unlocked! You defeated every Echo boss and received the Ancient blood ornament kit (Blood Torva)!</col>");
+    if (!prevAll) {
+      broadcast(`<col=cc2222>[Echo Slayer] ${player.getUsername?.() || "A player"} defeated EVERY Echo boss and earned the Blood Torva ornament kit!</col>`);
+    }
+  }
+
+  if (prevTotal < 100 && state.totalKills >= 100) {
+    player.sendMessage?.("<col=aa44ff>Title unlocked: the Awakened (100 Echo kills)! Equip it with ::title the Awakened</col>");
+    broadcast(`<col=aa44ff>[Echo] ${player.getUsername?.() || "A player"} reached 100 Echo boss kills and unlocked "the Awakened"!</col>`);
+  }
+
+  saveState(player, state);
+}
+
+function handleEchoCommand({ player }) {
+  if (!isEnabled()) {
+    player.sendMessage?.("Echo Bosses are currently disabled.");
+    return;
+  }
+  const s = getState(player);
+  const missing = ALL_ECHO_BOSSES.filter((b) => !s.bossesDefeated.includes(b));
+  player.sendMessage?.(`<col=00cccc>=== Echo Bosses (Total Kills: ${s.totalKills}) ===</col>`);
+  player.sendMessage?.(`Defeated: ${s.bossesDefeated.length}/${ALL_ECHO_BOSSES.length}${missing.length ? " | Remaining: " + missing.join(", ") : " (ALL DEFEATED — Echo Slayer!)"}`);
+  player.sendMessage?.("Bring a universal Echo orb to any Echo boss entrance to awaken its Echo form (1 orb = 1 fight).");
+  const titles = getUnlockedEchoTitles(player).map((t) => t.plain);
+  player.sendMessage?.("Unlocked Echo titles: " + (titles.length ? titles.join(", ") : "None yet (kill 1 Echo boss for Echo Hunter)"));
+}
+
+module.exports = {
+  name: "ValEchoBosses",
+  description: "Opens Echo Bosses to normal accounts with a universal Echo orb (1/75 bosses, 1/15 raids), 10M gp + 3x loot + 5x uniques/pets + 1/10 BMB + 1/100 Echo gear, Echo ornament kits, Blood Torva milestone, and Echo titles.",
+  config: {
+    [SWITCH]: {
+      type: "boolean",
+      label: "Enable Normal-Account Echo Bosses",
+      defaultText: "On for Val's live server when unset; off under node --test",
+      help: "Allows non-league accounts to use universal Echo orbs (50051) to fight harder Echo bosses for 10M gp, 3x normal loot, 5x uniques/pets, 1/10 BMB, 1/100 Echo gear, Echo ornament kits, Blood Torva milestone, and titles.",
+    },
+  },
+  register(pluginApi) {
+    api = pluginApi;
+    pluginApi.persistAttribute?.(ATTR, { kills: {}, totalKills: 0, bossesDefeated: [], bloodTorvaClaimed: false });
+    pluginApi.onCustomEvent("echo-boss:entry", onEntryPrompt);
+    pluginApi.onCustomEvent("echo-boss:credited", (ev) => onEchoCredited(ev));
+    pluginApi.onCustomEvent("npc-drops:chance", onNpcDropsChance);
+    pluginApi.onCustomEvent("npc-drops:roll", (ev) => onNpcDropsRoll(ev));
+    pluginApi.onCustomEvent("tob:completed", (ev) => {
+      const players = Array.isArray(ev?.players) ? ev.players : (ev?.player ? [ev.player] : []);
+      for (const p of players) awardRaidEchoOrb(p);
+    });
+    pluginApi.onCustomEvent("toa:raid-won", (ev) => {
+      const players = Array.isArray(ev?.players) ? ev.players : (ev?.player ? [ev.player] : []);
+      for (const p of players) awardRaidEchoOrb(p);
+    });
+    pluginApi.onCustomEvent("val:titles:collect", (ev) => {
+      if (!isEnabled() || !ev?.player || !Array.isArray(ev.titles)) return;
+      for (const t of getUnlockedEchoTitles(ev.player)) ev.titles.push(t);
+    });
+    pluginApi.registerCommand("echo", handleEchoCommand, undefined, "View your Echo Boss progress and titles");
+    pluginApi.registerCommand("echobosses", handleEchoCommand, undefined, "View your Echo Boss progress and titles");
+  },
+  SWITCH,
+  ATTR,
+  UNIVERSAL_ECHO_ORB_ID,
+  ECHO_ORNAMENT_KITS,
+  BLOOD_TORVA_KIT_ID,
+  ECHO_GP_REWARD,
+  ORB_BOSS_RATE,
+  ORB_RAID_RATE,
+  BMB_RATE,
+  ECHO_KIT_RATE,
+  ECHO_GEAR_RATE,
+  ALL_ECHO_BOSSES,
+  ECHO_TITLES,
+  isEnabled,
+  getState,
+  getUnlockedEchoTitles,
+  _test: {
+    onEntryPrompt,
+    onNpcDropsChance,
+    onNpcDropsRoll,
+    onEchoCredited,
+    awardRaidEchoOrb,
+    handleEchoCommand,
+    setApi(v) { api = v; },
+  },
+};
