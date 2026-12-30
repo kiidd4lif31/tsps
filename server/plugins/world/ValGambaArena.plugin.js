@@ -10,7 +10,7 @@
  * - Right (east) wing (x=3374..3379, y=3267..3280): beds & clutter removed; Poker Table (65010),
  *   Blackjack Table (65002), Roulette Table (65003).
  * - Left (west) wing (x=3355..3360, y=3267..3279): hospital shelves, operating tables, chairs & clutter
- *   removed; Dice Table (65011) and Casino Cashier NPC (50050, GP <-> Platinum tokens + Mithril seeds).
+ *   removed; Dice Table (65011) and Casino Cashier NPC (50060, GP <-> Platinum tokens + Mithril seeds).
  * - Front courtyard (x=3353..3386, y=3256..3270): yellow banner stands (44827) removed; Wheel of Fortune
  *   centerpiece (65012) at (3367, 3265, 0); Flower Poker & arena-only right-click "Challenge" zone
  *   (open sand outside south entrance is overflow for Flower Poker).
@@ -58,7 +58,7 @@ const ROULETTE_TABLE_ID = 65003;
 const DICE_TABLE_ID = 65011;
 const WHEEL_OBJECT_ID = 65012;
 const EDGEVILLE_PORTAL_ID = 65013;
-const CASHIER_NPC_ID = 50050;
+const CASHIER_NPC_ID = 50060;
 
 const SPAWN_OBJECTS = Object.freeze([
   // Right (east) wing: Poker, Blackjack, Roulette

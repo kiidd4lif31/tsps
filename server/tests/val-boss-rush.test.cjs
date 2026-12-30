@@ -882,7 +882,7 @@ test("::bossrush cash-out / cash_out / cashout variants all cash out 100% during
   }
 });
 
-test("Boss Rush Hard Mode has Val's approved 10-boss roster (50040..50049) and exact 3x GP & milestone box rewards", () => {
+test("Boss Rush Hard Mode has Val's approved 10-boss roster (50061..50070) and exact 3x GP & milestone box rewards", () => {
   const T = require("../plugins/world/ValBossRush.plugin");
   const expectedRoster = [
     "Vorkath", "Zulrah", "Cerberus", "Alchemical Hydra", "Phantom Muspah",
@@ -890,7 +890,7 @@ test("Boss Rush Hard Mode has Val's approved 10-boss roster (50040..50049) and e
   ];
   assert.equal(T.HARD_WAVE_ROSTER.length, 10);
   assert.deepEqual(T.HARD_WAVE_ROSTER.map((b) => b.short), expectedRoster);
-  assert.deepEqual(T.HARD_WAVE_ROSTER.map((b) => b.id), [50040, 50041, 50042, 50043, 50044, 50045, 50046, 50047, 50048, 50049]);
+  assert.deepEqual(T.HARD_WAVE_ROSTER.map((b) => b.id), [50061, 50062, 50063, 50064, 50065, 50066, 50067, 50068, 50069, 50070]);
 
   // Exact 3x wave GP rewards summing to 60.9M
   const expectedGp = [750_000, 1_200_000, 1_800_000, 2_400_000, 4_500_000, 6_000_000, 7_500_000, 9_750_000, 12_000_000, 15_000_000];

@@ -270,11 +270,11 @@ const WAVE_ROSTER = Object.freeze([
 
 
 /**
- * Hard Mode Wave 1..10 endgame boss roster (Custom NPC IDs 50040..50049).
+ * Hard Mode Wave 1..10 endgame boss roster (Custom NPC IDs 50061..50070).
  */
 const HARD_WAVE_ROSTER = Object.freeze([
   {
-    wave: 1, id: 50040, baseId: 8061, name: "Boss Rush (Hard): Vorkath", short: "Vorkath",
+    wave: 1, id: 50061, baseId: 8061, name: "Boss Rush (Hard): Vorkath", short: "Vorkath",
     baseHp: 450, baseMaxHit: 32, attackSpeed: 5, reach: 10,
     attacks: [
       { style: "MAGIC", anim: 7952, projectile: 1479, weight: 5 },
@@ -282,7 +282,7 @@ const HARD_WAVE_ROSTER = Object.freeze([
     ],
   },
   {
-    wave: 2, id: 50041, baseId: 2042, name: "Boss Rush (Hard): Zulrah", short: "Zulrah",
+    wave: 2, id: 50062, baseId: 2042, name: "Boss Rush (Hard): Zulrah", short: "Zulrah",
     baseHp: 520, baseMaxHit: 34, attackSpeed: 4, reach: 10,
     attacks: [
       { style: "RANGED", anim: 5069, projectile: 1044, weight: 5 },
@@ -290,7 +290,7 @@ const HARD_WAVE_ROSTER = Object.freeze([
     ],
   },
   {
-    wave: 3, id: 50042, baseId: 5862, name: "Boss Rush (Hard): Cerberus", short: "Cerberus",
+    wave: 3, id: 50063, baseId: 5862, name: "Boss Rush (Hard): Cerberus", short: "Cerberus",
     baseHp: 600, baseMaxHit: 36, attackSpeed: 4, reach: 8,
     attacks: [
       { style: "MELEE", anim: 4491, weight: 4 },
@@ -299,7 +299,7 @@ const HARD_WAVE_ROSTER = Object.freeze([
     ],
   },
   {
-    wave: 4, id: 50043, baseId: 8615, name: "Boss Rush (Hard): Alchemical Hydra", short: "Alchemical Hydra",
+    wave: 4, id: 50064, baseId: 8615, name: "Boss Rush (Hard): Alchemical Hydra", short: "Alchemical Hydra",
     baseHp: 700, baseMaxHit: 38, attackSpeed: 5, reach: 10,
     attacks: [
       { style: "RANGED", anim: 8235, projectile: 1663, weight: 5 },
@@ -307,7 +307,7 @@ const HARD_WAVE_ROSTER = Object.freeze([
     ],
   },
   {
-    wave: 5, id: 50044, baseId: 12077, name: "Boss Rush (Hard): Phantom Muspah", short: "Phantom Muspah",
+    wave: 5, id: 50065, baseId: 12077, name: "Boss Rush (Hard): Phantom Muspah", short: "Phantom Muspah",
     baseHp: 780, baseMaxHit: 40, attackSpeed: 5, reach: 10,
     attacks: [
       { style: "RANGED", anim: 9922, projectile: 2329, weight: 5 },
@@ -315,7 +315,7 @@ const HARD_WAVE_ROSTER = Object.freeze([
     ],
   },
   {
-    wave: 6, id: 50045, baseId: 13668, name: "Boss Rush (Hard): Araxxor", short: "Araxxor",
+    wave: 6, id: 50066, baseId: 13668, name: "Boss Rush (Hard): Araxxor", short: "Araxxor",
     baseHp: 860, baseMaxHit: 42, attackSpeed: 4, reach: 8,
     attacks: [
       { style: "MELEE", anim: 11476, weight: 6 },
@@ -323,7 +323,7 @@ const HARD_WAVE_ROSTER = Object.freeze([
     ],
   },
   {
-    wave: 7, id: 50046, baseId: 12191, name: "Boss Rush (Hard): Duke Sucellus", short: "Duke Sucellus",
+    wave: 7, id: 50067, baseId: 12191, name: "Boss Rush (Hard): Duke Sucellus", short: "Duke Sucellus",
     baseHp: 950, baseMaxHit: 44, attackSpeed: 5, reach: 10,
     attacks: [
       { style: "MELEE", anim: 10176, weight: 5 },
@@ -331,7 +331,7 @@ const HARD_WAVE_ROSTER = Object.freeze([
     ],
   },
   {
-    wave: 8, id: 50047, baseId: 12214, name: "Boss Rush (Hard): The Leviathan", short: "The Leviathan",
+    wave: 8, id: 50068, baseId: 12214, name: "Boss Rush (Hard): The Leviathan", short: "The Leviathan",
     baseHp: 1050, baseMaxHit: 46, attackSpeed: 4, reach: 10,
     attacks: [
       { style: "RANGED", anim: 10281, projectile: 2487, weight: 5 },
@@ -339,7 +339,7 @@ const HARD_WAVE_ROSTER = Object.freeze([
     ],
   },
   {
-    wave: 9, id: 50048, baseId: 11278, name: "Boss Rush (Hard): Nex", short: "Nex",
+    wave: 9, id: 50069, baseId: 11278, name: "Boss Rush (Hard): Nex", short: "Nex",
     baseHp: 1180, baseMaxHit: 48, attackSpeed: 4, reach: 10,
     attacks: [
       { style: "MELEE", anim: 9181, weight: 4 },
@@ -348,7 +348,7 @@ const HARD_WAVE_ROSTER = Object.freeze([
     ],
   },
   {
-    wave: 10, id: 50049, baseId: 9425, name: "Boss Rush (Hard): The Nightmare", short: "The Nightmare",
+    wave: 10, id: 50070, baseId: 9425, name: "Boss Rush (Hard): The Nightmare", short: "The Nightmare",
     baseHp: 1350, baseMaxHit: 52, attackSpeed: 5, reach: 10,
     attacks: [
       { style: "MELEE", anim: 8594, weight: 4 },

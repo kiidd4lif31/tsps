@@ -6,7 +6,7 @@
  * Switch "Val:edgevilleCrystalChest": unset in world.json; ON live outside node --test, OFF under node --test;
  * an explicit boolean in config wins.
  *
- * - Spawns custom loc 65010 ("Crystal chest", cloned from OSRS Crystal chest 172) at (3090, 3492, 0),
+ * - Spawns custom loc 65014 ("Crystal chest", cloned from OSRS Crystal chest 172) at (3090, 3492, 0),
  *   flush against Edgeville Bank's west wall just north of the west doors (mirroring the Death Chest at 3090, 3489).
  * - Opens with a Crystal key (989; existing loop half 987 + tooth half 985 joining in CrystalKey.KeyChests.js works
  *   as-is, and hourly skilling events already drop keys; boss kills with >= 150 max HP also have a 1/25 chance
@@ -17,7 +17,7 @@
  */
 
 const SWITCH = "Val:edgevilleCrystalChest";
-const CHEST_ID = 65010;
+const CHEST_ID = 65014;
 const CHEST_BASE_ID = 172;
 const CHEST_POS = Object.freeze({ x: 3090, y: 3492, z: 0, type: 10, face: 3 });
 
@@ -206,7 +206,7 @@ module.exports = {
       type: "boolean",
       label: "Edgeville Crystal Chest",
       defaultText: "On for Val's live server when unset; off under the base unit tests",
-      help: "Spawns a Crystal chest (65010) at Edgeville Bank (3090, 3492, 0) that opens with Crystal keys (989) for coins, supplies, uncut gems, Dragonstone armour, and rare cosmetics/wildcards, plus 1/25 Crystal key drops from bosses.",
+      help: "Spawns a Crystal chest (65014) at Edgeville Bank (3090, 3492, 0) that opens with Crystal keys (989) for coins, supplies, uncut gems, Dragonstone armour, and rare cosmetics/wildcards, plus 1/25 Crystal key drops from bosses.",
     },
   },
   register(pluginApi) {
