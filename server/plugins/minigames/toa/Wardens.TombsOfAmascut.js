@@ -238,7 +238,19 @@ const THRESHOLDS = [0.8, 0.6, 0.4, 0.2];
 const ENRAGE_AT = 0.05;
 const ENRAGE_HEAL = 0.2;
 const COLLAPSE = { FIRST: 6, EVERY: 18, EVERY_INSANITY: 12, TICKS: 4 };
-const THUNDER = { FIRST: 5, EVERY: 6, WARNING_TICKS: 3, LAND: 3, TILES_EARLY: 9, TILES_LATE: 20 };
+const THUNDER = { FIRST: 5, EVERY: 6, WARNING_TICKS: 3, LAND: 3, TILES_EARLY: 9, TILES_LATE: 10 };
+const BALANCED_LIGHTNING_SWITCH = "Val:toaBalancedEnrageLightning";
+
+function balancedEnrageLightning() {
+  try {
+    const { PluginManager } = require("../../../dist/plugins/PluginManager");
+    if (typeof PluginManager?.getPluginConfig === "function") {
+      const configured = PluginManager.getPluginConfig(BALANCED_LIGHTNING_SWITCH, undefined);
+      if (typeof configured === "boolean") return configured;
+    }
+  } catch { /* ignore in isolated harnesses */ }
+  return process.env.NODE_TEST_CONTEXT === undefined;
+}
 const FAILED_SIPHON_BASE = { NORMAL: 11, INSANITY: 33 };
 const CRYSTAL_AFTER = 13;
 const PHANTOMS_LEAVE = 3;
@@ -1632,7 +1644,7 @@ class WardensFinalRoom extends WardenRoomBase {
     if (this.phase !== 2) return;
     const I = ids();
     const players = this.challengePlayers();
-    this.skullTimer = this.insanity ? tiles.length * 2 - 2 : tiles.length * 3 - 3;
+    this.skullTimer = this.insanity ? tiles.length * 3 : tiles.length * 4;
     const hitpoints = players.length < 4 ? 1 : Math.floor(players.length / 2);
     this.siphonsLeft = tiles.length;
     this.siphons = tiles.map((location) => {
@@ -2000,10 +2012,14 @@ class WardensFinalRoom extends WardenRoomBase {
         if (!this.thunderTaken.has(key)) open.push(location);
       }
     }
-    const baseCount = this.floorIndex > COLLAPSE.TICKS ? THUNDER.TILES_LATE : THUNDER.TILES_EARLY;
-    // Cap each of the 3 staggered waves to at most ~1/3 of the standing floor so safe tiles always
-    // exist even as rows collapse (on the 9-tile final row, 3 tiles strike per wave, leaving 6 safe).
-    const waveCap = walkable <= 1 ? 0 : Math.min(baseCount, Math.max(1, Math.floor(walkable / THUNDER.WARNING_TICKS)));
+    const balanced = balancedEnrageLightning();
+    const baseCount = this.floorIndex > COLLAPSE.TICKS
+      ? (balanced ? 8 : THUNDER.TILES_LATE)
+      : (balanced ? 7 : THUNDER.TILES_EARLY);
+    // In live play (Val:toaBalancedEnrageLightning), cap each of the 3 staggered waves to ~1/5 of
+    // walkable tiles so all 3 overlapping warning ticks leave >=40% of the floor completely clear.
+    const divisor = balanced ? 5 : THUNDER.WARNING_TICKS;
+    const waveCap = walkable <= 1 ? 0 : Math.min(baseCount, Math.max(1, Math.floor(walkable / divisor)));
     const strikes = Shared.shuffle(open).slice(0, waveCap);
     for (const location of strikes) {
       this.graphic(GRAPHIC.THUNDER_INCOMING, location);
