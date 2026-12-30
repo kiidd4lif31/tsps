@@ -7,6 +7,20 @@ const EscrowLedger = require("./EscrowLedger");
 const MITHRIL_SEEDS_ID = 299;
 const SEEDS_PER_GAME = 5;
 const FLOWER_DESPAWN_MS = 12_000;
+const PLANT_ANIMATION_ID = 827;
+const FLOWER_REVEAL_STEP_MS = 450;
+const FLOWER_REPLANT_PAUSE_MS = 650;
+const MAX_CLIENT_FLOWER_ROUNDS = 4;
+
+// 4 dedicated Flower Poker lanes along the west & east sides of Emir's Arena front courtyard.
+// All tiles verified walkable in the rev-243 cache inside CHALLENGE_ZONE (x=3353..3386, y=3256..3270),
+// keeping the entrance (x=3364..3370), center walkway, and Wheel of Fortune (3367, 3265) clear.
+const FLOWER_LANES = Object.freeze([
+  Object.freeze({ id: 1, name: "Lane 1 (West-North)", rowA: Object.freeze({ x: 3355, y: 3265 }), rowB: Object.freeze({ x: 3355, y: 3264 }), z: 0, dx: 1, dy: 0 }),
+  Object.freeze({ id: 2, name: "Lane 2 (West-South)", rowA: Object.freeze({ x: 3358, y: 3263 }), rowB: Object.freeze({ x: 3358, y: 3262 }), z: 0, dx: 1, dy: 0 }),
+  Object.freeze({ id: 3, name: "Lane 3 (East-North)", rowA: Object.freeze({ x: 3375, y: 3266 }), rowB: Object.freeze({ x: 3375, y: 3265 }), z: 0, dx: 1, dy: 0 }),
+  Object.freeze({ id: 4, name: "Lane 4 (East-South)", rowA: Object.freeze({ x: 3375, y: 3260 }), rowB: Object.freeze({ x: 3375, y: 3259 }), z: 0, dx: 1, dy: 0 }),
+]);
 
 // Exact rev-243 flower weights and ground objects matching server/plugins/items/MithrilSeeds.plugin.js
 const FLOWER_TABLE = Object.freeze([
@@ -37,6 +51,7 @@ let customRng = null;
 const diceHistory = new Map(); // playerKey -> recent rolls
 const activeChallenges = new Map(); // challengeId -> challenge
 const activeFlowerObjects = new Set(); // { obj, core, timer }
+const occupiedLanes = new Map(); // laneId -> { lane, records: Set, timers: Set, revealComplete: boolean, startedAt: number }
 let nextChallengeId = 1;
 
 function setRng(fn) {
@@ -190,7 +205,172 @@ function despawnFlowerRecord(record) {
   }
 }
 
+function capFlowerRounds(allRounds, maxRounds = MAX_CLIENT_FLOWER_ROUNDS) {
+  if (!Array.isArray(allRounds) || allRounds.length <= maxRounds) {
+    return { rounds: Array.isArray(allRounds) ? [...allRounds] : [], truncated: false };
+  }
+  const keepTies = Math.max(0, maxRounds - 1);
+  return {
+    rounds: [...allRounds.slice(0, keepTies), allRounds[allRounds.length - 1]],
+    truncated: true,
+  };
+}
+
+function playPlantAnimation(core, player) {
+  if (!player || typeof player.performAnimation !== "function") return false;
+  try {
+    const AnimCtor = core?.Animation;
+    const anim = typeof AnimCtor === "function" ? new AnimCtor(PLANT_ANIMATION_ID) : { id: PLANT_ANIMATION_ID };
+    player.performAnimation(anim);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function releaseFlowerLane(laneId) {
+  const st = occupiedLanes.get(laneId);
+  if (!st) return;
+  occupiedLanes.delete(laneId);
+  for (const t of st.timers) clearTimeout(t);
+  st.timers.clear();
+  for (const rec of [...st.records]) despawnFlowerRecord(rec);
+  st.records.clear();
+}
+
+function acquireFlowerLane() {
+  for (const lane of FLOWER_LANES) {
+    if (!occupiedLanes.has(lane.id)) {
+      const state = { lane, records: new Set(), timers: new Set(), revealComplete: false, startedAt: Date.now() };
+      occupiedLanes.set(lane.id, state);
+      return state;
+    }
+  }
+  // All 4 lanes occupied: preempt the oldest lane whose reveal has already finished (waiting on despawn)
+  let oldestFinished = null;
+  for (const st of occupiedLanes.values()) {
+    if (st.revealComplete && (!oldestFinished || st.startedAt < oldestFinished.startedAt)) {
+      oldestFinished = st;
+    }
+  }
+  if (oldestFinished) {
+    const lane = oldestFinished.lane;
+    releaseFlowerLane(lane.id);
+    const state = { lane, records: new Set(), timers: new Set(), revealComplete: false, startedAt: Date.now() };
+    occupiedLanes.set(lane.id, state);
+    return state;
+  }
+  return null;
+}
+
+function getOccupiedLaneCount() {
+  return occupiedLanes.size;
+}
+
+function spawnSingleLaneFlower(core, x, y, z, flower, laneState) {
+  if (!core?.GameObject || !core?.ObjectManager || !core?.Location || !core?.ObjectIdentifiers || !flower) {
+    return null;
+  }
+  const objId = core.ObjectIdentifiers[flower.objName];
+  if (!objId) return null;
+  const loc = new core.Location(x, y, z);
+  const obj = new core.GameObject(objId, loc, 10, 0, null);
+  try {
+    core.ObjectManager.register(obj, true);
+    const record = { obj, core, timer: null };
+    activeFlowerObjects.add(record);
+    if (laneState) laneState.records.add(record);
+    return record;
+  } catch {
+    return null;
+  }
+}
+
+function scheduleLaneFlowerReveal({
+  core,
+  laneState,
+  rounds,
+  playerA = null,
+  playerB = null,
+  despawnMs = FLOWER_DESPAWN_MS,
+  revealStepMs = FLOWER_REVEAL_STEP_MS,
+  replantPauseMs = FLOWER_REPLANT_PAUSE_MS,
+}) {
+  if (!laneState || !Array.isArray(rounds) || rounds.length === 0) return 0;
+  const lane = laneState.lane;
+  const addTimer = (fn, ms) => {
+    const t = setTimeout(() => {
+      laneState.timers.delete(t);
+      if (occupiedLanes.get(lane.id) !== laneState) return;
+      fn();
+    }, ms);
+    if (typeof t.unref === "function") t.unref();
+    laneState.timers.add(t);
+    return t;
+  };
+
+  const clearLaneFlowersOnly = () => {
+    for (const rec of [...laneState.records]) despawnFlowerRecord(rec);
+    laneState.records.clear();
+  };
+
+  const plantStep = (round, i) => {
+    playPlantAnimation(core, playerA);
+    if (playerB) playPlantAnimation(core, playerB);
+    const fA = round.handA?.flowers?.[i];
+    const fB = round.handB?.flowers?.[i];
+    let count = 0;
+    if (fA && spawnSingleLaneFlower(core, lane.rowA.x + lane.dx * i, lane.rowA.y + lane.dy * i, lane.z, fA, laneState)) count++;
+    if (fB && spawnSingleLaneFlower(core, lane.rowB.x + lane.dx * i, lane.rowB.y + lane.dy * i, lane.z, fB, laneState)) count++;
+    return count;
+  };
+
+  const stepMs = Number.isFinite(revealStepMs) ? Math.max(0, revealStepMs) : FLOWER_REVEAL_STEP_MS;
+  const pauseMs = Number.isFinite(replantPauseMs) ? Math.max(0, replantPauseMs) : FLOWER_REPLANT_PAUSE_MS;
+
+  if (stepMs === 0) {
+    const finalRound = rounds[rounds.length - 1];
+    let spawned = 0;
+    for (let i = 0; i < 5; i++) spawned += plantStep(finalRound, i);
+    laneState.revealComplete = true;
+    addTimer(() => releaseFlowerLane(lane.id), despawnMs);
+    return spawned;
+  }
+
+  let delay = 0;
+  let immediateCount = 0;
+  rounds.forEach((round, rIdx) => {
+    if (rIdx > 0) {
+      delay += pauseMs;
+      const clearAt = delay;
+      addTimer(() => clearLaneFlowersOnly(), clearAt);
+    }
+    for (let i = 0; i < 5; i++) {
+      if (rIdx === 0 && i === 0) {
+        immediateCount += plantStep(round, 0);
+      } else {
+        delay += stepMs;
+        const at = delay;
+        addTimer(() => plantStep(round, i), at);
+      }
+    }
+  });
+
+  const completeAt = delay + stepMs;
+  addTimer(() => {
+    laneState.revealComplete = true;
+  }, completeAt);
+  addTimer(() => {
+    releaseFlowerLane(lane.id);
+  }, completeAt + despawnMs);
+
+  return immediateCount;
+}
+
 function despawnAllFlowers() {
+  for (const laneId of [...occupiedLanes.keys()]) {
+    releaseFlowerLane(laneId);
+  }
   for (const rec of [...activeFlowerObjects]) {
     despawnFlowerRecord(rec);
   }
@@ -216,7 +396,12 @@ function consumeMithrilSeeds(player, count = SEEDS_PER_GAME) {
  * - Ties automatically replant (house does NOT win ties; no extra seeds charged on replant).
  * - Spawns real temporary ground flowers that despawn automatically.
  */
-function playHouseFlowerPoker(player, rawBet, { core = null, despawnMs = FLOWER_DESPAWN_MS } = {}) {
+function playHouseFlowerPoker(player, rawBet, {
+  core = null,
+  despawnMs = FLOWER_DESPAWN_MS,
+  revealStepMs = FLOWER_REVEAL_STEP_MS,
+  replantPauseMs = FLOWER_REPLANT_PAUSE_MS,
+} = {}) {
   const check = Currency.validateBet(rawBet);
   if (!check.ok) return check;
   if (!hasMithrilSeeds(player, SEEDS_PER_GAME)) {
@@ -231,21 +416,19 @@ function playHouseFlowerPoker(player, rawBet, { core = null, despawnMs = FLOWER_
   let houseEval;
   let replants = 0;
   const maxReplants = 20;
+  const allRounds = [];
 
   do {
     playerEval = evaluateFlowerHand(plantFiveFlowers());
     houseEval = evaluateFlowerHand(plantFiveFlowers());
-    if (playerEval.rank === houseEval.rank) replants++;
+    const isTie = playerEval.rank === houseEval.rank;
+    allRounds.push({ roundIndex: allRounds.length, handA: playerEval, handB: houseEval, isTie });
+    if (isTie) replants++;
   } while (playerEval.rank === houseEval.rank && replants < maxReplants);
 
-  // Spawn temporary visual flowers on the ground if core is present
-  const loc = player?.getLocation?.();
-  const px = typeof loc?.getX === "function" ? loc.getX() : (loc?.x ?? 3365);
-  const py = typeof loc?.getY === "function" ? loc.getY() : (loc?.y ?? 3263);
-  const pz = typeof loc?.getZ === "function" ? loc.getZ() : (loc?.z ?? 0);
-  const spawnedA = spawnTemporaryFlowers(core, px, py, pz, playerEval.flowers, 1, 0, despawnMs);
-  const spawnedB = spawnTemporaryFlowers(core, px, py - 1, pz, houseEval.flowers, 1, 0, despawnMs);
+  const { rounds: clientRounds, truncated: roundsTruncated } = capFlowerRounds(allRounds);
 
+  // Settle payout immediately on server (animations are cosmetic only)
   let outcome;
   let payout = 0;
   if (playerEval.rank > houseEval.rank) {
@@ -261,14 +444,34 @@ function playHouseFlowerPoker(player, rawBet, { core = null, despawnMs = FLOWER_
     payout = 0;
   }
 
-  const replantNote = replants > 0 ? ` (${replants} tie replant${replants > 1 ? "s" : ""})` : "";
-  const message = outcome === "win"
-    ? `You win${replantNote}! ${playerEval.name} beats House's ${houseEval.name}. Paid ${Currency.fmtGp(payout)} GP!`
-    : outcome === "push"
-      ? `Repeated ties${replantNote} — ${Currency.fmtGp(payout)} GP refunded.`
-      : `House wins${replantNote} with ${houseEval.name} vs your ${playerEval.name}.`;
-
   releaseHouseEscrow(escrowKey);
+
+  // Cosmetic dedicated lane + staged world planting animation (never blocks or alters settlement)
+  const laneState = acquireFlowerLane();
+  const laneBusy = !laneState;
+  let spawnedCount = 0;
+  if (laneState) {
+    spawnedCount = scheduleLaneFlowerReveal({
+      core,
+      laneState,
+      rounds: clientRounds,
+      playerA: player,
+      playerB: null,
+      despawnMs,
+      revealStepMs,
+      replantPauseMs,
+    });
+  } else {
+    playPlantAnimation(core, player);
+  }
+
+  const replantNote = replants > 0 ? ` (${replants} tie replant${replants > 1 ? "s" : ""})` : "";
+  const laneNote = laneBusy ? " (All 4 courtyard lanes busy — showing in modal)" : "";
+  const message = outcome === "win"
+    ? `You win${replantNote}! ${playerEval.name} beats House's ${houseEval.name}. Paid ${Currency.fmtGp(payout)} GP!${laneNote}`
+    : outcome === "push"
+      ? `Repeated ties${replantNote} — ${Currency.fmtGp(payout)} GP refunded.${laneNote}`
+      : `House wins${replantNote} with ${houseEval.name} vs your ${playerEval.name}.${laneNote}`;
 
   return {
     ok: true,
@@ -277,9 +480,19 @@ function playHouseFlowerPoker(player, rawBet, { core = null, despawnMs = FLOWER_
       outcome,
       payout,
       replants,
+      rounds: clientRounds.map((r) => ({
+        roundIndex: r.roundIndex,
+        playerHand: r.handA,
+        houseHand: r.handB,
+        isTie: r.isTie,
+      })),
+      roundsTruncated,
+      lane: laneState ? laneState.lane : null,
+      laneBusy,
+      plantAnimationId: PLANT_ANIMATION_ID,
       playerHand: playerEval,
       houseHand: houseEval,
-      spawnedCount: spawnedA.length + spawnedB.length,
+      spawnedCount,
       message,
     },
   };
@@ -341,7 +554,13 @@ function createChallenge(challenger, target, { game = "dice", bet = Currency.MIN
   return { ok: true, challenge };
 }
 
-function acceptChallenge(player, challengeId, { inZoneCheck, core = null, despawnMs = FLOWER_DESPAWN_MS } = {}) {
+function acceptChallenge(player, challengeId, {
+  inZoneCheck,
+  core = null,
+  despawnMs = FLOWER_DESPAWN_MS,
+  revealStepMs = FLOWER_REVEAL_STEP_MS,
+  replantPauseMs = FLOWER_REPLANT_PAUSE_MS,
+} = {}) {
   const ch = activeChallenges.get(Number(challengeId));
   if (!ch || ch.status !== "pending") {
     return { ok: false, error: "That challenge is no longer active." };
@@ -469,22 +688,44 @@ function acceptChallenge(player, challengeId, { inZoneCheck, core = null, despaw
     let handB;
     let replants = 0;
     const maxReplants = 20;
+    const allRounds = [];
     do {
       handA = evaluateFlowerHand(plantFiveFlowers());
       handB = evaluateFlowerHand(plantFiveFlowers());
-      if (handA.rank === handB.rank) replants++;
+      const isTie = handA.rank === handB.rank;
+      allRounds.push({ roundIndex: allRounds.length, handA, handB, isTie });
+      if (isTie) replants++;
     } while (handA.rank === handB.rank && replants < maxReplants);
 
-    const locA = ch.challenger?.getLocation?.();
-    const locB = ch.target?.getLocation?.();
-    const ax = typeof locA?.getX === "function" ? locA.getX() : (locA?.x ?? 3364);
-    const ay = typeof locA?.getY === "function" ? locA.getY() : (locA?.y ?? 3263);
-    const az = typeof locA?.getZ === "function" ? locA.getZ() : (locA?.z ?? 0);
-    const bx = typeof locB?.getX === "function" ? locB.getX() : (locB?.x ?? 3364);
-    const by = typeof locB?.getY === "function" ? locB.getY() : (locB?.y ?? 3262);
-    const bz = typeof locB?.getZ === "function" ? locB.getZ() : (locB?.z ?? 0);
-    spawnTemporaryFlowers(core, ax, ay, az, handA.flowers, 1, 0, despawnMs);
-    spawnTemporaryFlowers(core, bx, by, bz, handB.flowers, 1, 0, despawnMs);
+    const { rounds: clientRounds, truncated: roundsTruncated } = capFlowerRounds(allRounds);
+
+    // Settle payout immediately on server (cosmetic lane reveal cannot alter outcome)
+    const laneState = acquireFlowerLane();
+    const laneBusy = !laneState;
+    if (laneState) {
+      scheduleLaneFlowerReveal({
+        core,
+        laneState,
+        rounds: clientRounds,
+        playerA: ch.challenger,
+        playerB: ch.target,
+        despawnMs,
+        revealStepMs,
+        replantPauseMs,
+      });
+    } else {
+      playPlantAnimation(core, ch.challenger);
+      playPlantAnimation(core, ch.target);
+    }
+
+    const commonMeta = {
+      rounds: clientRounds,
+      roundsTruncated,
+      lane: laneState ? laneState.lane : null,
+      laneBusy,
+      plantAnimationId: PLANT_ANIMATION_ID,
+    };
+    const laneNote = laneBusy ? " (All 4 courtyard lanes busy — showing in modal)" : "";
 
     if (handA.rank > handB.rank) {
       Currency.payoutGpSafe(ch.challenger, pot);
@@ -497,7 +738,8 @@ function acceptChallenge(player, challengeId, { inZoneCheck, core = null, despaw
         handA,
         handB,
         replants,
-        message: `${ch.challengerName} (${handA.name}) beats ${ch.targetName} (${handB.name})${replants ? ` after ${replants} replant${replants > 1 ? "s" : ""}` : ""} — wins ${Currency.fmtGp(pot)} GP!`,
+        ...commonMeta,
+        message: `${ch.challengerName} (${handA.name}) beats ${ch.targetName} (${handB.name})${replants ? ` after ${replants} replant${replants > 1 ? "s" : ""}` : ""} — wins ${Currency.fmtGp(pot)} GP!${laneNote}`,
       };
     } else if (handB.rank > handA.rank) {
       Currency.payoutGpSafe(ch.target, pot);
@@ -510,7 +752,8 @@ function acceptChallenge(player, challengeId, { inZoneCheck, core = null, despaw
         handA,
         handB,
         replants,
-        message: `${ch.targetName} (${handB.name}) beats ${ch.challengerName} (${handA.name})${replants ? ` after ${replants} replant${replants > 1 ? "s" : ""}` : ""} — wins ${Currency.fmtGp(pot)} GP!`,
+        ...commonMeta,
+        message: `${ch.targetName} (${handB.name}) beats ${ch.challengerName} (${handA.name})${replants ? ` after ${replants} replant${replants > 1 ? "s" : ""}` : ""} — wins ${Currency.fmtGp(pot)} GP!${laneNote}`,
       };
     } else {
       Currency.payoutGpSafe(ch.challenger, ch.bet);
@@ -524,7 +767,8 @@ function acceptChallenge(player, challengeId, { inZoneCheck, core = null, despaw
         handA,
         handB,
         replants,
-        message: `Repeated ties — both players refunded ${Currency.fmtGp(ch.bet)} GP.`,
+        ...commonMeta,
+        message: `Repeated ties — both players refunded ${Currency.fmtGp(ch.bet)} GP.${laneNote}`,
       };
     }
   }
@@ -588,9 +832,18 @@ module.exports = {
   MITHRIL_SEEDS_ID,
   SEEDS_PER_GAME,
   FLOWER_DESPAWN_MS,
+  PLANT_ANIMATION_ID,
+  FLOWER_REVEAL_STEP_MS,
+  FLOWER_REPLANT_PAUSE_MS,
+  MAX_CLIENT_FLOWER_ROUNDS,
+  FLOWER_LANES,
   FLOWER_TABLE,
   FLOWER_TOTAL_WEIGHT,
   FLOWER_HAND_NAMES,
+  capFlowerRounds,
+  acquireFlowerLane,
+  releaseFlowerLane,
+  getOccupiedLaneCount,
   setRng,
   rollD100,
   playHouseDice,

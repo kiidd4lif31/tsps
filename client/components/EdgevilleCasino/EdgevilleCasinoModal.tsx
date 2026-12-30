@@ -2,6 +2,21 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { subscribePluginMessages } from "../../network/serverConnection/domain/pluginMessages";
 import { send } from "../../network/serverConnection/connection/send";
+import {
+    AnimSpeed,
+    CARD_ANIM_MS,
+    CARD_DEAL_STEP_MS,
+    CardSlotAnim,
+    ROULETTE_POCKET_RADIUS,
+    ROULETTE_SPIN_DURATION_MS,
+    animSpeedLabel,
+    cardToken,
+    computeCardAnimations,
+    computeRouletteSpinFrame,
+    computeRouletteSpinTargets,
+    ensureCasinoAnimationStyles,
+    nextAnimSpeed,
+} from "./casinoAnimations";
 
 const CHANNEL = "val-casino";
 const MIN_BET = 500_000;
@@ -126,9 +141,20 @@ function numberColor(n: number): "green" | "red" | "black" {
     return RED_SET.has(n) ? "red" : "black";
 }
 
-function PlayingCard({ card }: { card: CasinoCard }) {
+function cardAnimStyle(anim?: CardSlotAnim, animMs = 280, highlight = false): React.CSSProperties {
+    if (!anim || anim.kind === "none" || animMs <= 0) {
+        return highlight ? { animation: "valWinCardGlow 1.5s ease-in-out infinite" } : {};
+    }
+    const name = anim.kind === "flip" ? "valCardFlip" : "valCardDeal";
+    return {
+        animation: `${name} ${animMs}ms cubic-bezier(0.2, 0.85, 0.25, 1) ${anim.delayMs}ms both${highlight ? ", valWinCardGlow 1.5s ease-in-out infinite" : ""}`,
+    };
+}
+
+function PlayingCard({ card, anim, animMs = 280, highlight = false }: { card: CasinoCard; anim?: CardSlotAnim; animMs?: number; highlight?: boolean }) {
     const hidden = card.rank === "?";
     const { symbol, isRed } = suitSymbol(card.suit);
+    const motionStyle = cardAnimStyle(anim, animMs, highlight);
 
     if (hidden) {
         return (
@@ -147,6 +173,7 @@ function PlayingCard({ card }: { card: CasinoCard }) {
                     fontSize: 28,
                     fontWeight: 700,
                     userSelect: "none",
+                    ...motionStyle,
                 }}
             >
                 ✦
@@ -161,8 +188,8 @@ function PlayingCard({ card }: { card: CasinoCard }) {
                 height: 98,
                 borderRadius: 8,
                 background: "linear-gradient(180deg, #fffdf7 0%, #f1e8d6 100%)",
-                border: "2px solid #c9b58a",
-                boxShadow: "0 4px 12px rgba(0,0,0,0.5)",
+                border: highlight ? "2px solid #ffd966" : "2px solid #c9b58a",
+                boxShadow: highlight ? "0 0 12px rgba(255,217,102,0.85)" : "0 4px 12px rgba(0,0,0,0.5)",
                 display: "flex",
                 flexDirection: "column",
                 justifyContent: "space-between",
@@ -170,6 +197,7 @@ function PlayingCard({ card }: { card: CasinoCard }) {
                 color: isRed ? "#c62828" : "#1c1c1c",
                 fontWeight: 700,
                 userSelect: "none",
+                ...motionStyle,
             }}
         >
             <div style={{ fontSize: 15, lineHeight: 1 }}>
@@ -293,9 +321,10 @@ function spotLabel(betType: RouletteBetType, n: number | null): string {
     }
 }
 
-function MiniCard({ card }: { card: CasinoCard }) {
+function MiniCard({ card, anim, animMs = 280, highlight = false }: { card: CasinoCard; anim?: CardSlotAnim; animMs?: number; highlight?: boolean }) {
     const hidden = card.rank === "?";
     const { symbol, isRed } = suitSymbol(card.suit);
+    const motionStyle = cardAnimStyle(anim, animMs, highlight);
     return (
         <div
             style={{
@@ -303,7 +332,8 @@ function MiniCard({ card }: { card: CasinoCard }) {
                 height: 50,
                 borderRadius: 5,
                 background: hidden ? "linear-gradient(135deg, #5c1919 0%, #2e0a0a 100%)" : "linear-gradient(180deg, #fffdf7 0%, #f1e8d6 100%)",
-                border: hidden ? "1px solid #d4af37" : "1px solid #c9b58a",
+                border: highlight ? "2px solid #ffd966" : hidden ? "1px solid #d4af37" : "1px solid #c9b58a",
+                boxShadow: highlight ? "0 0 10px rgba(255,217,102,0.85)" : "none",
                 color: hidden ? "#d4af37" : isRed ? "#c62828" : "#1c1c1c",
                 display: "flex",
                 alignItems: "center",
@@ -311,9 +341,133 @@ function MiniCard({ card }: { card: CasinoCard }) {
                 fontWeight: 700,
                 fontSize: 13,
                 userSelect: "none",
+                ...motionStyle,
             }}
         >
             {hidden ? "✦" : `${card.rank}${symbol}`}
+        </div>
+    );
+}
+
+function EuropeanRouletteWheel({
+    wheelDeg,
+    ballDeg,
+    ballRadius,
+    displayNumber,
+    isSpinning,
+    onSkip,
+}: {
+    wheelDeg: number;
+    ballDeg: number;
+    ballRadius: number;
+    displayNumber: number | null;
+    isSpinning: boolean;
+    onSkip: () => void;
+}) {
+    const cx = 110;
+    const cy = 110;
+    const outerR = 98;
+    const pocketOuterR = 88;
+    const pocketInnerR = 54;
+    const sliceDeg = 360 / EUROPEAN_WHEEL.length;
+
+    const polar = (r: number, deg: number) => {
+        const rad = ((deg - 90) * Math.PI) / 180;
+        return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
+    };
+
+    const ballPos = polar(ballRadius, ballDeg);
+
+    return (
+        <div
+            onClick={() => { if (isSpinning) onSkip(); }}
+            title={isSpinning ? "Click to skip spin" : "European Single-Zero Roulette Wheel"}
+            style={{ position: "relative", width: 220, height: 220, flex: "0 0 auto", cursor: isSpinning ? "pointer" : "default" }}
+        >
+            <svg width={220} height={220} viewBox="0 0 220 220" style={{ display: "block" }}>
+                {/* Mahogany outer bowl */}
+                <circle cx={cx} cy={cy} r={108} fill="#3b2314" stroke="#d4af37" strokeWidth={3} />
+                <circle cx={cx} cy={cy} r={outerR} fill="#21140b" stroke="#8a6d3b" strokeWidth={1.5} />
+
+                {/* Brass ball deflectors */}
+                {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => {
+                    const p = polar(93, a);
+                    return <circle key={a} cx={p.x} cy={p.y} r={2.2} fill="#e6c36a" />;
+                })}
+
+                {/* Spinning 37-pocket European wheel */}
+                <g transform={`rotate(${wheelDeg} ${cx} ${cy})`}>
+                    {EUROPEAN_WHEEL.map((num, i) => {
+                        const startA = i * sliceDeg - sliceDeg / 2;
+                        const endA = startA + sliceDeg;
+                        const p1 = polar(pocketOuterR, startA);
+                        const p2 = polar(pocketOuterR, endA);
+                        const p3 = polar(pocketInnerR, endA);
+                        const p4 = polar(pocketInnerR, startA);
+                        const col = numberColor(num);
+                        const fill = col === "green" ? "#1b8a3c" : col === "red" ? "#b71c1c" : "#161616";
+                        const midA = i * sliceDeg;
+                        const labelPos = polar(76, midA);
+                        const isWinner = !isSpinning && displayNumber === num;
+                        const pathD = `M ${p1.x} ${p1.y} A ${pocketOuterR} ${pocketOuterR} 0 0 1 ${p2.x} ${p2.y} L ${p3.x} ${p3.y} A ${pocketInnerR} ${pocketInnerR} 0 0 0 ${p4.x} ${p4.y} Z`;
+                        return (
+                            <g key={num}>
+                                <path
+                                    d={pathD}
+                                    fill={fill}
+                                    stroke={isWinner ? "#ffd966" : "#c9a64b"}
+                                    strokeWidth={isWinner ? 2 : 0.7}
+                                />
+                                <text
+                                    x={labelPos.x}
+                                    y={labelPos.y}
+                                    fill="#fff8e1"
+                                    fontSize="6.8"
+                                    fontWeight="700"
+                                    textAnchor="middle"
+                                    dominantBaseline="central"
+                                    transform={`rotate(${midA} ${labelPos.x} ${labelPos.y})`}
+                                >
+                                    {num}
+                                </text>
+                            </g>
+                        );
+                    })}
+                    {/* Inner brass cone & turret */}
+                    <circle cx={cx} cy={cy} r={pocketInnerR} fill="#2b1b0e" stroke="#d4af37" strokeWidth={2} />
+                    <circle cx={cx} cy={cy} r={30} fill="#462d17" stroke="#c9a64b" strokeWidth={1.5} />
+                    {[0, 90, 180, 270].map((a) => {
+                        const p = polar(26, a);
+                        return <line key={a} x1={cx} y1={cy} x2={p.x} y2={p.y} stroke="#e6c36a" strokeWidth={2.5} strokeLinecap="round" />;
+                    })}
+                    <circle cx={cx} cy={cy} r={18} fill={displayNumber === null ? "#1c1c1c" : numberColor(displayNumber) === "green" ? "#1b8a3c" : numberColor(displayNumber) === "red" ? "#b71c1c" : "#151515"} stroke="#ffd966" strokeWidth={2} />
+                </g>
+
+                {/* Ivory roulette ball */}
+                {displayNumber !== null || isSpinning ? (
+                    <circle
+                        cx={ballPos.x}
+                        cy={ballPos.y}
+                        r={4.6}
+                        fill="#fffdf5"
+                        stroke="#7a6d55"
+                        strokeWidth={1}
+                    />
+                ) : null}
+
+                {/* Center readout */}
+                <text
+                    x={cx}
+                    y={cy}
+                    fill="#fff"
+                    fontSize="14"
+                    fontWeight="800"
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                >
+                    {isSpinning ? "…" : displayNumber === null ? "—" : displayNumber}
+                </text>
+            </svg>
         </div>
     );
 }
@@ -355,23 +509,58 @@ export function EdgevilleCasinoModal() {
     const [betAmount, setBetAmount] = useState<number>(MIN_BET);
     const [betText, setBetText] = useState<string>("500k");
 
-    // Multi-bet Roulette
+    // Animation speed preference (shared by Blackjack card deals & Roulette)
+    const [animSpeed, setAnimSpeed] = useState<AnimSpeed>("normal");
+    const animSpeedRef = useRef<AnimSpeed>("normal");
+    useEffect(() => {
+        animSpeedRef.current = animSpeed;
+    }, [animSpeed]);
+    useEffect(() => {
+        ensureCasinoAnimationStyles();
+    }, []);
+
+    // Multi-bet Roulette + real SVG wheel/ball spin
     const [rlBets, setRlBets] = useState<Record<string, PlacedBet>>({});
     const [lastRlBets, setLastRlBets] = useState<Record<string, PlacedBet> | null>(null);
     const [isSpinning, setIsSpinning] = useState<boolean>(false);
     const [displayNumber, setDisplayNumber] = useState<number | null>(null);
-    const spinTimerRef = useRef<number | null>(null);
+    const [wheelDeg, setWheelDeg] = useState<number>(0);
+    const [ballDeg, setBallDeg] = useState<number>(0);
+    const [ballRadius, setBallRadius] = useState<number>(ROULETTE_POCKET_RADIUS);
+    const wheelDegRef = useRef<number>(0);
+    const spinRafRef = useRef<number | null>(null);
+    const pendingSpinRef = useRef<{ nextRl: RouletteState; endWheelDeg: number; endBallDeg: number } | null>(null);
+
+    // Blackjack resync-safe card animation tracking
+    const bjSeenRef = useRef<Map<string, string>>(new Map());
+    const bjSeqRef = useRef<number>(0);
+    const [bjCardAnims, setBjCardAnims] = useState<Map<string, CardSlotAnim>>(new Map());
 
     // Turn countdown
     const [now, setNow] = useState<number>(Date.now());
     const turnReceivedAt = useRef<number>(Date.now());
 
     const clearSpinTimer = useCallback(() => {
-        if (spinTimerRef.current !== null) {
-            window.clearInterval(spinTimerRef.current);
-            spinTimerRef.current = null;
+        if (spinRafRef.current !== null) {
+            window.cancelAnimationFrame(spinRafRef.current);
+            spinRafRef.current = null;
         }
+        pendingSpinRef.current = null;
     }, []);
+
+    const skipRouletteSpin = useCallback(() => {
+        const pending = pendingSpinRef.current;
+        clearSpinTimer();
+        if (pending) {
+            wheelDegRef.current = pending.endWheelDeg;
+            setWheelDeg(pending.endWheelDeg);
+            setBallDeg(pending.endBallDeg);
+            setBallRadius(ROULETTE_POCKET_RADIUS);
+            if (pending.nextRl.lastSpin) setDisplayNumber(pending.nextRl.lastSpin.result);
+            setRlState(pending.nextRl);
+        }
+        setIsSpinning(false);
+    }, [clearSpinTimer]);
 
     const closeCasino = useCallback(() => {
         clearSpinTimer();
@@ -412,9 +601,35 @@ export function EdgevilleCasinoModal() {
             if (d.game === "blackjack") {
                 setGame("blackjack");
                 if (d.state && d.state.multiplayer) {
+                    const nextTbl = d.state as BlackjackTableState;
                     turnReceivedAt.current = Date.now();
                     setNow(Date.now());
-                    setTable(d.state as BlackjackTableState);
+
+                    const nextCards: Array<{ key: string; token: string }> = [];
+                    (nextTbl.dealerHand || []).forEach((c, idx) => {
+                        nextCards.push({ key: `d-${idx}`, token: cardToken(c) });
+                    });
+                    (nextTbl.seats || []).forEach((s) => {
+                        if (!s.occupied) return;
+                        if (s.split && Array.isArray(s.hands)) {
+                            s.hands.forEach((sh) => {
+                                (sh.cards || []).forEach((c, ci) => {
+                                    nextCards.push({ key: `s-${s.index}-h${sh.index}-${ci}`, token: cardToken(c) });
+                                });
+                            });
+                        } else {
+                            (s.hand || []).forEach((c, ci) => {
+                                nextCards.push({ key: `s-${s.index}-h0-${ci}`, token: cardToken(c) });
+                            });
+                        }
+                    });
+                    const prevSeen = nextCards.length === 0 ? new Map<string, string>() : bjSeenRef.current;
+                    const diff = computeCardAnimations(prevSeen, nextCards, CARD_DEAL_STEP_MS[animSpeedRef.current], bjSeqRef.current);
+                    bjSeenRef.current = diff.nextSeen;
+                    bjSeqRef.current = diff.nextSeq;
+                    setBjCardAnims(diff.anims);
+
+                    setTable(nextTbl);
                 }
             } else if (d.game === "roulette") {
                 setGame("roulette");
@@ -423,24 +638,48 @@ export function EdgevilleCasinoModal() {
                     if (d.type === "state" && nextRl.lastSpin) {
                         const target = nextRl.lastSpin.result;
                         clearSpinTimer();
-                        setIsSpinning(true);
-                        let ticks = 0;
-                        const maxTicks = 12;
-                        spinTimerRef.current = window.setInterval(() => {
-                            ticks++;
-                            if (ticks >= maxTicks) {
-                                clearSpinTimer();
-                                setDisplayNumber(target);
-                                setRlState(nextRl);
-                                setIsSpinning(false);
-                            } else {
-                                const idx = Math.floor(Math.random() * EUROPEAN_WHEEL.length);
-                                setDisplayNumber(EUROPEAN_WHEEL[idx]);
-                            }
-                        }, 55);
+                        const { startWheelDeg, endWheelDeg, startBallDeg, endBallDeg } = computeRouletteSpinTargets(wheelDegRef.current, target);
+                        const durationMs = animSpeedRef.current === "instant" ? 0 : animSpeedRef.current === "fast" ? 1600 : ROULETTE_SPIN_DURATION_MS;
+                        if (durationMs <= 0) {
+                            wheelDegRef.current = endWheelDeg;
+                            setWheelDeg(endWheelDeg);
+                            setBallDeg(endBallDeg);
+                            setBallRadius(ROULETTE_POCKET_RADIUS);
+                            setDisplayNumber(target);
+                            setRlState(nextRl);
+                            setIsSpinning(false);
+                        } else {
+                            pendingSpinRef.current = { nextRl, endWheelDeg, endBallDeg };
+                            setIsSpinning(true);
+                            const startTime = performance.now();
+                            const step = (nowTs: number) => {
+                                const p = Math.min(1, (nowTs - startTime) / durationMs);
+                                const frame = computeRouletteSpinFrame(p, startWheelDeg, endWheelDeg, startBallDeg, endBallDeg);
+                                wheelDegRef.current = frame.wheelDeg;
+                                setWheelDeg(frame.wheelDeg);
+                                setBallDeg(frame.ballDeg);
+                                setBallRadius(frame.ballRadius);
+                                if (p >= 1) {
+                                    clearSpinTimer();
+                                    setDisplayNumber(target);
+                                    setRlState(nextRl);
+                                    setIsSpinning(false);
+                                } else {
+                                    spinRafRef.current = window.requestAnimationFrame(step);
+                                }
+                            };
+                            spinRafRef.current = window.requestAnimationFrame(step);
+                        }
                     } else {
                         setRlState(nextRl);
-                        if (nextRl.lastSpin) setDisplayNumber(nextRl.lastSpin.result);
+                        if (nextRl.lastSpin) {
+                            setDisplayNumber(nextRl.lastSpin.result);
+                            const { endWheelDeg, endBallDeg } = computeRouletteSpinTargets(wheelDegRef.current, nextRl.lastSpin.result);
+                            wheelDegRef.current = endWheelDeg;
+                            setWheelDeg(endWheelDeg);
+                            setBallDeg(endBallDeg);
+                            setBallRadius(ROULETTE_POCKET_RADIUS);
+                        }
                     }
                 }
             }
@@ -650,35 +889,74 @@ export function EdgevilleCasinoModal() {
                     </span>
                     <span style={{ color: "#b7a685" }}>#{seat.index + 1}</span>
                 </div>
-                <div style={{ fontSize: 12, color: "#f4e6c8" }}>
-                    Bet: {seat.bet ? `${fmtGp(seat.bet)} GP` : "—"}{seat.doubled ? " (doubled)" : ""}
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 12, color: "#f4e6c8" }}>
+                    {seat.bet ? (
+                        <span
+                            key={`chip-${seat.index}-${seat.bet}-${seat.doubled ? 1 : 0}`}
+                            style={{
+                                display: "inline-flex", alignItems: "center", gap: 4,
+                                padding: "2px 8px", borderRadius: 999,
+                                background: "linear-gradient(180deg, #6e4e18 0%, #3d2a0c 100%)",
+                                border: "1px solid #ffd966", color: "#fff3c4", fontWeight: 700, fontSize: 11,
+                                animation: animSpeed !== "instant" ? "valChipToPot 280ms ease-out" : "none",
+                            }}
+                        >
+                            🪙 {fmtGp(seat.bet)}{seat.doubled ? " (2x)" : ""}
+                        </span>
+                    ) : (
+                        <span>Bet: —</span>
+                    )}
+                    {seat.payout && seat.payout > 0 && (seat.outcome === "win" || seat.outcome === "blackjack") ? (
+                        <span
+                            style={{
+                                padding: "2px 7px", borderRadius: 999,
+                                background: "rgba(46, 125, 50, 0.55)", border: "1px solid #7CFC8A",
+                                color: "#d7ffd9", fontWeight: 700, fontSize: 11,
+                                animation: animSpeed !== "instant" ? "valPotToWinner 340ms ease-out" : "none",
+                            }}
+                        >
+                            +{fmtGp(seat.payout)} GP
+                        </span>
+                    ) : null}
                 </div>
                 {seat.split && Array.isArray(seat.hands) ? (
                     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                        {seat.hands.map((sh) => (
-                            <div
-                                key={sh.index}
-                                style={{
-                                    padding: 5,
-                                    borderRadius: 6,
-                                    border: sh.active ? "1px solid #ffd966" : "1px solid rgba(255,255,255,0.12)",
-                                    background: sh.active ? "rgba(255,217,102,0.12)" : "rgba(0,0,0,0.22)",
-                                }}
-                            >
-                                <div style={{ fontSize: 11, color: sh.active ? "#ffd966" : "#cbb790", marginBottom: 3 }}>
-                                    Hand {sh.index + 1} · {fmtGp(sh.bet)}{sh.doubled ? " (2x)" : ""} · Total: {sh.score.total}
-                                    {sh.outcome ? ` · ${sh.outcome.toUpperCase()}` : ""}
+                        {seat.hands.map((sh) => {
+                            const handWon = sh.outcome === "win" || sh.outcome === "blackjack";
+                            return (
+                                <div
+                                    key={sh.index}
+                                    style={{
+                                        padding: 5,
+                                        borderRadius: 6,
+                                        border: handWon ? "1px solid #7CFC8A" : sh.active ? "1px solid #ffd966" : "1px solid rgba(255,255,255,0.12)",
+                                        background: handWon ? "rgba(46,125,50,0.22)" : sh.active ? "rgba(255,217,102,0.12)" : "rgba(0,0,0,0.22)",
+                                    }}
+                                >
+                                    <div style={{ fontSize: 11, color: handWon ? "#7CFC8A" : sh.active ? "#ffd966" : "#cbb790", marginBottom: 3 }}>
+                                        Hand {sh.index + 1} · 🪙 {fmtGp(sh.bet)}{sh.doubled ? " (2x)" : ""} · Total: {sh.score.total}
+                                        {sh.outcome ? ` · ${sh.outcome.toUpperCase()}` : ""}
+                                    </div>
+                                    <div style={{ display: "flex", gap: 3, flexWrap: "wrap" }}>
+                                        {sh.cards.map((c, ci) => {
+                                            const k = `s-${seat.index}-h${sh.index}-${ci}`;
+                                            const anim = bjCardAnims.get(k);
+                                            return <MiniCard key={`${k}-${anim?.seq ?? 0}`} card={c} anim={anim} animMs={CARD_ANIM_MS[animSpeed]} highlight={handWon} />;
+                                        })}
+                                    </div>
                                 </div>
-                                <div style={{ display: "flex", gap: 3, flexWrap: "wrap" }}>
-                                    {sh.cards.map((c, ci) => <MiniCard key={ci} card={c} />)}
-                                </div>
-                            </div>
-                        ))}
+                            );
+                        })}
                     </div>
                 ) : (
                     <>
                         <div style={{ display: "flex", gap: 4, flexWrap: "wrap", minHeight: 50 }}>
-                            {hand.map((c, i) => <MiniCard key={i} card={c} />)}
+                            {hand.map((c, i) => {
+                                const k = `s-${seat.index}-h0-${i}`;
+                                const anim = bjCardAnims.get(k);
+                                const seatWon = seat.outcome === "win" || seat.outcome === "blackjack";
+                                return <MiniCard key={`${k}-${anim?.seq ?? 0}`} card={c} anim={anim} animMs={CARD_ANIM_MS[animSpeed]} highlight={seatWon} />;
+                            })}
                         </div>
                         <div style={{ fontSize: 12 }}>
                             {hand.length > 0 && seat.score ? `Total: ${seat.score.total}${seat.score.soft ? " (soft)" : ""}${seat.score.isBlackjack ? " · BJ" : ""}` : ""}
@@ -752,7 +1030,24 @@ export function EdgevilleCasinoModal() {
                                 : "Total wager: 500K – 1B GP per spin · Multiple bets allowed · Large wins paid in Platinum tokens"}
                         </div>
                     </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        <button
+                            type="button"
+                            onClick={() => setAnimSpeed((s) => nextAnimSpeed(s))}
+                            title="Cycle animation speed (Normal / Fast / Instant)"
+                            style={{
+                                padding: "5px 9px",
+                                borderRadius: 6,
+                                border: "1px solid #8a6d3b",
+                                background: "#251c12",
+                                color: "#ffd966",
+                                fontSize: 11,
+                                fontWeight: 700,
+                                cursor: "pointer",
+                            }}
+                        >
+                            {animSpeedLabel(animSpeed)}
+                        </button>
                         <div style={{ textAlign: "right", fontSize: 13 }}>
                             <div style={{ color: "#ffd966", fontWeight: 700 }}>
                                 Balance: {fmtGp(balance.totalGp)} GP
@@ -833,7 +1128,11 @@ export function EdgevilleCasinoModal() {
                                     </div>
                                     <div style={{ display: "flex", gap: 10, minHeight: 98, alignItems: "center", flexWrap: "wrap", justifyContent: "center" }}>
                                         {table.dealerHand.length > 0 ? (
-                                            table.dealerHand.map((c, idx) => <PlayingCard key={`d-${idx}`} card={c} />)
+                                            table.dealerHand.map((c, idx) => {
+                                                const k = `d-${idx}`;
+                                                const anim = bjCardAnims.get(k);
+                                                return <PlayingCard key={`${k}-${anim?.seq ?? 0}`} card={c} anim={anim} animMs={CARD_ANIM_MS[animSpeed]} />;
+                                            })
                                         ) : (
                                             <div style={{ color: "rgba(255,255,255,0.45)", fontSize: 13 }}>
                                                 Dealer stands on all 17s · Blackjack pays 3:2
@@ -951,35 +1250,38 @@ export function EdgevilleCasinoModal() {
                                     boxShadow: "inset 0 0 28px rgba(0,0,0,0.65)",
                                 }}
                             >
-                                <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
-                                    <div
-                                        style={{
-                                            width: 72,
-                                            height: 72,
-                                            borderRadius: "50%",
-                                            border: "4px solid #d4af37",
-                                            background:
-                                                displayNumber === null
-                                                    ? "#1c1c1c"
-                                                    : numberColor(displayNumber) === "green"
-                                                      ? "#1b8a3c"
-                                                      : numberColor(displayNumber) === "red"
-                                                        ? "#b71c1c"
-                                                        : "#151515",
-                                            display: "flex",
-                                            alignItems: "center",
-                                            justifyContent: "center",
-                                            fontSize: 28,
-                                            fontWeight: 800,
-                                            color: "#fff",
-                                            flex: "0 0 auto",
-                                        }}
-                                    >
-                                        {displayNumber === null ? "—" : displayNumber}
-                                    </div>
+                                <div style={{ display: "flex", alignItems: "center", gap: 18, flexWrap: "wrap" }}>
+                                    <EuropeanRouletteWheel
+                                        wheelDeg={wheelDeg}
+                                        ballDeg={ballDeg}
+                                        ballRadius={ballRadius}
+                                        displayNumber={displayNumber}
+                                        isSpinning={isSpinning}
+                                        onSkip={skipRouletteSpin}
+                                    />
                                     <div style={{ flex: 1, minWidth: 220 }}>
-                                        <div style={{ fontSize: 14, fontWeight: 700, color: "#fff8e1", minHeight: 20 }}>
-                                            {isSpinning ? "Spinning…" : lastSpin ? lastSpin.message : rlState.message}
+                                        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", minHeight: 26 }}>
+                                            <div style={{ fontSize: 14, fontWeight: 700, color: "#fff8e1" }}>
+                                                {isSpinning ? "Wheel spinning…" : lastSpin ? lastSpin.message : rlState.message}
+                                            </div>
+                                            {isSpinning ? (
+                                                <button
+                                                    type="button"
+                                                    onClick={skipRouletteSpin}
+                                                    style={{
+                                                        padding: "4px 10px",
+                                                        borderRadius: 6,
+                                                        border: "1px solid #ffd966",
+                                                        background: "#4e3914",
+                                                        color: "#fff3c4",
+                                                        fontSize: 12,
+                                                        fontWeight: 700,
+                                                        cursor: "pointer",
+                                                    }}
+                                                >
+                                                    Skip Spin ⏭
+                                                </button>
+                                            ) : null}
                                         </div>
                                         {lastSpin && !isSpinning && Array.isArray((lastSpin as any).bets) ? (
                                             <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>

@@ -1,7 +1,21 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { subscribePluginMessages } from "../../network/serverConnection/domain/pluginMessages";
 import { send } from "../../network/serverConnection/connection/send";
+import {
+    AnimSpeed,
+    CARD_ANIM_MS,
+    CARD_DEAL_STEP_MS,
+    CardSlotAnim,
+    FLOWER_REPLANT_MS,
+    FLOWER_STEP_MS,
+    animSpeedLabel,
+    buildWinCardSet,
+    cardToken,
+    computeCardAnimations,
+    ensureCasinoAnimationStyles,
+    nextAnimSpeed,
+} from "./casinoAnimations";
 
 const CHANNEL = "val-gamba";
 const MIN_BET = 500_000;
@@ -75,11 +89,34 @@ function suitInfo(suit: string): { symbol: string; isRed: boolean } {
     }
 }
 
-function CardView({ card, small = false }: { card: Card; small?: boolean }) {
+function cardMotion(anim?: CardSlotAnim, animMs = 280, highlight = false): React.CSSProperties {
+    if (!anim || anim.kind === "none" || animMs <= 0) {
+        return highlight ? { animation: "valWinCardGlow 1.5s ease-in-out infinite" } : {};
+    }
+    const name = anim.kind === "flip" ? "valCardFlip" : "valCardDeal";
+    return {
+        animation: `${name} ${animMs}ms cubic-bezier(0.2, 0.85, 0.25, 1) ${anim.delayMs}ms both${highlight ? ", valWinCardGlow 1.5s ease-in-out infinite" : ""}`,
+    };
+}
+
+function CardView({
+    card,
+    small = false,
+    anim,
+    animMs = 280,
+    highlight = false,
+}: {
+    card: Card;
+    small?: boolean;
+    anim?: CardSlotAnim;
+    animMs?: number;
+    highlight?: boolean;
+}) {
     const hidden = card.rank === "?";
     const { symbol, isRed } = suitInfo(card.suit);
     const w = small ? 38 : 58;
     const h = small ? 54 : 84;
+    const motion = cardMotion(anim, animMs, highlight);
     if (hidden) {
         return (
             <div style={{
@@ -88,6 +125,7 @@ function CardView({ card, small = false }: { card: Card; small?: boolean }) {
                 border: "2px solid #d4af37",
                 display: "flex", alignItems: "center", justifyContent: "center",
                 color: "#d4af37", fontSize: small ? 16 : 22, fontWeight: 700,
+                ...motion,
             }}>✦</div>
         );
     }
@@ -95,15 +133,224 @@ function CardView({ card, small = false }: { card: Card; small?: boolean }) {
         <div style={{
             width: w, height: h, borderRadius: 6,
             background: "linear-gradient(180deg, #fffdf7 0%, #f1e8d6 100%)",
-            border: "2px solid #c9b58a",
+            border: highlight ? "2px solid #ffd966" : "2px solid #c9b58a",
+            boxShadow: highlight ? "0 0 12px rgba(255,217,102,0.85)" : "none",
             display: "flex", flexDirection: "column", justifyContent: "space-between",
             padding: small ? "2px 4px" : "4px 6px",
             color: isRed ? "#c62828" : "#1c1c1c", fontWeight: 700,
             fontSize: small ? 11 : 14,
+            ...motion,
         }}>
             <div>{card.rank}{symbol}</div>
             <div style={{ textAlign: "center", fontSize: small ? 15 : 22 }}>{symbol}</div>
             <div style={{ textAlign: "right" }}>{card.rank}{symbol}</div>
+        </div>
+    );
+}
+
+interface FlowerRoundData {
+    round?: number;
+    playerHand?: { name?: string; flowers?: any[] };
+    houseHand?: { name?: string; flowers?: any[] };
+    challengerHand?: { name?: string; flowers?: any[] };
+    targetHand?: { name?: string; flowers?: any[] };
+    tie?: boolean;
+}
+
+function FlowerRevealPanel({
+    rounds,
+    labelA,
+    labelB,
+    lane,
+    laneBusy,
+    roundsTruncated,
+    finalMessage,
+    animSpeed,
+    revealKey,
+}: {
+    rounds: FlowerRoundData[];
+    labelA: string;
+    labelB: string;
+    lane?: { id: number; label: string } | null;
+    laneBusy?: boolean;
+    roundsTruncated?: boolean;
+    finalMessage: string;
+    animSpeed: AnimSpeed;
+    revealKey: string;
+}) {
+    const totalRounds = rounds.length;
+    const [roundIdx, setRoundIdx] = useState<number>(totalRounds > 0 ? totalRounds - 1 : 0);
+    const [shownA, setShownA] = useState<number>(5);
+    const [shownB, setShownB] = useState<number>(5);
+    const [replanting, setReplanting] = useState<boolean>(false);
+    const [done, setDone] = useState<boolean>(true);
+    const timersRef = useRef<number[]>([]);
+
+    const clearTimers = useCallback(() => {
+        for (const id of timersRef.current) window.clearTimeout(id);
+        timersRef.current = [];
+    }, []);
+
+    const skipReveal = useCallback(() => {
+        clearTimers();
+        setRoundIdx(Math.max(0, totalRounds - 1));
+        setShownA(5);
+        setShownB(5);
+        setReplanting(false);
+        setDone(true);
+    }, [clearTimers, totalRounds]);
+
+    useEffect(() => {
+        clearTimers();
+        if (totalRounds === 0) return;
+        const stepMs = FLOWER_STEP_MS[animSpeed];
+        const replantMs = FLOWER_REPLANT_MS[animSpeed];
+        if (stepMs <= 0) {
+            setRoundIdx(totalRounds - 1);
+            setShownA(5);
+            setShownB(5);
+            setReplanting(false);
+            setDone(true);
+            return;
+        }
+        setRoundIdx(0);
+        setShownA(0);
+        setShownB(0);
+        setReplanting(false);
+        setDone(false);
+
+        let cursorMs = 0;
+        for (let r = 0; r < totalRounds; r++) {
+            const roundRef = r;
+            if (r > 0) {
+                timersRef.current.push(window.setTimeout(() => {
+                    setRoundIdx(roundRef);
+                    setShownA(0);
+                    setShownB(0);
+                    setReplanting(false);
+                }, cursorMs));
+            }
+            for (let f = 0; f < 5; f++) {
+                const count = f + 1;
+                cursorMs += stepMs;
+                timersRef.current.push(window.setTimeout(() => {
+                    setRoundIdx(roundRef);
+                    setShownA(count);
+                }, cursorMs));
+                cursorMs += Math.round(stepMs * 0.6);
+                timersRef.current.push(window.setTimeout(() => {
+                    setRoundIdx(roundRef);
+                    setShownB(count);
+                }, cursorMs));
+            }
+            if (r < totalRounds - 1) {
+                cursorMs += 200;
+                timersRef.current.push(window.setTimeout(() => setReplanting(true), cursorMs));
+                cursorMs += replantMs;
+            }
+        }
+        cursorMs += 180;
+        timersRef.current.push(window.setTimeout(() => {
+            setReplanting(false);
+            setDone(true);
+        }, cursorMs));
+
+        return clearTimers;
+    }, [revealKey, totalRounds, animSpeed, clearTimers]);
+
+    if (totalRounds === 0) return null;
+    const cur = rounds[Math.min(roundIdx, totalRounds - 1)];
+    const handA = cur.playerHand || cur.challengerHand;
+    const handB = cur.houseHand || cur.targetHand;
+    const flowersA = (handA?.flowers || []).slice(0, shownA);
+    const flowersB = (handB?.flowers || []).slice(0, shownB);
+
+    const renderFlowerChip = (f: any, i: number) => {
+        const special = f.id === "BLACK_FLOWERS" || f.id === "WHITE_FLOWERS";
+        const lightBg = f.id === "WHITE_FLOWERS" || f.id === "YELLOW_FLOWERS";
+        return (
+            <span
+                key={`${roundIdx}-${i}-${f.id}`}
+                style={{
+                    padding: "5px 10px",
+                    borderRadius: 6,
+                    background: f.color || "#444",
+                    color: lightBg ? "#111" : "#fff",
+                    border: special ? "2px solid #ffd966" : "1px solid rgba(255,255,255,0.2)",
+                    boxShadow: special ? "0 0 10px rgba(255,217,102,0.75)" : "none",
+                    fontWeight: 700,
+                    fontSize: 12,
+                    animation: animSpeed !== "instant" ? "valFlowerBloom 260ms ease-out both" : "none",
+                }}
+            >
+                {special ? "★ " : ""}{f.label}
+            </span>
+        );
+    };
+
+    return (
+        <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 10 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, fontSize: 12 }}>
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                    {lane ? (
+                        <span style={{ padding: "2px 8px", borderRadius: 999, background: "rgba(0,0,0,0.4)", border: "1px solid #8a6d3b", color: "#ffd966" }}>
+                            ✿ Courtyard Lane {lane.id} ({lane.label})
+                        </span>
+                    ) : laneBusy ? (
+                        <span style={{ padding: "2px 8px", borderRadius: 999, background: "rgba(180,120,20,0.3)", border: "1px solid #d4af37", color: "#ffe082" }}>
+                            All 4 courtyard lanes busy — showing in modal
+                        </span>
+                    ) : null}
+                    {totalRounds > 1 ? (
+                        <span style={{ color: "#cbb790" }}>
+                            Round {Math.min(roundIdx + 1, totalRounds)} / {totalRounds}{roundsTruncated ? " (earlier ties trimmed)" : ""}
+                        </span>
+                    ) : null}
+                </div>
+                {!done ? (
+                    <button
+                        type="button"
+                        onClick={skipReveal}
+                        style={{
+                            padding: "4px 10px", borderRadius: 6,
+                            border: "1px solid #ffd966", background: "#4e3914",
+                            color: "#fff3c4", fontSize: 12, fontWeight: 700, cursor: "pointer",
+                        }}
+                    >
+                        Skip Reveal ⏭
+                    </button>
+                ) : null}
+            </div>
+
+            {replanting ? (
+                <div style={{
+                    padding: "6px 10px", borderRadius: 6, textAlign: "center",
+                    background: "rgba(212, 175, 55, 0.25)", border: "1px solid #ffd966",
+                    color: "#fff3c4", fontWeight: 700, fontSize: 13,
+                }}>
+                    Tie! Replanting flowers…
+                </div>
+            ) : null}
+
+            <div>
+                <div style={{ fontSize: 12, color: "#90caf9", marginBottom: 4 }}>
+                    {labelA}: <b>{shownA >= 5 ? (handA?.name || "") : `Planting ${shownA}/5…`}</b>
+                </div>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", minHeight: 28 }}>
+                    {flowersA.map(renderFlowerChip)}
+                </div>
+            </div>
+            <div>
+                <div style={{ fontSize: 12, color: "#ffd966", marginBottom: 4 }}>
+                    {labelB}: <b>{shownB >= 5 ? (handB?.name || "") : `Planting ${shownB}/5…`}</b>
+                </div>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", minHeight: 28 }}>
+                    {flowersB.map(renderFlowerChip)}
+                </div>
+            </div>
+            <div style={{ color: "#ffd966", fontWeight: 700, fontSize: 13 }}>
+                {done ? finalMessage : replanting ? "Tie round — replanting next 5 seeds…" : "Planting Mithril seeds…"}
+            </div>
         </div>
     );
 }
@@ -141,6 +388,30 @@ export function GambaArenaModal() {
     const [challengeData, setChallengeData] = useState<any>(null);
     const [challengeRole, setChallengeRole] = useState<"challenger" | "target">("challenger");
 
+    const [animSpeed, setAnimSpeed] = useState<AnimSpeed>("normal");
+    const animSpeedRef = useRef<AnimSpeed>("normal");
+    useEffect(() => {
+        animSpeedRef.current = animSpeed;
+    }, [animSpeed]);
+    useEffect(() => {
+        ensureCasinoAnimationStyles();
+    }, []);
+
+    // Resync-safe card animation maps for Hold'em and Three Card Poker
+    const holdemSeenRef = useRef<Map<string, string>>(new Map());
+    const holdemSeqRef = useRef<number>(0);
+    const holdemHandNumRef = useRef<number>(-1);
+    const [holdemAnims, setHoldemAnims] = useState<Map<string, CardSlotAnim>>(new Map());
+    const [potPulseKey, setPotPulseKey] = useState<number>(0);
+    const prevPotRef = useRef<number>(0);
+
+    const tcpSeenRef = useRef<Map<string, string>>(new Map());
+    const tcpSeqRef = useRef<number>(0);
+    const tcpPhaseRef = useRef<string>("");
+    const [tcpAnims, setTcpAnims] = useState<Map<string, CardSlotAnim>>(new Map());
+
+    const [fpRevealSeq, setFpRevealSeq] = useState<number>(0);
+
     const close = useCallback(() => {
         setGame(null);
         setError(null);
@@ -177,17 +448,71 @@ export function GambaArenaModal() {
 
             if (d.game === "holdem") {
                 setGame("holdem");
-                if (d.state) setHoldemState(d.state);
+                if (d.state) {
+                    const hs = d.state;
+                    const handNum = Number(hs.handNumber || 0);
+                    const nextCards: Array<{ key: string; token: string }> = [];
+                    (hs.community || []).forEach((c: Card, i: number) => {
+                        nextCards.push({ key: `c-${i}`, token: cardToken(c) });
+                    });
+                    (hs.seats || []).forEach((s: any) => {
+                        if (!s.occupied) return;
+                        (s.holeCards || []).forEach((c: Card, ci: number) => {
+                            nextCards.push({ key: `s-${s.index}-${ci}`, token: cardToken(c) });
+                        });
+                    });
+                    const resetSeen = handNum !== holdemHandNumRef.current || nextCards.length === 0;
+                    holdemHandNumRef.current = handNum;
+                    const diff = computeCardAnimations(
+                        resetSeen ? new Map<string, string>() : holdemSeenRef.current,
+                        nextCards,
+                        CARD_DEAL_STEP_MS[animSpeedRef.current],
+                        holdemSeqRef.current,
+                    );
+                    holdemSeenRef.current = diff.nextSeen;
+                    holdemSeqRef.current = diff.nextSeq;
+                    setHoldemAnims(diff.anims);
+
+                    const nextPot = Number(hs.pot || 0);
+                    if (nextPot > prevPotRef.current) setPotPulseKey((k) => k + 1);
+                    prevPotRef.current = nextPot;
+
+                    setHoldemState(hs);
+                }
             } else if (d.game === "threecard") {
                 setGame("threecard");
-                if (d.state) setTcpState(d.state);
+                if (d.state) {
+                    const ts = d.state;
+                    const nextCards: Array<{ key: string; token: string }> = [];
+                    (ts.dealerHand || []).forEach((c: Card, i: number) => {
+                        nextCards.push({ key: `d-${i}`, token: cardToken(c) });
+                    });
+                    (ts.playerHand || []).forEach((c: Card, i: number) => {
+                        nextCards.push({ key: `p-${i}`, token: cardToken(c) });
+                    });
+                    const isNewDeal = ts.phase === "decision" && tcpPhaseRef.current !== "decision";
+                    tcpPhaseRef.current = String(ts.phase || "");
+                    const diff = computeCardAnimations(
+                        isNewDeal || nextCards.length === 0 ? new Map<string, string>() : tcpSeenRef.current,
+                        nextCards,
+                        CARD_DEAL_STEP_MS[animSpeedRef.current],
+                        tcpSeqRef.current,
+                    );
+                    tcpSeenRef.current = diff.nextSeen;
+                    tcpSeqRef.current = diff.nextSeq;
+                    setTcpAnims(diff.anims);
+                    setTcpState(ts);
+                }
             } else if (d.game === "dice") {
                 setGame("dice");
                 if (d.state) setDiceState(d.state);
             } else if (d.game === "flower_poker") {
                 setGame("flower_poker");
                 if (typeof d.seeds === "number") setFpSeeds(d.seeds);
-                if (d.state) setFpState(d.state);
+                if (d.state) {
+                    if (d.state.lastRound) setFpRevealSeq((n) => n + 1);
+                    setFpState(d.state);
+                }
             } else if (d.game === "challenge_setup") {
                 setGame("challenge_setup");
                 setChallengeTarget(String(d.targetName || ""));
@@ -202,6 +527,30 @@ export function GambaArenaModal() {
         });
         return unsub;
     }, []);
+
+    const holdemWinSet = useMemo(() => {
+        if (!holdemState?.winners || !Array.isArray(holdemState.winners)) return new Set<string>();
+        const cards: Card[] = [];
+        for (const w of holdemState.winners) {
+            if (Array.isArray(w.winningCards)) cards.push(...w.winningCards);
+        }
+        return buildWinCardSet(cards);
+    }, [holdemState]);
+
+    const holdemWinnerSeats = useMemo(() => {
+        const set = new Set<number>();
+        if (Array.isArray(holdemState?.winners)) {
+            for (const w of holdemState.winners) {
+                if (typeof w.seat === "number") set.add(w.seat);
+            }
+        }
+        return set;
+    }, [holdemState]);
+
+    const tcpWinSet = useMemo(() => {
+        if (tcpState?.phase !== "settled" || !Array.isArray(tcpState?.winningCards)) return new Set<string>();
+        return buildWinCardSet(tcpState.winningCards);
+    }, [tcpState]);
 
     if (!game) return null;
 
@@ -283,7 +632,19 @@ export function GambaArenaModal() {
                         <div style={{ fontSize: 19, color: "#ffd966", fontWeight: 700 }}>{titleMap[game] || "Emir's Arena Casino"}</div>
                         <div style={{ fontSize: 11, color: "#cbb790" }}>500K GP min · 1B GP max · Server-side crypto RNG · Platinum token & bank overflow safe</div>
                     </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        <button
+                            type="button"
+                            onClick={() => setAnimSpeed((s) => nextAnimSpeed(s))}
+                            title="Cycle animation speed (Normal / Fast / Instant)"
+                            style={{
+                                padding: "5px 9px", borderRadius: 6,
+                                border: "1px solid #8a6d3b", background: "#251c12",
+                                color: "#ffd966", fontSize: 11, fontWeight: 700, cursor: "pointer",
+                            }}
+                        >
+                            {animSpeedLabel(animSpeed)}
+                        </button>
                         <div style={{ textAlign: "right", fontSize: 12 }}>
                             <div style={{ color: "#ffd966", fontWeight: 700 }}>Balance: {fmtGp(balance.totalGp)} GP</div>
                             <div style={{ fontSize: 11, color: "#b7a685" }}>Coins: {fmtGp(balance.coins)} · Plat: {balance.platinum.toLocaleString("en-US")}</div>
@@ -310,46 +671,111 @@ export function GambaArenaModal() {
                                 background: "radial-gradient(ellipse at center, #145a32 0%, #0b3b20 100%)",
                                 border: "2px solid #8a6d3b", borderRadius: 10, padding: 14,
                             }}>
-                                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 10 }}>
+                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 13, marginBottom: 10 }}>
                                     <span>Blinds: <b>{fmtGp(holdemState.smallBlind)} / {fmtGp(holdemState.bigBlind)}</b></span>
-                                    <span style={{ color: "#ffd966", fontWeight: 700 }}>Pot: {fmtGp(holdemState.pot)} GP</span>
+                                    <span
+                                        key={`pot-${potPulseKey}`}
+                                        style={{
+                                            padding: "3px 12px", borderRadius: 999,
+                                            background: "linear-gradient(180deg, #6e4e18 0%, #3d2a0c 100%)",
+                                            border: "1px solid #ffd966", color: "#fff3c4", fontWeight: 700,
+                                            animation: animSpeed !== "instant" && potPulseKey > 0 ? "valPotPulse 340ms ease-out" : "none",
+                                        }}
+                                    >
+                                        🪙 Pot: {fmtGp(holdemState.pot)} GP
+                                    </span>
                                     <span>Phase: <b>{String(holdemState.phase || "").toUpperCase()}</b></span>
                                 </div>
+                                {holdemState.phase === "showdown" && Array.isArray(holdemState.winners) && holdemState.winners.length > 0 ? (
+                                    <div
+                                        key={`win-${holdemState.handNumber}`}
+                                        style={{
+                                            marginBottom: 10, padding: "6px 12px", borderRadius: 8, textAlign: "center",
+                                            background: "rgba(46, 125, 50, 0.45)", border: "1px solid #7CFC8A",
+                                            color: "#e8ffea", fontWeight: 700, fontSize: 13,
+                                            animation: animSpeed !== "instant" ? "valPotToWinner 420ms ease-out" : "none",
+                                        }}
+                                    >
+                                        🏆 Pot → {holdemState.winners.map((w: any) => `${w.name} (+${fmtGp(w.amount)} GP${w.handName ? ` · ${w.handName}` : ""})`).join(" & ")}
+                                    </div>
+                                ) : null}
                                 <div style={{ display: "flex", justifyContent: "center", gap: 8, minHeight: 88, alignItems: "center", marginBottom: 12 }}>
                                     {(holdemState.community || []).length === 0
                                         ? <span style={{ color: "#a5c4a8", fontSize: 13 }}>Community cards will appear here</span>
-                                        : holdemState.community.map((c: Card, i: number) => <CardView key={i} card={c} />)}
+                                        : holdemState.community.map((c: Card, i: number) => {
+                                            const k = `c-${i}`;
+                                            const anim = holdemAnims.get(k);
+                                            return (
+                                                <CardView
+                                                    key={`${k}-${anim?.seq ?? 0}`}
+                                                    card={c}
+                                                    anim={anim}
+                                                    animMs={CARD_ANIM_MS[animSpeed]}
+                                                    highlight={holdemWinSet.has(cardToken(c))}
+                                                />
+                                            );
+                                        })}
                                 </div>
                                 <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
-                                    {(holdemState.seats || []).map((s: any) => (
-                                        <div key={s.index} style={{
-                                            padding: 8, borderRadius: 8,
-                                            border: s.active ? "2px solid #ffd966" : s.isYou ? "2px solid #64b5f6" : "1px solid #594526",
-                                            background: s.occupied ? "rgba(0,0,0,0.35)" : "rgba(0,0,0,0.18)",
-                                            minHeight: 92,
-                                        }}>
-                                            {!s.occupied ? (
-                                                <div style={{ textAlign: "center", color: "#8a7a5a", fontSize: 12, paddingTop: 18 }}>
-                                                    Seat {s.index + 1} (Empty)
-                                                </div>
-                                            ) : (
-                                                <>
-                                                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
-                                                        <b style={{ color: s.isYou ? "#90caf9" : "#ffd966" }}>
-                                                            {s.name}{s.isDealer ? " [D]" : ""}{s.isSb ? " [SB]" : ""}{s.isBb ? " [BB]" : ""}
-                                                        </b>
-                                                        <span>{fmtGp(s.stack)}</span>
+                                    {(holdemState.seats || []).map((s: any) => {
+                                        const isWinner = holdemState.phase === "showdown" && holdemWinnerSeats.has(s.index);
+                                        return (
+                                            <div key={s.index} style={{
+                                                padding: 8, borderRadius: 8,
+                                                border: isWinner ? "2px solid #7CFC8A" : s.active ? "2px solid #ffd966" : s.isYou ? "2px solid #64b5f6" : "1px solid #594526",
+                                                boxShadow: isWinner ? "0 0 12px rgba(124,252,138,0.55)" : "none",
+                                                background: isWinner ? "rgba(30, 85, 45, 0.45)" : s.occupied ? "rgba(0,0,0,0.35)" : "rgba(0,0,0,0.18)",
+                                                minHeight: 92,
+                                            }}>
+                                                {!s.occupied ? (
+                                                    <div style={{ textAlign: "center", color: "#8a7a5a", fontSize: 12, paddingTop: 18 }}>
+                                                        Seat {s.index + 1} (Empty)
                                                     </div>
-                                                    <div style={{ display: "flex", gap: 4, marginTop: 6 }}>
-                                                        {(s.holeCards || []).map((c: Card, ci: number) => <CardView key={ci} card={c} small />)}
-                                                    </div>
-                                                    <div style={{ fontSize: 11, color: s.folded ? "#e57373" : "#cbb790", marginTop: 4 }}>
-                                                        {s.lastAction || (s.folded ? "Folded" : "")} {s.streetBet > 0 ? `· Bet ${fmtGp(s.streetBet)}` : ""}
-                                                    </div>
-                                                </>
-                                            )}
-                                        </div>
-                                    ))}
+                                                ) : (
+                                                    <>
+                                                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
+                                                            <b style={{ color: isWinner ? "#7CFC8A" : s.isYou ? "#90caf9" : "#ffd966" }}>
+                                                                {isWinner ? "🏆 " : ""}{s.name}{s.isDealer ? " [D]" : ""}{s.isSb ? " [SB]" : ""}{s.isBb ? " [BB]" : ""}
+                                                            </b>
+                                                            <span>{fmtGp(s.stack)}</span>
+                                                        </div>
+                                                        <div style={{ display: "flex", gap: 4, marginTop: 6 }}>
+                                                            {(s.holeCards || []).map((c: Card, ci: number) => {
+                                                                const k = `s-${s.index}-${ci}`;
+                                                                const anim = holdemAnims.get(k);
+                                                                return (
+                                                                    <CardView
+                                                                        key={`${k}-${anim?.seq ?? 0}`}
+                                                                        card={c}
+                                                                        small
+                                                                        anim={anim}
+                                                                        animMs={CARD_ANIM_MS[animSpeed]}
+                                                                        highlight={isWinner && holdemWinSet.has(cardToken(c))}
+                                                                    />
+                                                                );
+                                                            })}
+                                                        </div>
+                                                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 11, color: s.folded ? "#e57373" : "#cbb790", marginTop: 4 }}>
+                                                            <span>{s.lastAction || (s.folded ? "Folded" : "")}</span>
+                                                            {s.streetBet > 0 ? (
+                                                                <span
+                                                                    key={`sb-${s.index}-${s.streetBet}`}
+                                                                    style={{
+                                                                        padding: "1px 6px", borderRadius: 999,
+                                                                        background: "rgba(184,134,11,0.45)", border: "1px solid #ffd966",
+                                                                        color: "#fff3c4", fontWeight: 700,
+                                                                        animation: animSpeed !== "instant" ? "valChipToPot 280ms ease-out" : "none",
+                                                                    }}
+                                                                >
+                                                                    🪙 {fmtGp(s.streetBet)}
+                                                                </span>
+                                                            ) : null}
+                                                        </div>
+                                                    </>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
                                 </div>
                                 <div style={{ marginTop: 10, fontSize: 13, color: "#ffd966", textAlign: "center" }}>{holdemState.message}</div>
                             </div>
@@ -402,17 +828,67 @@ export function GambaArenaModal() {
                                 <div style={{ fontSize: 12, color: "#cbb790", marginBottom: 8 }}>
                                     Dealer qualifies with Queen-high+ · Ante Bonus: Straight 1:1, Trips 4:1, Straight Flush 5:1 · Pair Plus: Pair 1:1, Flush 3:1, Straight 6:1, Trips 30:1, SF 40:1
                                 </div>
+                                <div style={{ display: "flex", justifyContent: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+                                    {tcpState.ante > 0 ? (
+                                        <span style={{ padding: "2px 9px", borderRadius: 999, background: "rgba(184,134,11,0.45)", border: "1px solid #ffd966", color: "#fff3c4", fontSize: 11, fontWeight: 700, animation: animSpeed !== "instant" ? "valChipToPot 280ms ease-out" : "none" }}>
+                                            🪙 Ante: {fmtGp(tcpState.ante)}
+                                        </span>
+                                    ) : null}
+                                    {tcpState.pairPlus > 0 ? (
+                                        <span style={{ padding: "2px 9px", borderRadius: 999, background: "rgba(142,36,170,0.45)", border: "1px solid #ce93d8", color: "#f3e5f5", fontSize: 11, fontWeight: 700, animation: animSpeed !== "instant" ? "valChipToPot 280ms ease-out" : "none" }}>
+                                            🪙 Pair Plus: {fmtGp(tcpState.pairPlus)}
+                                        </span>
+                                    ) : null}
+                                    {tcpState.playBet > 0 ? (
+                                        <span style={{ padding: "2px 9px", borderRadius: 999, background: "rgba(46,125,50,0.45)", border: "1px solid #7CFC8A", color: "#e8ffea", fontSize: 11, fontWeight: 700, animation: animSpeed !== "instant" ? "valChipToPot 280ms ease-out" : "none" }}>
+                                            🪙 Play: {fmtGp(tcpState.playBet)}
+                                        </span>
+                                    ) : null}
+                                    {tcpState.phase === "settled" && tcpState.payout > 0 ? (
+                                        <span style={{ padding: "2px 9px", borderRadius: 999, background: "rgba(46,125,50,0.65)", border: "1px solid #7CFC8A", color: "#e8ffea", fontSize: 11, fontWeight: 700, animation: animSpeed !== "instant" ? "valPotToWinner 380ms ease-out" : "none" }}>
+                                            🏆 Payout: +{fmtGp(tcpState.payout)} GP
+                                        </span>
+                                    ) : null}
+                                </div>
                                 <div style={{ display: "flex", justifyContent: "space-around", flexWrap: "wrap", gap: 16, margin: "12px 0" }}>
                                     <div>
-                                        <div style={{ fontSize: 13, color: "#ffd966", marginBottom: 6 }}>Dealer {tcpState.dealerEval ? `(${tcpState.dealerEval.name})` : ""}</div>
+                                        <div style={{ fontSize: 13, color: tcpState.winningSide === "dealer" ? "#ff8a80" : "#ffd966", marginBottom: 6 }}>
+                                            Dealer {tcpState.dealerEval ? `(${tcpState.dealerEval.name})` : ""}
+                                        </div>
                                         <div style={{ display: "flex", gap: 6 }}>
-                                            {(tcpState.dealerHand || []).map((c: Card, i: number) => <CardView key={i} card={c} />)}
+                                            {(tcpState.dealerHand || []).map((c: Card, i: number) => {
+                                                const k = `d-${i}`;
+                                                const anim = tcpAnims.get(k);
+                                                return (
+                                                    <CardView
+                                                        key={`${k}-${anim?.seq ?? 0}`}
+                                                        card={c}
+                                                        anim={anim}
+                                                        animMs={CARD_ANIM_MS[animSpeed]}
+                                                        highlight={tcpState.winningSide === "dealer" && tcpWinSet.has(cardToken(c))}
+                                                    />
+                                                );
+                                            })}
                                         </div>
                                     </div>
                                     <div>
-                                        <div style={{ fontSize: 13, color: "#90caf9", marginBottom: 6 }}>Your Hand {tcpState.playerEval ? `(${tcpState.playerEval.name})` : ""}</div>
+                                        <div style={{ fontSize: 13, color: tcpState.winningSide === "player" ? "#7CFC8A" : "#90caf9", marginBottom: 6 }}>
+                                            Your Hand {tcpState.playerEval ? `(${tcpState.playerEval.name})` : ""}
+                                        </div>
                                         <div style={{ display: "flex", gap: 6 }}>
-                                            {(tcpState.playerHand || []).map((c: Card, i: number) => <CardView key={i} card={c} />)}
+                                            {(tcpState.playerHand || []).map((c: Card, i: number) => {
+                                                const k = `p-${i}`;
+                                                const anim = tcpAnims.get(k);
+                                                return (
+                                                    <CardView
+                                                        key={`${k}-${anim?.seq ?? 0}`}
+                                                        card={c}
+                                                        anim={anim}
+                                                        animMs={CARD_ANIM_MS[animSpeed]}
+                                                        highlight={tcpState.winningSide === "player" && tcpWinSet.has(cardToken(c))}
+                                                    />
+                                                );
+                                            })}
                                         </div>
                                     </div>
                                 </div>
@@ -485,26 +961,20 @@ export function GambaArenaModal() {
                                     Mithril Seeds in inventory: <b style={{ color: "#ffd966" }}>{fpSeeds}</b> (5 required per round · Buy from Casino Cashier in West Wing)
                                 </div>
                                 {fpState.lastRound ? (
-                                    <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 10 }}>
-                                        <div>
-                                            <div style={{ fontSize: 12, color: "#90caf9", marginBottom: 4 }}>Your Flowers: <b>{fpState.lastRound.playerHand?.name}</b></div>
-                                            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                                                {(fpState.lastRound.playerHand?.flowers || []).map((f: any, i: number) => (
-                                                    <span key={i} style={{ padding: "5px 10px", borderRadius: 6, background: f.color || "#444", color: f.id === "WHITE_FLOWERS" || f.id === "YELLOW_FLOWERS" ? "#111" : "#fff", fontWeight: 700, fontSize: 12 }}>{f.label}</span>
-                                                ))}
-                                            </div>
-                                        </div>
-                                        <div>
-                                            <div style={{ fontSize: 12, color: "#ffd966", marginBottom: 4 }}>House Flowers: <b>{fpState.lastRound.houseHand?.name}</b></div>
-                                            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                                                {(fpState.lastRound.houseHand?.flowers || []).map((f: any, i: number) => (
-                                                    <span key={i} style={{ padding: "5px 10px", borderRadius: 6, background: f.color || "#444", color: f.id === "WHITE_FLOWERS" || f.id === "YELLOW_FLOWERS" ? "#111" : "#fff", fontWeight: 700, fontSize: 12 }}>{f.label}</span>
-                                                ))}
-                                            </div>
-                                        </div>
-                                    </div>
-                                ) : null}
-                                <div style={{ color: "#ffd966", fontWeight: 700, fontSize: 13 }}>{fpState.message}</div>
+                                    <FlowerRevealPanel
+                                        rounds={Array.isArray(fpState.lastRound.rounds) && fpState.lastRound.rounds.length > 0 ? fpState.lastRound.rounds : [fpState.lastRound]}
+                                        labelA="Your Flowers"
+                                        labelB="House Flowers"
+                                        lane={fpState.lastRound.lane}
+                                        laneBusy={fpState.lastRound.laneBusy}
+                                        roundsTruncated={fpState.lastRound.roundsTruncated}
+                                        finalMessage={fpState.message}
+                                        animSpeed={animSpeed}
+                                        revealKey={`house-${fpRevealSeq}`}
+                                    />
+                                ) : (
+                                    <div style={{ color: "#ffd966", fontWeight: 700, fontSize: 13 }}>{fpState.message}</div>
+                                )}
                             </div>
                             {betSelector("Flower Poker Wager")}
                             <div style={{ marginTop: 12 }}>
@@ -555,12 +1025,33 @@ export function GambaArenaModal() {
 
                     {/* PVP CHALLENGE RESULT */}
                     {game === "challenge_result" && challengeData?.result ? (
-                        <div style={{ textAlign: "center", padding: 12 }}>
-                            <div style={{ fontSize: 20, color: "#ffd966", fontWeight: 700, marginBottom: 8 }}>
-                                Winner: {challengeData.result.winnerName}
+                        <div style={{ padding: 12 }}>
+                            <div style={{ fontSize: 20, color: "#ffd966", fontWeight: 700, marginBottom: 8, textAlign: "center" }}>
+                                🏆 Winner: {challengeData.result.winnerName}
                             </div>
-                            <div style={{ fontSize: 14, marginBottom: 14 }}>{challengeData.result.message}</div>
-                            <button type="button" onClick={close} style={btnStyle(true, "#b8860b", "#8b6508", "#d4af37")}>Close</button>
+                            {challengeData.game === "flower_poker" && Array.isArray(challengeData.result.rounds) && challengeData.result.rounds.length > 0 ? (
+                                <div style={{
+                                    background: "radial-gradient(ellipse at center, #1b4d2e 0%, #0d2b18 100%)",
+                                    border: "2px solid #8a6d3b", borderRadius: 10, padding: 14, marginBottom: 12,
+                                }}>
+                                    <FlowerRevealPanel
+                                        rounds={challengeData.result.rounds}
+                                        labelA={challengeData.challengerName || "Challenger"}
+                                        labelB={challengeData.targetName || "Opponent"}
+                                        lane={challengeData.result.lane}
+                                        laneBusy={challengeData.result.laneBusy}
+                                        roundsTruncated={challengeData.result.roundsTruncated}
+                                        finalMessage={challengeData.result.message}
+                                        animSpeed={animSpeed}
+                                        revealKey={`pvp-${challengeData.id}`}
+                                    />
+                                </div>
+                            ) : (
+                                <div style={{ fontSize: 14, marginBottom: 14, textAlign: "center" }}>{challengeData.result.message}</div>
+                            )}
+                            <div style={{ textAlign: "center" }}>
+                                <button type="button" onClick={close} style={btnStyle(true, "#b8860b", "#8b6508", "#d4af37")}>Close</button>
+                            </div>
                         </div>
                     ) : null}
                 </div>

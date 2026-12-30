@@ -263,10 +263,27 @@ function serializeTcpSession(session) {
       playPayout: 0,
       anteBonusPayout: 0,
       pairPlusPayout: 0,
+      winningSide: null,
+      winningCards: [],
       message: "Place Ante (500K – 1B GP) and optional Pair Plus, then click Deal.",
     };
   }
   const hideDealer = session.phase === "decision";
+  let winningSide = null;
+  let winningCards = [];
+  if (!hideDealer && session.phase === "settled") {
+    if (session.outcome === "win" || session.outcome === "dealer_no_qualify") {
+      winningSide = "player";
+      winningCards = (session.playerHand || []).map((c) => ({ rank: c.rank, suit: c.suit }));
+    } else if (session.outcome === "lose") {
+      winningSide = "dealer";
+      winningCards = (session.dealerHand || []).map((c) => ({ rank: c.rank, suit: c.suit }));
+    } else if (session.outcome === "push") {
+      winningSide = "push";
+    } else if (session.outcome === "fold") {
+      winningSide = "dealer";
+    }
+  }
   return {
     phase: session.phase,
     ante: session.ante,
@@ -282,6 +299,8 @@ function serializeTcpSession(session) {
     playPayout: session.playPayout,
     anteBonusPayout: session.anteBonusPayout,
     pairPlusPayout: session.pairPlusPayout,
+    winningSide,
+    winningCards,
     message: session.message,
   };
 }
@@ -493,6 +512,7 @@ function newHoldemTable() {
     community: [],
     deck: [],
     pot: 0,
+    lastPotWon: 0,
     currentBet: 0,
     minRaise: BIG_BLIND,
     message: "Take a seat and buy in (500K – 1B GP). 2+ players to start Hold'em!",
@@ -666,6 +686,7 @@ function holdemStartHand(injectedDeck = null) {
   t.winners = [];
   t.community = [];
   t.pot = 0;
+  t.lastPotWon = 0;
   t.currentBet = 0;
   t.minRaise = BIG_BLIND;
   const deck = Array.isArray(injectedDeck)
@@ -743,10 +764,11 @@ function checkSingleSurvivor(t) {
     const winner = t.seats[winIdx];
     const won = t.pot;
     winner.stack += won;
+    t.lastPotWon = won;
     t.pot = 0;
     t.activeSeat = -1;
     t.phase = "showdown";
-    t.winners = [{ seat: winIdx, name: winner.name, amount: won, handName: "Opponents folded" }];
+    t.winners = [{ seat: winIdx, name: winner.name, amount: won, handName: "Opponents folded", winningCards: [] }];
     t.message = `${winner.name} wins ${Currency.fmtGp(won)} GP (everyone else folded).`;
     cleanupLeavingSeats(t);
     return true;
@@ -863,14 +885,20 @@ function resolveShowdown(t) {
   }
 
   const winners = [];
+  let totalAwarded = 0;
   for (const [seatIdx, amount] of wonBySeat.entries()) {
     const s = t.seats[seatIdx];
     if (s) {
       s.stack += amount;
+      totalAwarded += amount;
       const ev = evals.get(seatIdx);
-      winners.push({ seat: seatIdx, name: s.name, amount, handName: ev ? ev.name : "" });
+      const winningCards = ev && Array.isArray(ev.bestFive)
+        ? ev.bestFive.map((c) => ({ rank: c.rank, suit: c.suit }))
+        : [];
+      winners.push({ seat: seatIdx, name: s.name, amount, handName: ev ? ev.name : "", winningCards });
     }
   }
+  t.lastPotWon = totalAwarded;
   t.pot = 0;
   t.winners = winners;
   t.message = winners.length > 0
@@ -1085,6 +1113,7 @@ function serializeHoldemFor(player) {
     smallBlind: SMALL_BLIND,
     bigBlind: BIG_BLIND,
     pot: t.pot,
+    lastPotWon: t.lastPotWon || 0,
     currentBet: t.currentBet,
     minRaiseTo: t.currentBet + t.minRaise,
     community: t.community,
