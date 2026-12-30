@@ -22,6 +22,7 @@ export function playerInterpolation(
         return sequenceInterpolation(
             client.seqTypeLoader.load(id), index, state.frameCycle,
             client.seqFrameLoader, isAction ? "action" : "movement", state.loopCounter,
+            client.playerEcs.getRenderFraction(),
         );
     };
     const base = sample(seqId, frame, false);

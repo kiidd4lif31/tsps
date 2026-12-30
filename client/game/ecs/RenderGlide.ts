@@ -13,6 +13,26 @@
 /** The fastest step is 16 units a cycle (running). A larger jump is a teleport: not glided. */
 export const MAX_GLIDE_UNITS = 64;
 
+/** Largest per-cycle yaw turn (OSRS 0..2047 units) that glides; larger jumps are snaps. */
+export const MAX_GLIDE_YAW = 256;
+
+/** Shortest-arc signed delta in OSRS yaw units (-1024..1023), mod 2048. */
+export function shortestYawDelta(from: number, to: number): number {
+    let delta = ((to | 0) - (from | 0)) & 2047;
+    if (delta >= 1024) delta -= 2048;
+    return delta;
+}
+
+/** Drawn yaw between `from` and `to` along the shortest arc (0..2047). */
+export function glideYaw(from: number, to: number, fraction: number): number {
+    const target = (to | 0) & 2047;
+    if (fraction >= 1) return target;
+    const delta = shortestYawDelta(from, target);
+    if (delta === 0 || delta > MAX_GLIDE_YAW || delta < -MAX_GLIDE_YAW) return target;
+    const f = Math.max(0, fraction);
+    return ((from | 0) + Math.trunc(delta * f)) & 2047;
+}
+
 /** What to add to the current coordinate to get the drawn one. */
 export function glideOffset(from: number, to: number, fraction: number): number {
     if (fraction >= 1) return 0;

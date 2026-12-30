@@ -1,4 +1,4 @@
-import { glideOffset } from "./RenderGlide";
+import { glideOffset, glideYaw } from "./RenderGlide";
 import type { ActorMutation } from "./ActorMutation";
 // Minimal specialized ECS for NPCs using a dense id space and typed arrays.
 // Focused on providing fast, GC-light storage for per-frame render data.
@@ -64,6 +64,8 @@ export class NpcEcs {
     private cycleEndY: Int32Array;
     private glideFromX: Int32Array;
     private glideFromY: Int32Array;
+    private cycleEndRot: Uint16Array;
+    private glideFromRot: Uint16Array;
     private renderFraction = 1;
     private level: Uint8Array; // 0..3
     private rotation: Uint16Array; // 0..2047
@@ -168,6 +170,8 @@ export class NpcEcs {
         this.cycleEndY = new Int32Array(this.capacity);
         this.glideFromX = new Int32Array(this.capacity);
         this.glideFromY = new Int32Array(this.capacity);
+        this.cycleEndRot = new Uint16Array(this.capacity);
+        this.glideFromRot = new Uint16Array(this.capacity);
         this.level = new Uint8Array(this.capacity);
         this.rotation = new Uint16Array(this.capacity);
         this.npcTypeId = new Int32Array(this.capacity);
@@ -251,6 +255,8 @@ export class NpcEcs {
         this.cycleEndY = grow(this.cycleEndY, newCap);
         this.glideFromX = grow(this.glideFromX, newCap);
         this.glideFromY = grow(this.glideFromY, newCap);
+        this.cycleEndRot = grow(this.cycleEndRot, newCap);
+        this.glideFromRot = grow(this.glideFromRot, newCap);
         this.level = grow(this.level, newCap);
         this.rotation = grow(this.rotation, newCap);
         this.npcTypeId = grow(this.npcTypeId, newCap);
@@ -405,6 +411,7 @@ export class NpcEcs {
         this.serverPathLen[id] = 0;
         this.cycleEndX[id] = this.glideFromX[id] = this.cycleWorldX(id);
         this.cycleEndY[id] = this.glideFromY[id] = this.cycleWorldY(id);
+        this.cycleEndRot[id] = this.glideFromRot[id] = (rotation | 0) & 2047;
         this.targetX[id] = x | 0;
         this.targetY[id] = y | 0;
         this.targetRot[id] = rotation | 0;
@@ -526,6 +533,7 @@ export class NpcEcs {
         if (now >= end) {
             this.setXY(id, toX, toY);
             this.rotation[id] = this.exactRot[id];
+            this.cycleEndRot[id] = this.glideFromRot[id] = this.exactRot[id];
             this.exactActive[id] = 0;
             return;
         }
@@ -544,6 +552,7 @@ export class NpcEcs {
             Math.trunc((elapsed * toY + fromY * (total - elapsed)) / total),
         );
         this.rotation[id] = this.exactRot[id];
+        this.cycleEndRot[id] = this.glideFromRot[id] = this.exactRot[id];
     }
 
     destroyNpcsForMap(mapX: number, mapY: number, keepServerNpcs = false): void {
@@ -680,6 +689,9 @@ export class NpcEcs {
     setRenderFraction(fraction: number): void {
         this.renderFraction = fraction >= 0 && fraction < 1 ? fraction : 1;
     }
+    getRenderFraction(): number {
+        return this.renderFraction;
+    }
     private cycleWorldX(id: number): number {
         return (((this.getMapX(id) | 0) << 13) + (this.x[id] | 0)) | 0;
     }
@@ -704,7 +716,8 @@ export class NpcEcs {
         this.worldViewId[id] = viewId | 0;
     }
     getRotation(id: number): number {
-        return this.rotation[id] | 0;
+        const rot = this.rotation[id] | 0;
+        return this.renderFraction < 1 ? glideYaw(this.glideFromRot[id], rot, this.renderFraction) : rot;
     }
     getNpcTypeId(id: number): number {
         return this.npcTypeId[id] | 0;
@@ -1073,6 +1086,8 @@ export class NpcEcs {
                 this.glideFromY[id] = this.cycleEndY[id];
                 this.cycleEndX[id] = this.cycleWorldX(id);
                 this.cycleEndY[id] = this.cycleWorldY(id);
+                this.glideFromRot[id] = this.cycleEndRot[id];
+                this.cycleEndRot[id] = this.rotation[id];
             }
         }
     }
@@ -1108,6 +1123,12 @@ export class NpcEcs {
     }
     setRotation(id: number, rot: number): void {
         this.rotation[id] = (rot | 0) & 2047;
+    }
+    setRotationImmediate(id: number, rot: number): void {
+        const r = (rot | 0) & 2047;
+        this.rotation[id] = r;
+        this.cycleEndRot[id] = r;
+        this.glideFromRot[id] = r;
     }
     setWalking(id: number, walking: boolean): void {
         this.useWalkAnim[id] = walking ? 1 : 0;

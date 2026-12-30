@@ -29,6 +29,7 @@ export function npcInterpolation(
             isAction ? ecs.getAnimTick(id) : ecs.getMovementAnimTick(id), client.seqFrameLoader,
             isAction ? "action" : "movement",
             isAction ? ecs.getLoopCount(id) : ecs.getMovementLoopCount(id),
+            ecs.getRenderFraction(),
         );
     };
     const base = sample(seqId, frame, action);

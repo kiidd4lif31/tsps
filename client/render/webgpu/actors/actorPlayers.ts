@@ -2,7 +2,7 @@ import { getModelGearTextures } from "../../../custom/items/GearVisualRuntime";
 import { isGearTextureId } from "../../../custom/items/GearVisualRegistry";
 import { packedActorBounds, type ActorBounds } from "../../ActorVisibility";
 import { playerInterpolation } from "../../player/PlayerInterpolation";
-import { applyInterpolatedFrames, interpolationFrame, interpolationKey, type ActorInterpolation } from "../../../rs/model/seq/FrameInterpolation";
+import { applyInterpolatedFrames, interpolationFrame, interpolationKey, skeletalSampleFrame, type ActorInterpolation } from "../../../rs/model/seq/FrameInterpolation";
 import type { OsrsClient } from "../../../game/OsrsClient";
 import { withActionSeqHandItems } from "../../../rs/config/player/Equipment";
 import type { PlayerAppearance } from "../../../rs/config/player/PlayerAppearance";
@@ -511,8 +511,8 @@ export class PlayerPoseGeometry {
             const skeletal = this.client.skeletalSeqLoader?.load(seqType.skeletalId);
             if (!skeletal) return false;
             const duration = this.effectiveSkeletalDuration(seqType, seqId | 0);
-            const local = Math.max(0, frameIdx | 0) % Math.max(1, duration | 0);
-            model.animateSkeletal(skeletal, local | 0);
+            const sample = skeletalSampleFrame(frameIdx, duration, interpolation?.base);
+            model.animateSkeletal(skeletal, sample);
             return true;
         }
 
@@ -560,8 +560,7 @@ export class PlayerPoseGeometry {
             if (!baseSkeletal) return false;
 
             const baseDuration = this.effectiveSkeletalDuration(baseType, baseSeqId | 0);
-            const baseAnimFrame =
-                Math.max(0, baseFrameIdx | 0) % Math.max(1, baseDuration | 0);
+            const baseAnimFrame = skeletalSampleFrame(baseFrameIdx, baseDuration, interpolation?.base);
 
             if (overlayCached) {
                 if (!Array.isArray(baseType?.skeletalMasks)) {
@@ -574,8 +573,7 @@ export class PlayerPoseGeometry {
                     return false;
                 }
                 const overlayDuration = this.effectiveSkeletalDuration(overlayType, overlaySeqId | 0);
-                const overlayAnimFrame =
-                    Math.max(0, overlayFrameIdx | 0) % Math.max(1, overlayDuration | 0);
+                const overlayAnimFrame = skeletalSampleFrame(overlayFrameIdx, overlayDuration, interpolation?.overlay);
                 model.animateSkeletalComposite(baseSkeletal, baseAnimFrame, {
                     masks: baseType.skeletalMasks,
                     overlay: { seq: overlaySkeletal, frame: overlayAnimFrame } as any,
@@ -627,8 +625,7 @@ export class PlayerPoseGeometry {
                 return false;
             }
             const overlayDuration = this.effectiveSkeletalDuration(overlayType, overlaySeqId | 0);
-            const overlayAnimFrame =
-                Math.max(0, overlayFrameIdx | 0) % Math.max(1, overlayDuration | 0);
+            const overlayAnimFrame = skeletalSampleFrame(overlayFrameIdx, overlayDuration, interpolation?.overlay);
             model.animateSkeletal(overlaySkeletal, overlayAnimFrame, {
                 masks: Array.isArray(baseType?.skeletalMasks) ? baseType.skeletalMasks : undefined,
                 maskMatch: true,

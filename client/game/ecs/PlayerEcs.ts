@@ -1,4 +1,4 @@
-import { glideOffset } from "./RenderGlide";
+import { glideOffset, glideYaw } from "./RenderGlide";
 import type { ActorMutation } from "./ActorMutation";
 import { PlayerAppearance } from "../../rs/config/player/PlayerAppearance";
 import type { SeqTypeLoader } from "../../rs/config/seqtype/SeqTypeLoader";
@@ -61,6 +61,8 @@ export class PlayerEcs {
     private cycleEndY!: Int32Array;
     private glideFromX!: Int32Array;
     private glideFromY!: Int32Array;
+    private cycleEndRot!: Uint16Array;
+    private glideFromRot!: Uint16Array;
     private renderFraction = 1;
     private level!: Uint8Array;
     private rotation!: Uint16Array; // 0..2047
@@ -323,6 +325,7 @@ export class PlayerEcs {
         this.prevY[index] = 0;
         this.cycleEndX[index] = this.cycleEndY[index] = 0;
         this.glideFromX[index] = this.glideFromY[index] = 0;
+        this.cycleEndRot[index] = this.glideFromRot[index] = 0;
         this.level[index] = 0;
         this.modelHeightOverrides.delete(index);
         this.animatedHeights.delete(index);
@@ -484,6 +487,8 @@ export class PlayerEcs {
         this.cycleEndY = grow(this.cycleEndY, Int32Array);
         this.glideFromX = grow(this.glideFromX, Int32Array);
         this.glideFromY = grow(this.glideFromY, Int32Array);
+        this.cycleEndRot = grow(this.cycleEndRot, Uint16Array);
+        this.glideFromRot = grow(this.glideFromRot, Uint16Array);
         this.level = grow(this.level, Uint8Array);
         this.rotation = grow(this.rotation, Uint16Array);
         this.targetRot = grow(this.targetRot, Uint16Array);
@@ -678,6 +683,9 @@ export class PlayerEcs {
     setRenderFraction(fraction: number): void {
         this.renderFraction = fraction >= 0 && fraction < 1 ? fraction : 1;
     }
+    getRenderFraction(): number {
+        return this.renderFraction;
+    }
     getPrevX(i: number): number {
         return this.prevX[i] | 0;
     }
@@ -701,7 +709,8 @@ export class PlayerEcs {
         if (this.occPlane) this.occPlane[i] = v & 255;
     }
     getRotation(i: number): number {
-        return this.rotation[i] | 0;
+        const rot = this.rotation[i] | 0;
+        return this.renderFraction < 1 ? glideYaw(this.glideFromRot[i], rot, this.renderFraction) : rot;
     }
     getTargetRotation(i: number): number {
         return this.getRotationOverride(i) ?? (this.targetRot[i] | 0);
@@ -1736,7 +1745,10 @@ export class PlayerEcs {
         this.rotationVel[i] = 0;
     }
     setRotationImmediate(i: number, rot: number): void {
-        this.rotation[i] = (rot | 0) & 2047;
+        const r = (rot | 0) & 2047;
+        this.rotation[i] = r;
+        this.cycleEndRot[i] = r;
+        this.glideFromRot[i] = r;
         this.rotationVel[i] = 0;
     }
     setTargetRot(i: number, rot: number): void {
@@ -2136,7 +2148,10 @@ export class PlayerEcs {
                             }
 
                             // Stage 2 snaps `rotation = orientation`.
-                            this.rotation[i] = targetRot & 2047;
+                            const snapped = targetRot & 2047;
+                            this.rotation[i] = snapped;
+                            this.cycleEndRot[i] = snapped;
+                            this.glideFromRot[i] = snapped;
                         }
                     } else {
                         // Forced movement expired.
@@ -2542,7 +2557,10 @@ export class PlayerEcs {
                         if (faceOrientation !== -1) {
                             this.targetRot[i] = faceOrientation & 2047;
                             if ((this.faceInstant[i] | 0) === 1) {
-                                this.rotation[i] = faceOrientation & 2047;
+                                const snapped = faceOrientation & 2047;
+                                this.rotation[i] = snapped;
+                                this.cycleEndRot[i] = snapped;
+                                this.glideFromRot[i] = snapped;
                             }
                         }
                         this.clearFaceOverrides(i);
@@ -2621,6 +2639,8 @@ export class PlayerEcs {
                 this.glideFromY[i] = this.cycleEndY[i];
                 this.cycleEndX[i] = this.x[i];
                 this.cycleEndY[i] = this.y[i];
+                this.glideFromRot[i] = this.cycleEndRot[i];
+                this.cycleEndRot[i] = this.rotation[i];
             }
         }
     }

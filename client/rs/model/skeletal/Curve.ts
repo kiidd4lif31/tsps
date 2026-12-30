@@ -84,7 +84,13 @@ export class Curve {
         } else if (t > this.endTick) {
             return this.maxValue;
         } else {
-            return this.values[t - this.startTick];
+            const rel = t - this.startTick;
+            const lo = rel | 0;
+            const frac = rel - lo;
+            if (frac === 0 || lo >= this.values.length - 1) {
+                return this.values[lo];
+            }
+            return this.values[lo] + (this.values[lo + 1] - this.values[lo]) * frac;
         }
     }
 

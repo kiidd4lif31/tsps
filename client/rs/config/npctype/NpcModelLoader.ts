@@ -1,5 +1,5 @@
 import { SampledAnimationRegistry } from "../../../custom/animations/SampledAnimationRegistry";
-import { applyInterpolatedFrames, interpolationFrame, type ActorInterpolation } from "../../model/seq/FrameInterpolation";
+import { applyInterpolatedFrames, interpolationFrame, skeletalSampleFrame, type ActorInterpolation } from "../../model/seq/FrameInterpolation";
 import { Model } from "../../model/Model";
 import { ModelData } from "../../model/ModelData";
 import { ModelLoader } from "../../model/ModelLoader";
@@ -212,37 +212,37 @@ export class NpcModelLoader {
             if (!baseSkeletal) return;
 
             const baseDuration = Math.max(1, baseType.getSkeletalDuration() | 0);
-            const baseLocal = Math.max(0, baseFrame | 0) % baseDuration;
+            const baseLocal = skeletalSampleFrame(baseFrame, baseDuration, interpolation?.base);
 
             if (overlayCached) {
                 if (!Array.isArray(baseType?.skeletalMasks)) {
-                    model.animateSkeletal(baseSkeletal, baseLocal | 0);
+                    model.animateSkeletal(baseSkeletal, baseLocal);
                     return;
                 }
 
                 const overlaySkeletal = this.skeletalSeqLoader?.load(overlayType.skeletalId);
                 if (!overlaySkeletal) {
-                    model.animateSkeletal(baseSkeletal, baseLocal | 0);
+                    model.animateSkeletal(baseSkeletal, baseLocal);
                     return;
                 }
 
                 const overlayDuration = Math.max(1, overlayType.getSkeletalDuration() | 0);
-                const overlayLocal = Math.max(0, overlayFrame | 0) % overlayDuration;
+                const overlayLocal = skeletalSampleFrame(overlayFrame, overlayDuration, interpolation?.overlay);
 
-                model.animateSkeletalComposite(baseSkeletal, baseLocal | 0, {
+                model.animateSkeletalComposite(baseSkeletal, baseLocal, {
                     masks: baseType.skeletalMasks,
-                    overlay: { seq: overlaySkeletal, frame: overlayLocal | 0 },
+                    overlay: { seq: overlaySkeletal, frame: overlayLocal },
                 });
                 return;
             }
 
             if (Array.isArray(baseType?.skeletalMasks)) {
-                model.animateSkeletal(baseSkeletal, baseLocal | 0, {
+                model.animateSkeletal(baseSkeletal, baseLocal, {
                     masks: baseType.skeletalMasks,
                     maskMatch: false,
                 });
             } else {
-                model.animateSkeletal(baseSkeletal, baseLocal | 0);
+                model.animateSkeletal(baseSkeletal, baseLocal);
             }
 
             this.applyFrameOverlayToModel(model, baseType, overlayType, overlayFrame | 0, interpolation);
@@ -278,9 +278,9 @@ export class NpcModelLoader {
             }
 
             const overlayDuration = Math.max(1, overlayType.getSkeletalDuration() | 0);
-            const overlayLocal = Math.max(0, overlayFrame | 0) % overlayDuration;
+            const overlayLocal = skeletalSampleFrame(overlayFrame, overlayDuration, interpolation?.overlay);
 
-            model.animateSkeletal(overlaySkeletal, overlayLocal | 0, {
+            model.animateSkeletal(overlaySkeletal, overlayLocal, {
                 masks: Array.isArray(baseType?.skeletalMasks) ? baseType.skeletalMasks : undefined,
                 maskMatch: true,
                 applyAlpha: false,
@@ -332,8 +332,8 @@ export class NpcModelLoader {
                 return;
             }
             const duration = Math.max(1, seqType.getSkeletalDuration() | 0);
-            const localFrame = Math.max(0, frame | 0) % duration;
-            model.animateSkeletal(skeletalSeq, localFrame | 0);
+            const localFrame = skeletalSampleFrame(frame, duration, interpolation?.base);
+            model.animateSkeletal(skeletalSeq, localFrame);
             return;
         }
 

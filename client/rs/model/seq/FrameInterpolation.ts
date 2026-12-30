@@ -34,6 +34,43 @@ export interface ActorInterpolation {
     overlay?: FrameInterpolation;
 }
 
+/** Quantize sub-tick skeletal alpha to 1/16 steps (800 Hz effective) to keep pose caches bounded. */
+const SKELETAL_ALPHA_STEPS = 16;
+
+export function nextSkeletalFrame(
+    seq: SeqType,
+    frame: number,
+    duration: number,
+    playback: SequencePlayback,
+    loopCounter = 0,
+): number | undefined {
+    const count = Math.max(0, duration | 0);
+    if (frame < 0 || frame >= count) return undefined;
+    if (frame + 1 < count) return frame + 1;
+    const next = count - seq.frameStep;
+    const valid = seq.frameStep > 0 && next >= 0 && next < count;
+    if (playback === "movement") {
+        return valid && !(seq.looping && loopCounter + 1 >= seq.maxLoops) ? next : 0;
+    }
+    if (!valid || (playback === "action" && loopCounter + 1 >= seq.maxLoops)) return undefined;
+    return next;
+}
+
+/** Resolves the continuous sample time for a skeletal sequence, staying integer when smoothing is off. */
+export function skeletalSampleFrame(
+    frame: number,
+    duration: number,
+    blend?: FrameInterpolation,
+): number {
+    const count = Math.max(1, duration | 0);
+    const local = Math.max(0, frame | 0) % count;
+    if (!blend || blend.next === undefined || blend.alpha <= 0) return local;
+    if (blend.next === local + 1) {
+        return local + Math.min(1, blend.alpha);
+    }
+    return local;
+}
+
 export function sequenceInterpolation(
     seq: SeqType,
     frame: number,
@@ -41,8 +78,18 @@ export function sequenceInterpolation(
     loader: SeqFrameLoader,
     playback: SequencePlayback,
     loopCounter = 0,
+    renderFraction = 1,
 ): FrameInterpolation | undefined {
-    if (seq.isSkeletalSeq() || !seq.frameIds?.length) return undefined;
+    if (seq.isSkeletalSeq()) {
+        const duration = Math.max(1, seq.getSkeletalDuration() | 0);
+        const local = Math.max(0, frame | 0) % duration;
+        const next = nextSkeletalFrame(seq, local, duration, playback, loopCounter);
+        const raw = renderFraction >= 0 && renderFraction < 1 ? renderFraction : 0;
+        const alpha = next === undefined ? 0
+            : Math.min(1, Math.max(0, Math.round(raw * SKELETAL_ALPHA_STEPS) / SKELETAL_ALPHA_STEPS));
+        return { next, alpha };
+    }
+    if (!seq.frameIds?.length) return undefined;
     const next = nextSequenceFrame(seq, frame, playback, loopCounter);
     return {
         next,

@@ -8592,7 +8592,7 @@ export class OsrsClient {
             );
             // Like a new one, a re-added NPC that never turns is drawn at angle 0 again.
             if ((this.npcEcs.getRotationSpeed(existingEcs) | 0) === 0) {
-                this.npcEcs.setRotation(existingEcs, 0);
+                this.npcEcs.setRotationImmediate(existingEcs, 0);
             }
             this.npcEcs.setLevel(existingEcs, spawn.level | 0);
             this.npcEcs.setOccTile(existingEcs, localTileX, localTileY, spawn.level | 0);
@@ -8655,7 +8655,7 @@ export class OsrsClient {
             this.worldViewManager.addNpcToWorldView((spawn as any).worldViewId, ecsId);
         }
         this.npcEcs.setTargetRot(ecsId, spawn.rot | 0);
-        this.npcEcs.setRotation(ecsId, drawnRot);
+        this.npcEcs.setRotationImmediate(ecsId, drawnRot);
         this.npcEcs.setOccTile(ecsId, localTileX, localTileY, spawn.level | 0);
 
         // Actor world coords include size-based center offset (size * 64).
@@ -8778,7 +8778,7 @@ export class OsrsClient {
             if (block.faceAngle) {
                 // Instant sets the drawn angle too: the only way to turn an NPC whose turn speed is 0.
                 this.npcEcs.setTargetRot(ecsId, block.faceAngle.angle);
-                if (block.faceAngle.instant) this.npcEcs.setRotation(ecsId, block.faceAngle.angle);
+                if (block.faceAngle.instant) this.npcEcs.setRotationImmediate(ecsId, block.faceAngle.angle);
             }
             if (typeof block.faceEntity === "number") {
                 this.npcEcs.setInteractionIndex(ecsId, block.faceEntity | 0);
