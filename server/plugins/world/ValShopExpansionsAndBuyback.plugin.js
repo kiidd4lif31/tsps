@@ -396,7 +396,7 @@ function applyNamedOverrides() {
       }
     }
   }
-  if (changed > 0) core.ShopManager.lowestUnlimitedPrices = null;
+  if (changed > 0) core.ShopManager.lowestUnlimitedPrices = null; cachedLowestCoinPrices = null;
   return changed;
 }
 
@@ -431,7 +431,7 @@ function syncEdgevillePrices(force = false) {
       }
     }
   }
-  if (raised > 0) core.ShopManager.lowestUnlimitedPrices = null;
+  if (raised > 0) core.ShopManager.lowestUnlimitedPrices = null; cachedLowestCoinPrices = null;
   // Raising only sets prices, never adds stock, so the signature computed above stays valid.
   lastSyncSignature = sig;
   applyNamedOverrides();
@@ -446,7 +446,7 @@ function restoreRaisedPrices() {
   }
   raisedPrices.clear();
   lastSyncSignature = "";
-  if (core?.ShopManager) core.ShopManager.lowestUnlimitedPrices = null;
+  if (core?.ShopManager) core.ShopManager.lowestUnlimitedPrices = null; cachedLowestCoinPrices = null;
 }
 
 function apply() {
@@ -465,7 +465,7 @@ function apply() {
     for (const [shopId, rows] of ENDGAME_GLOVES_STOCK) addStock(shopId, rows, (_, fixed) => fixed);
     for (const [shopId, rows] of DRAGONFIRE_SHIELD_STOCK) addStock(shopId, rows, (_, fixed) => fixed);
     buildChargedBases();
-    core.ShopManager.lowestUnlimitedPrices = null;
+    core.ShopManager.lowestUnlimitedPrices = null; cachedLowestCoinPrices = null;
     applied = true;
     syncEdgevillePrices(true);
   } else {
@@ -501,9 +501,9 @@ function onShopOpened(event) {
     for (const [dfsShop, rows] of DRAGONFIRE_SHIELD_STOCK) {
       if (dfsShop === shopId) changed = addStock(shopId, rows, (_, fixed) => fixed) || changed;
     }
-    syncEdgevillePrices(true);
+    syncEdgevillePrices(false);
     if (changed) {
-      core.ShopManager.lowestUnlimitedPrices = null;
+      core.ShopManager.lowestUnlimitedPrices = null; cachedLowestCoinPrices = null;
       core?.ShopManager?.refresh?.(shopId);
     }
   }
@@ -776,6 +776,89 @@ function partyhatBuyback(request) {
   if (id === -1 || PARTYHATS.has(unNote(id))) request.buys = true;
 }
 
+
+/**
+ * Val (MAR-228): every shop buys back items it (or any coin shop) sells at the listed price.
+ * - Coin shops: lowest listed price across all coin shops (including charged/uncharged pairs),
+ *   so an item can never be bought cheap in one shop and sold for more in another. If no coin shop
+ *   stocks it directly, a named override (e.g. Toxic staff uncharged 12902 -> 12m) applies.
+ * - Non-coin shops (except Partyhat Shop 47 which keeps price - 100 tokens): pay their own listed price
+ *   when buying back their own stock.
+ * - Zulrah's scales (12934) keep their flat 2,500 gp buyback.
+ */
+let cachedLowestCoinPrices = null;
+let cachedLowestCoinSig = "";
+function buildLowestCoinPriceMap() {
+  const shops = core?.ShopManager?.shopsById;
+  if (!shops) return new Map();
+  let sig = String(shops.size);
+  for (const s of shops.values()) sig += ":" + (s.originalAmounts?.size ?? 0) + "/" + (s.itemPrices?.size ?? 0);
+  const ref = core.ShopManager.lowestUnlimitedPrices;
+  if (cachedLowestCoinPrices && ref && cachedLowestCoinSig === sig) return cachedLowestCoinPrices;
+  const map = new Map();
+  for (const s of shops.values()) {
+    if (String(s?.definition?.getCurrency?.() ?? "").toUpperCase() !== "COINS") continue;
+    if (!s.originalAmounts) continue;
+    for (const raw of s.originalAmounts.keys()) {
+      const itemId = Number(raw);
+      const override = Number(s.itemPrices?.get?.(itemId) ?? 0);
+      const price = override > 0 ? override : Number(itemDef(itemId)?.getValue?.() ?? 0);
+      if (!(price > 0)) continue;
+      const prev = map.get(itemId);
+      if (prev === undefined || price < prev) map.set(itemId, price);
+    }
+  }
+  // Propagate lowest price across charged <-> base pairs
+  for (const [charged, base] of chargedBases) {
+    const cp = map.get(charged);
+    const bp = map.get(base);
+    const low = cp != null && bp != null ? Math.min(cp, bp) : (cp ?? bp);
+    if (low != null) {
+      if (cp == null || low < cp) map.set(charged, low);
+      if (bp == null || low < bp) map.set(base, low);
+    }
+  }
+  if (ref) {
+    cachedLowestCoinPrices = map;
+    cachedLowestCoinSig = sig;
+  }
+  return map;
+}
+
+function lowestCoinShopPriceForBuyback(id) {
+  return buildLowestCoinPriceMap().get(id) ?? null;
+}
+
+function listedBuybackPrice(request) {
+  if (!request || !isEnabled()) return;
+  const shopId = Number(request.shopId);
+  if (shopId === PARTYHAT_SHOP) return; // Partyhat Shop keeps price - 100 tokens
+  const id = unNote(Number(request.itemId));
+  if (id === ZULRAH_SCALES) return;
+  if (PARTYHATS.has(id)) return;
+  const currency = String(request.currency ?? "").toUpperCase();
+  if (currency === "COINS") {
+    const lowest = lowestCoinShopPriceForBuyback(id);
+    if (lowest != null && lowest > 0) {
+      request.price = lowest;
+      return;
+    }
+    const base = chargedBases.get(id) ?? id;
+    const named = namedOverride(id) ?? (base !== id ? namedOverride(base) : null);
+    if (named != null && named > 0) {
+      request.price = named;
+    }
+    return;
+  }
+  // Non-coin specialist shops that buy back their own stock (e.g. Blood Money shops 13/14/27)
+  const s = runtimeShop(shopId);
+  if (s?.originalAmounts?.has?.(id)) {
+    const override = Number(s.itemPrices?.get?.(id) ?? 0);
+    const listed = override > 0 ? override : Number(itemDef(id)?.getValue?.() ?? 0);
+    if (listed > 0) request.price = listed;
+  }
+}
+
 function partyhatSellPrice(request) {
   if (!request || !isEnabled() || Number(request.shopId) !== PARTYHAT_SHOP) return;
   const id = unNote(Number(request.itemId));
@@ -812,6 +895,7 @@ module.exports = {
     api.onCustomEvent("shop:purchase", chargeVenatorBow);
     api.onCustomEvent("shop:buys-nothing-buyback", partyhatBuyback);
     api.onCustomEvent("shop:buys-back", partyhatBuyback);
+    api.onCustomEvent("shop:sell-price-final", listedBuybackPrice);
     api.onCustomEvent("shop:sell-price-final", partyhatSellPrice);
   },
 };
@@ -825,4 +909,4 @@ module.exports._test = {
   syncEdgevillePrices, edgevillePriceMap, raisedPrices, EDGEVILLE_PRICE_SHOPS, NAMED_PRICE_OVERRIDES, applyNamedOverrides,
   get applied() { return applied; },
 };
-Object.assign(module.exports._test, { ladderSellPrice, lowestShopBuyPrice, referencePrice, sellPriceOfBase });
+Object.assign(module.exports._test, { ladderSellPrice, lowestShopBuyPrice, lowestCoinShopPriceForBuyback, listedBuybackPrice, referencePrice, sellPriceOfBase });

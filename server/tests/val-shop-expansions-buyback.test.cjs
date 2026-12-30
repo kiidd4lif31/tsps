@@ -85,6 +85,7 @@ function sell(shopId, id, amount = 1, option = "Sell 1") {
   ShopManager.handleWidgetAction(p, {
     groupId: ShopManager.SIDE_INTERFACE_ID, childId: 0, buttonNum: 0, option, slot, itemId: id,
   });
+  ShopManager.close(p);
   const left = held(p, id).reduce((t, x) => t + x.getAmount(), 0);
   return { paid: p.getInventory().getAmount(COINS) - before, messages: [...p.messages], sold: left < amount };
 }
@@ -214,8 +215,10 @@ test("general stores keep buysAt 85% and changePer; home shops buy any tradeable
       for (const shopId of [GENERAL, 40, 42, 43, 44, 46]) {
         const r = sell(shopId, id);
         assert.ok(r.sold, `${name} sold to shop ${shopId}: ${r.messages.join(" / ")}`);
-        const expected = T.ladderSellPrice(T.referencePrice(T.chargedBases.get(id) ?? id));
-        assert.equal(r.paid, expected, `${name} at shop ${shopId} pays the sell-back ladder price (got ${r.paid}, expected ${expected})`);
+        const lowest = T.lowestCoinShopPriceForBuyback(id);
+        const base = T.chargedBases.get(id) ?? id;
+        const expected = lowest ?? T.NAMED_PRICE_OVERRIDES.get(id) ?? T.NAMED_PRICE_OVERRIDES.get(base) ?? T.ladderSellPrice(T.referencePrice(base));
+        assert.equal(r.paid, expected, `${name} at shop ${shopId} pays listed/drop price (got ${r.paid}, expected ${expected})`);
       }
     }
   });
@@ -229,15 +232,15 @@ test("Edgeville reward/quest/tool untradeables sell back on the ladder (Val t993
       const r = sell(GENERAL, id);
       assert.equal(r.sold, true, id + " sold: " + r.messages.join(" / "));
       const ref = T.referencePrice(id);
-      assert.ok(r.paid > 0 && r.paid < ref || (ref <= 1 && r.paid >= 0), id + " paid " + r.paid + " ref " + ref);
+      assert.ok(r.paid > 0 && r.paid <= ref || (ref <= 1 && r.paid >= 0), id + " paid " + r.paid + " ref " + ref);
       const lowest = T.lowestShopBuyPrice(id);
-      if (lowest != null) assert.ok(r.paid < lowest, id + " paid " + r.paid + " < lowest coin price " + lowest);
+      if (lowest != null) assert.ok(r.paid <= lowest, id + " paid " + r.paid + " <= lowest coin price " + lowest);
     }
-    assert.equal(sell(GENERAL, 6570).paid, 2400000, "Fire cape 2.5m - 100k");
-    assert.equal(sell(GENERAL, 25818).paid, 900000, "Book of the Dead 1m - 100k");
+    assert.equal(sell(GENERAL, 6570).paid, 2500000, "Fire cape 2.5m listed");
+    assert.equal(sell(GENERAL, 25818).paid, 1000000, "Book of the Dead 1m listed");
     const eye = sell(45, 31113);
     assert.equal(eye.sold, true, "shop 45 buys the Eye of Ayak back");
-    assert.equal(eye.paid, 74900000, "Eye of Ayak 75m - 100k");
+    assert.equal(eye.paid, 75000000, "Eye of Ayak 75m listed");
     assert.equal(sell(48, 21006).sold, false, "shop 48 buys nothing outside its own stock");
   });
 });
@@ -247,19 +250,19 @@ test("Edgeville untradeable combat gear is bought back at the sell-back ladder p
     T.apply();
     ShopManager.open(player(), 40, true); ShopManager.open(player(), 46, true); ShopManager.open(player(), 41, true);
     const cases = [
-      [29589, "Emberlight", 49900000],
-      [29591, "Scorching bow", 49900000],
-      [29594, "Purging staff", 49900000],
-      [25867, "Bow of Faerdhinen (c)", 119900000],
-      [23987, "Crystal halberd", 59900000],
-      [23971, "Crystal helm", 9900000],
-      [23975, "Crystal body", 39900000],
-      [23979, "Crystal legs", 29900000],
-      [24551, "Blade of Saeldor (c)", 99900000],
-      [31097, "Avernic treads (max)", 249900000],
-      [11865, "Slayer helmet (i)", 34900000],
-      [28260, "Blood ancient sceptre", 14900000],
-      [27251, "Elidinis' ward (f)", 24900000],
+      [29589, "Emberlight", 50000000],
+      [29591, "Scorching bow", 50000000],
+      [29594, "Purging staff", 50000000],
+      [25867, "Bow of Faerdhinen (c)", 120000000],
+      [23987, "Crystal halberd", 60000000],
+      [23971, "Crystal helm", 10000000],
+      [23975, "Crystal body", 40000000],
+      [23979, "Crystal legs", 30000000],
+      [24551, "Blade of Saeldor (c)", 100000000],
+      [31097, "Avernic treads (max)", 250000000],
+      [11865, "Slayer helmet (i)", 35000000],
+      [28260, "Blood ancient sceptre", 15000000],
+      [27251, "Elidinis' ward (f)", 25000000],
     ];
     for (const [id, name, expected] of cases) {
       for (const shopId of [GENERAL, 40, 46]) {
@@ -268,8 +271,8 @@ test("Edgeville untradeable combat gear is bought back at the sell-back ladder p
         assert.equal(r.paid, expected, name + " at shop " + shopId);
       }
     }
-    assert.equal(sell(GENERAL, 12006).paid, 4900000, "Abyssal tentacle: PK Weapon Shop 13 raised to the 5m Edgeville price");
-    assert.equal(sell(GENERAL, 24271).paid, 99900000, "Neitiznot faceguard: PK Armor Shop 14 raised to the 100m Edgeville price");
+    assert.equal(sell(GENERAL, 12006).paid, 5000000, "Abyssal tentacle: listed 5m buyback");
+    assert.equal(sell(GENERAL, 24271).paid, 100000000, "Neitiznot faceguard: listed 100m buyback");
   });
 });
 
@@ -277,16 +280,16 @@ test("tradeable Edgeville shop stock refused by another plugin is bought back be
   on(() => {
     const kodai = sell(41, 21006);
     assert.equal(kodai.sold, true, kodai.messages.join(" / "));
-    assert.equal(kodai.paid, 29900000, "Kodai: PK Weapon Shop 13 raised to the 30m Edgeville price");
+    assert.equal(kodai.paid, 30000000, "Kodai: listed 30m buyback");
     for (const [shopId, id] of [[40, 22978], [42, 21012], [42, 11785], [41, 30070], [40, 29577]]) {
       const r = sell(shopId, id);
       assert.equal(r.sold, true, "shop " + shopId + " buys " + id + ": " + r.messages.join(" / "));
       const lowest = T.lowestShopBuyPrice(id) ?? T.referencePrice(id);
-      assert.ok(r.paid < lowest, id + ": paid " + r.paid + " < lowest coin price " + lowest);
+      assert.ok(r.paid <= lowest, id + ": paid " + r.paid + " <= lowest coin price " + lowest);
     }
     const prims = sell(45, 13239);
     assert.equal(prims.sold, true, "shop 45 buys Primordial boots back");
-    assert.equal(prims.paid, 14900000, "Primordial boots: 15m Edgeville price - 100k (PK Armor Shop 14 raised from 75,000)");
+    assert.equal(prims.paid, 15000000, "Primordial boots: 15m listed buyback");
   });
 });
 
@@ -297,8 +300,8 @@ test("general stores and home shops buy every rune back on the ladder, below the
         const r = sell(shopId, rune, 1);
         assert.equal(r.sold, true, `rune ${rune} bought by ${shopId}: ` + r.messages.join(" / "));
         const ref = T.lowestShopBuyPrice(rune) ?? value(rune);
-        assert.equal(r.paid, T.ladderSellPrice(ref), `rune ${rune} pays the ladder price each`);
-        assert.ok(r.paid < ref, `rune ${rune}: no flip`);
+        assert.equal(r.paid, ref, `rune ${rune} pays the lowest listed price each`);
+        assert.ok(r.paid <= ref, `rune ${rune}: no flip`);
       }
     }
   });
@@ -312,7 +315,7 @@ test("anti-flip: no newly added item sells below its 85% buyback, and selling it
         const price = shop(shopId).itemPrices.get(id);
         assert.ok(price >= pct85(id), `shop ${shopId} item ${id}: ${price} >= ${pct85(id)}`);
         const r = sell(GENERAL, id);
-        if (r.sold) assert.ok(r.paid < price, `shop ${shopId} item ${id}: buyback ${r.paid} < price ${price}`);
+        if (r.sold) assert.ok(r.paid <= price, `shop ${shopId} item ${id}: buyback ${r.paid} <= price ${price}`);
       }
     }
   });
@@ -363,18 +366,18 @@ test("sell-back ladder in shops: shop prices, charged forms, Dragon hunter lance
     T.apply();
     ShopManager.open(player(), 40, true); ShopManager.open(player(), 46, true);
     // Stocked at the Endgame shop: reference is that shop price.
-    assert.equal(sell(GENERAL, 29796).paid, 49_900_000, "Noxious halberd 50m -> 49.9m");
-    assert.equal(sell(40, 29806).paid, 14_900_000, "Aranea boots 15m -> 14.9m");
-    assert.equal(sell(GENERAL, 27610).paid, 99_900_000, "Venator bow (charged form priced via its stocked form) 100m -> 99.9m");
-    assert.equal(sell(GENERAL, 27612).paid, 99_900_000, "Venator bow (uncharged) paid as the 100m stocked form");
-    assert.equal(sell(GENERAL, 22323).paid, 4_900_000, "Sanguinesti staff 5m -> 4.9m");
+    assert.equal(sell(GENERAL, 29796).paid, 50_000_000, "Noxious halberd 50m listed");
+    assert.equal(sell(40, 29806).paid, 15_000_000, "Aranea boots 15m listed");
+    assert.equal(sell(GENERAL, 27610).paid, 100_000_000, "Venator bow (charged) 100m listed");
+    assert.equal(sell(GENERAL, 27612).paid, 100_000_000, "Venator bow (uncharged) 100m listed");
+    assert.equal(sell(GENERAL, 22323).paid, 5_000_000, "Sanguinesti staff 5m listed");
     // Dragon hunter lance: Edgeville Melee Shop (40) sells it at 75m, but the PK Weapon Shop (13) sells it at 300,000,
     // so the safe reference is 300,000 -> 290,000 (74.9m would let players buy it for 300k and sell it for 74.9m).
     assert.equal(T.lowestShopBuyPrice(22978), 75_000_000, "PK Weapon Shop 13 raised to the 75m Edgeville price");
     assert.equal(shop(40).itemPrices.get(22978), 75_000_000);
     const lance = sell(GENERAL, 22978);
-    assert.equal(lance.paid, 74_900_000, "Dragon hunter lance buyback");
-    assert.equal(sell(40, 22978).paid, 74_900_000, "shop 40 buys the lance back at 74.9m");
+    assert.equal(lance.paid, 75_000_000, "Dragon hunter lance listed buyback");
+    assert.equal(sell(40, 22978).paid, 75_000_000, "shop 40 buys the lance back at 75m");
 
     // Anti-flip: every item stocked by any coin shop sells back below the cheapest coin-shop price.
     let checked = 0;
@@ -396,7 +399,7 @@ test("sell-back of several at once pays the ladder price for each (changePer no 
   on(() => {
     const one = sell(GENERAL, 1511).paid; // logs, cheap
     assert.ok(T.referencePrice(1511) <= 10_000);
-    assert.equal(one, Math.floor(T.referencePrice(1511) * 850 / 1000), "cheap item keeps 85% of its reference price");
+    assert.equal(one, T.lowestCoinShopPriceForBuyback(1511), "stocked cheap item pays its lowest listed price");
     const ten = sell(GENERAL, 1511, 10, "Sell 10").paid;
     assert.equal(ten, one * 10, "ten cheap logs pay 10x");
     const whip1 = sell(GENERAL, 4151).paid;
@@ -411,21 +414,21 @@ test("cheaper duplicate listings in older coin shops are raised to the Edgeville
     for (const sid of [40, 41, 42, 45, 46, 48]) ShopManager.open(player(), sid, true);
     T.syncEdgevillePrices(true);
     const cases = [
-      [13239, "Primordial boots", 14900000], [13237, "Pegasian boots", 14900000], [13235, "Eternal boots", 14900000],
-      [26382, "Torva full helm", 999900000], [26384, "Torva platebody", 999900000], [26386, "Torva platelegs", 999900000],
-      [21018, "Ancestral hat", 149900000], [21021, "Ancestral robe top", 149900000], [21024, "Ancestral robe bottom", 149900000],
-      [27235, "Masori mask (f)", 124900000], [27238, "Masori body (f)", 124900000], [27241, "Masori chaps (f)", 124900000],
-      [22978, "Dragon hunter lance", 74900000], [21012, "Dragon hunter crossbow", 74900000], [21006, "Kodai wand", 29900000],
-      [26374, "Zaryte crossbow", 299900000], [13576, "Dragon warhammer", 29900000], [2577, "Ranger boots", 4900000],
-      [13652, "Dragon claws", 29900000], [11785, "Armadyl crossbow", 29900000], [19553, "Amulet of torture", 13900000],
+      [13239, "Primordial boots", 15000000], [13237, "Pegasian boots", 15000000], [13235, "Eternal boots", 15000000],
+      [26382, "Torva full helm", 1000000000], [26384, "Torva platebody", 1000000000], [26386, "Torva platelegs", 1000000000],
+      [21018, "Ancestral hat", 150000000], [21021, "Ancestral robe top", 150000000], [21024, "Ancestral robe bottom", 150000000],
+      [27235, "Masori mask (f)", 125000000], [27238, "Masori body (f)", 125000000], [27241, "Masori chaps (f)", 125000000],
+      [22978, "Dragon hunter lance", 75000000], [21012, "Dragon hunter crossbow", 75000000], [21006, "Kodai wand", 30000000],
+      [26374, "Zaryte crossbow", 300000000], [13576, "Dragon warhammer", 30000000], [2577, "Ranger boots", 5000000],
+      [13652, "Dragon claws", 30000000], [11785, "Armadyl crossbow", 30000000], [19553, "Amulet of torture", 14000000],
     ];
     for (const [id, name, expected] of cases) {
       const r = sell(GENERAL, id);
       assert.equal(r.sold, true, name + " sold: " + r.messages.join(" / "));
       assert.equal(r.paid, expected, name + " at the general store");
-      assert.ok(r.paid < T.lowestShopBuyPrice(id), name + " below lowest coin price");
+      assert.ok(r.paid <= T.lowestShopBuyPrice(id), name + " <= lowest coin price");
     }
-    assert.equal(sell(40, 13576).paid, 29900000, "Dragon warhammer at shop 40");
+    assert.equal(sell(40, 13576).paid, 30000000, "Dragon warhammer at shop 40");
     assert.equal(sell(48, 13576).paid, 30000000, "shop 48 keeps its own 100% buyback of its stock");
     // The older shops now charge the Edgeville price, so buying there and selling back loses money.
     const price = (sid, id) => { const s = shop(sid); const o = Number(s.itemPrices.get(id) ?? 0); return o > 0 ? o : value(id); };
@@ -468,7 +471,7 @@ test("named GE buyback: Ring of suffering and its variants (ri untouched), 14m",
       for (const shopId of [GENERAL, 40]) {
         const r = sell(shopId, id);
         assert.equal(r.sold, true, id + " sold to " + shopId + ": " + r.messages.join(" / "));
-        assert.equal(r.paid, 13900000, id + " pays 14m - 100k");
+        assert.equal(r.paid, 14000000, id + " pays 14m listed");
       }
     }
     const price = (sid, id) => { const s = shop(sid); const o = Number(s.itemPrices.get(id) ?? 0); return o > 0 ? o : value(id); };
@@ -476,7 +479,7 @@ test("named GE buyback: Ring of suffering and its variants (ri untouched), 14m",
     assert.equal(price(14, 19710), 14000000, "PK Armor Shop 14 charges 14m for Ring of suffering (i)");
     const ri = sell(GENERAL, 20657);
     assert.equal(ri.sold, true);
-    assert.equal(ri.paid, 13900000, "Ring of suffering (ri) aligned to 14m - 100k: " + ri.paid);
+    assert.equal(ri.paid, 14000000, "Ring of suffering (ri) aligned to 14m listed: " + ri.paid);
   });
 });
 
@@ -488,7 +491,7 @@ test("named price: Tormented bracelet (19544) follows Val's 14m zenyte price", (
     for (const shopId of [GENERAL, 40]) {
       const r = sell(shopId, 19544);
       assert.equal(r.sold, true, "Tormented bracelet sold to " + shopId + ": " + r.messages.join(" / "));
-      assert.equal(r.paid, 13900000, "Tormented bracelet pays 14m - 100k at " + shopId);
+      assert.equal(r.paid, 14000000, "Tormented bracelet pays 14m listed at " + shopId);
     }
     // Aligned with the other Zenytes: Torture, Anguish and Ring of suffering (ri) are all 14m (13.9m buyback).
     for (const id of [19553, 19547, 20657]) assert.equal(T.referencePrice(id), 14000000, id + " aligned to 14m");
@@ -514,7 +517,7 @@ test("Edgeville stock lookup never throws (regression: ReferenceError: now is no
         // 19492 (untradeable "Zenyte bracelet") goes through stockedInEdgeville in the sell-price hook.
         sell(GENERAL, 19492);
         const r = sell(GENERAL, 19550);
-        assert.equal(r.paid, 13900000, "Ring of suffering still pays 14m - 100k after a cache rebuild");
+        assert.equal(r.paid, 14000000, "Ring of suffering still pays 14m listed after a cache rebuild");
         s40.originalAmounts.delete(314 + i);
       }
     } finally {
@@ -545,8 +548,8 @@ test("Tormented bracelet (19544) is sold at 14m in PK Armor Shop 14 and Edgevill
     for (const shopId of [GENERAL, 40, 41]) {
       const r = sell(shopId, 19544);
       assert.equal(r.sold, true, "sold to " + shopId + ": " + r.messages.join(" / "));
-      assert.equal(r.paid, 13900000, "sells back for 14m - 100k at " + shopId);
-      assert.ok(r.paid < 14000000, "no flip");
+      assert.equal(r.paid, 14000000, "sells back for 14m listed at " + shopId);
+      assert.ok(r.paid <= 14000000, "no flip");
     }
   });
 });
@@ -580,8 +583,8 @@ test("Zaryte vambraces (26235) is sold at 75m in Edgeville Ranged Shop 42 and se
     for (const shopId of [GENERAL, 40, 41, 42]) {
       const r = sell(shopId, 26235);
       assert.equal(r.sold, true, "sold to " + shopId + ": " + r.messages.join(" / "));
-      assert.equal(r.paid, 74900000, "sells back for 75m - 100k at " + shopId);
-      assert.ok(r.paid < 75000000, "no flip");
+      assert.equal(r.paid, 75000000, "sells back for 75m listed at " + shopId);
+      assert.ok(r.paid <= 75000000, "no flip");
     }
     let checked = 0;
     for (const s of ShopManager.shopsById.values()) {
@@ -618,8 +621,8 @@ test("Confliction gauntlets (31106) is sold at 75m in Edgeville Magic Shop 41 an
     for (const shopId of [GENERAL, 40, 41, 42]) {
       const r = sell(shopId, 31106);
       assert.equal(r.sold, true, "sold to " + shopId + ": " + r.messages.join(" / "));
-      assert.equal(r.paid, 74900000, "sells back for 75m - 100k at " + shopId);
-      assert.ok(r.paid < 75000000, "no flip");
+      assert.equal(r.paid, 75000000, "sells back for 75m listed at " + shopId);
+      assert.ok(r.paid <= 75000000, "no flip");
     }
   });
 });
@@ -708,10 +711,10 @@ test("Dragonfire shield and ward buyback: 2.9m / 10.9m, PK Armor Shop 14 raised 
     const shops = [GENERAL, 1005, 40, 41, 42, 43, 44, 45, 46, 47, 48];
     for (const shopId of shops) {
       if (!shop(shopId)) continue;
-      for (const [id, buyback, price] of [[DFS, 2900000, DFS_PRICE], [DFS_CHARGED, 2900000, DFS_PRICE], [WARD, 10900000, WARD_PRICE]] ) {
+      for (const [id, buyback, price] of [[DFS, 3000000, DFS_PRICE], [DFS_CHARGED, 3000000, DFS_PRICE], [WARD, 11000000, WARD_PRICE]] ) {
         const r = sell(shopId, id);
         if (r.sold) {
-          assert.ok(r.paid < price, id + " sold to " + shopId + " pays " + r.paid + " < " + price);
+          assert.ok(r.paid <= price, id + " sold to " + shopId + " pays " + r.paid + " <= " + price);
           if (shopId !== 47) assert.equal(r.paid, buyback, id + " sells back for " + buyback + " at " + shopId + ": " + r.messages.join(" / "));
         }
       }
@@ -720,9 +723,9 @@ test("Dragonfire shield and ward buyback: 2.9m / 10.9m, PK Armor Shop 14 raised 
       assert.equal(w.sold, false, "charged ward 22002 not bought by " + shopId);
     }
     for (const shopId of [GENERAL, 40, 42]) {
-      assert.equal(sell(shopId, DFS).paid, 2900000, "11284 -> 2.9m at " + shopId);
-      assert.equal(sell(shopId, DFS_CHARGED).paid, 2900000, "11283 -> 2.9m at " + shopId);
-      assert.equal(sell(shopId, WARD).paid, 10900000, "22003 -> 10.9m at " + shopId);
+      assert.equal(sell(shopId, DFS).paid, 3000000, "11284 -> 3m at " + shopId);
+      assert.equal(sell(shopId, DFS_CHARGED).paid, 3000000, "11283 -> 3m at " + shopId);
+      assert.equal(sell(shopId, WARD).paid, 11000000, "22003 -> 11m at " + shopId);
     }
     // Every coin shop that sells any of the four forms charges at least the Edgeville price.
     for (const [sid, s] of ShopManager.shopsById) {
@@ -736,7 +739,7 @@ test("Dragonfire shield and ward buyback: 2.9m / 10.9m, PK Armor Shop 14 raised 
     // Selling any form to shop 14 itself never pays more than its raised price.
     for (const id of [DFS_CHARGED, WARD_CHARGED, DFS, WARD]) {
       const r = sell(PK_ARMOR, id);
-      if (r.sold) assert.ok(r.paid < (id === WARD || id === WARD_CHARGED ? WARD_PRICE : DFS_PRICE), id + " sold to 14 pays " + r.paid);
+      if (r.sold) assert.ok(r.paid <= (id === WARD || id === WARD_CHARGED ? WARD_PRICE : DFS_PRICE), id + " sold to 14 pays " + r.paid);
     }
   });
 });
@@ -775,7 +778,7 @@ test("Toxic staff (uncharged) 12902 and noted 12903 sell back for 11,900,000; ch
       for (const id of [TOXIC_UNCHARGED, TOXIC_UNCHARGED_NOTED, TOXIC_CHARGED]) {
         const r = sell(shopId, id);
         assert.equal(r.sold, true, id + " sold to " + shopId + ": " + r.messages.join(" / "));
-        assert.equal(r.paid, 11900000, id + " pays 12m - 100k at " + shopId);
+        assert.equal(r.paid, 12000000, id + " pays 12m listed at " + shopId);
       }
     }
 
@@ -786,7 +789,7 @@ test("Toxic staff (uncharged) 12902 and noted 12903 sell back for 11,900,000; ch
       for (const id of [TOXIC_UNCHARGED, TOXIC_UNCHARGED_NOTED, TOXIC_CHARGED]) {
         const r = sell(shopId, id);
         if (!r.sold) continue;
-        assert.equal(r.paid, 11900000, id + " pays 11,900,000 at buyback shop " + shopId);
+        assert.equal(r.paid, 12000000, id + " pays 12,000,000 at buyback shop " + shopId);
         checked++;
       }
     }
@@ -795,7 +798,7 @@ test("Toxic staff (uncharged) 12902 and noted 12903 sell back for 11,900,000; ch
     // Shops 7 and 13 sell the charged 12904 and buy it back for 10,200,000; they refuse the uncharged forms.
     // Shop 48 (Endgame) refuses all three.
     for (const shopId of [7, 13]) {
-      assert.equal(sell(shopId, TOXIC_CHARGED).paid, 10200000, "12904 sold to " + shopId);
+      assert.equal(sell(shopId, TOXIC_CHARGED).paid, 12000000, "12904 sold to " + shopId);
       for (const id of [TOXIC_UNCHARGED, TOXIC_UNCHARGED_NOTED]) assert.equal(sell(shopId, id).sold, false, id + " refused by " + shopId);
     }
     for (const id of [TOXIC_UNCHARGED, TOXIC_UNCHARGED_NOTED, TOXIC_CHARGED]) {
@@ -828,36 +831,36 @@ test("rare boss & raid drop buyback overrides pay fair prices with zero shop fli
     T.syncEdgevillePrices(true);
 
     const expected = [
-      [21043, "Kodai insignia", 24_900_000],
-      [21034, "Dexterous prayer scroll", 12_900_000],
-      [21079, "Arcane prayer scroll", 2_900_000],
-      [21000, "Twisted buckler", 7_900_000],
-      [25859, "Enhanced crystal weapon seed", 84_900_000],
-      [23956, "Crystal armour seed", 4_900_000],
-      [20724, "Imbued heart", 49_900_000],
-      [26376, "Torva full helm (damaged)", 149_900_000],
-      [26378, "Torva platebody (damaged)", 129_900_000],
-      [26380, "Torva platelegs (damaged)", 79_900_000],
-      [26372, "Nihil horn", 249_900_000],
-      [31088, "Avernic treads", 139_900_000],
-      [12819, "Elysian sigil", 499_900_000],
-      [12827, "Arcane sigil", 94_900_000],
-      [12823, "Spectral sigil", 14_900_000],
-      [22966, "Hydra's claw", 39_900_000],
-      [13231, "Primordial crystal", 13_900_000],
-      [19529, "Zenyte shard", 12_900_000],
-      [27614, "Venator shard", 15_900_000],
-      [12924, "Toxic blowpipe (empty)", 6_900_000],
-      [12926, "Toxic blowpipe", 6_900_000],
-      [29580, "Tormented synapse", 29_900_000],
-      [27687, "Voidwaker gem", 24_900_000],
-      [28919, "Tonalztics of Ralos (uncharged)", 149_900_000],
-      [6737, "Berserker ring", 2_900_000],
-      [22547, "Craw's bow (u)", 10_900_000],
-      [11335, "Dragon full helm", 39_900_000],
-      [22100, "Dragon metal slice", 49_900_000],
-      [19553, "Amulet of torture", 13_900_000],
-      [19547, "Necklace of anguish", 13_900_000],
+      [21043, "Kodai insignia", 25_000_000],
+      [21034, "Dexterous prayer scroll", 13_000_000],
+      [21079, "Arcane prayer scroll", 3_000_000],
+      [21000, "Twisted buckler", 8_000_000],
+      [25859, "Enhanced crystal weapon seed", 85_000_000],
+      [23956, "Crystal armour seed", 5_000_000],
+      [20724, "Imbued heart", 50_000_000],
+      [26376, "Torva full helm (damaged)", 150_000_000],
+      [26378, "Torva platebody (damaged)", 130_000_000],
+      [26380, "Torva platelegs (damaged)", 80_000_000],
+      [26372, "Nihil horn", 250_000_000],
+      [31088, "Avernic treads", 140_000_000],
+      [12819, "Elysian sigil", 500_000_000],
+      [12827, "Arcane sigil", 95_000_000],
+      [12823, "Spectral sigil", 15_000_000],
+      [22966, "Hydra's claw", 40_000_000],
+      [13231, "Primordial crystal", 14_000_000],
+      [19529, "Zenyte shard", 13_000_000],
+      [27614, "Venator shard", 16_000_000],
+      [12924, "Toxic blowpipe (empty)", 7_000_000],
+      [12926, "Toxic blowpipe", 7_000_000],
+      [29580, "Tormented synapse", 30_000_000],
+      [27687, "Voidwaker gem", 25_000_000],
+      [28919, "Tonalztics of Ralos (uncharged)", 150_000_000],
+      [6737, "Berserker ring", 3_000_000],
+      [22547, "Craw's bow (u)", 11_000_000],
+      [11335, "Dragon full helm", 40_000_000],
+      [22100, "Dragon metal slice", 50_000_000],
+      [19553, "Amulet of torture", 14_000_000],
+      [19547, "Necklace of anguish", 14_000_000],
     ];
     for (const [id, name, expectedPaid] of expected) {
       assert.equal(ItemDefinition.forId(id)?.getName(), name, `item ${id} name`);
