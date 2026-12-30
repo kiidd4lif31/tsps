@@ -562,7 +562,37 @@ type RootRenderTransform = {
     offsetY: number;
 };
 
+/**
+ * The base widget render transform of the last widget draw (widgetsOverlayFactory). A root the
+ * renderer has not drawn yet carries no transform of its own: the welcome screen (378) roots are
+ * new when it opens at login, and input runs before the widget draw each frame, so a click on
+ * "CLICK HERE TO PLAY" before that draw was hit-tested at scale 1. On a desktop-scaled canvas
+ * (interface scaling, stretched mode, device pixels) that missed the button.
+ */
+let lastDrawnRootRenderTransform: RootRenderTransform | undefined;
+
+export function recordDrawnRootRenderTransform(transform: RootRenderTransform): void {
+    const { scaleX, scaleY, offsetX, offsetY } = transform;
+    if (!(scaleX > 0) || !(scaleY > 0) || !Number.isFinite(scaleX) || !Number.isFinite(scaleY)) return;
+    lastDrawnRootRenderTransform = {
+        scaleX,
+        scaleY,
+        offsetX: Number.isFinite(offsetX) ? offsetX : 0,
+        offsetY: Number.isFinite(offsetY) ? offsetY : 0,
+    };
+}
+
+function hasRecordedRenderTransform(root: any): boolean {
+    const scale = (root as any)?.__widgetRenderScaleX ?? (root as any)?.__widgetRenderScale;
+    if (typeof scale === "number" && Number.isFinite(scale) && scale > 0) return true;
+    const scaleY = (root as any)?.__widgetRenderScaleY;
+    return typeof scaleY === "number" && Number.isFinite(scaleY) && scaleY > 0;
+}
+
 export function getRootRenderTransform(root: any): RootRenderTransform {
+    if (lastDrawnRootRenderTransform && root && !hasRecordedRenderTransform(root)) {
+        return { ...lastDrawnRootRenderTransform };
+    }
     const scaleXRaw = Number(
         (root as any)?.__widgetRenderScaleX ?? (root as any)?.__widgetRenderScale ?? 1.0,
     );

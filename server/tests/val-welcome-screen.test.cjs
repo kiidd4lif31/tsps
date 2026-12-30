@@ -223,3 +223,64 @@ test("switch on: Esc on the welcome screen enters the game at once too", async t
   await flush();
   assert.equal(rootsAfterWelcome(f), 1);
 });
+
+// Dec 30: a packet queued before Play (a stray click while the welcome screen loaded) used to
+// push Play to the player's next turn, so the first click on "CLICK HERE TO PLAY" looked ignored.
+test("switch on: Play is answered at once even when another packet is already queued", async t => {
+  setSwitch(true);
+  t.after(() => setSwitch(undefined));
+  const f = actor(t);
+  await login(f);
+  // 378:62 (Open Store) is a welcome widget that is not Play; it waits for the turn.
+  await f.c.dispatch([action(uid(62))]);
+  await flush();
+  assert.equal(f.c.hasTurnInput(), true, "the earlier click is queued for the turn");
+  await f.c.dispatch([action(PLAY)]);
+  await flush();
+  assert.equal(rootsAfterWelcome(f), 1, "Play leaves the welcome screen before the turn");
+  assert.equal(f.c.hasTurnInput(), true, "the earlier click still waits for the turn");
+  f.c.processTurnPackets();
+  await flush();
+  assert.equal(rootsAfterWelcome(f), 1, "the queued click does not reopen or repeat anything");
+});
+
+test("switch on: a second Play behind a queued packet is answered at once and changes nothing more", async t => {
+  setSwitch(true);
+  t.after(() => setSwitch(undefined));
+  const f = actor(t);
+  await login(f);
+  await f.c.dispatch([action(uid(62))]);
+  await f.c.dispatch([action(PLAY)]);
+  await flush();
+  assert.equal(rootsAfterWelcome(f), 1);
+  await f.c.dispatch([action(PLAY)]);
+  await flush();
+  f.c.processTurnPackets();
+  await flush();
+  assert.equal(rootsAfterWelcome(f), 1, "duplicate Play clicks send the gameframe once");
+});
+
+test("switch on: Esc behind a queued packet enters the game at once too", async t => {
+  setSwitch(true);
+  t.after(() => setSwitch(undefined));
+  const esc = core.CacheDefinitions.getComponentId("welcome_screen:esckey");
+  const f = actor(t);
+  await login(f);
+  await f.c.dispatch([action(uid(62))]);
+  await f.c.dispatch([action(esc)]);
+  await flush();
+  assert.equal(rootsAfterWelcome(f), 1);
+});
+
+test("switch off: Play behind a queued packet still waits for the player's turn", async t => {
+  setSwitch(undefined);
+  const f = actor(t);
+  await login(f);
+  await f.c.dispatch([action(uid(62))]);
+  await f.c.dispatch([action(PLAY)]);
+  await flush();
+  assert.equal(rootsAfterWelcome(f), 0, "queued for the turn");
+  f.c.processTurnPackets();
+  await flush();
+  assert.equal(rootsAfterWelcome(f), 1);
+});

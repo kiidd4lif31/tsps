@@ -13,6 +13,7 @@ import { ItemIconRenderer } from "../../ui/item/ItemIconRenderer";
 import { WidgetsOverlay, WidgetsContext } from "../../ui/devoverlay/WidgetsOverlay";
 import { Model2DRenderer } from "../../ui/model/Model2DRenderer";
 import { layoutWidgets } from "../../widgets/layout/WidgetLayout";
+import { recordDrawnRootRenderTransform } from "../../widgets/menu/utils";
 import { prepareViewportFittedRoots } from "../../widgets/layout/fitWidgetToBounds";
 import { WidgetManager } from "../../widgets/WidgetManager";
 import { createSharedFontLoader } from "./sharedFontLoader";
@@ -122,6 +123,14 @@ export function createWidgetsOverlay(host: WidgetsOverlayHost): WidgetsOverlay {
                             const widgetRenderScaleY = metrics.renderScaleY;
                             const widgetRenderOffsetX = metrics.renderOffsetX;
                             const widgetRenderOffsetY = metrics.renderOffsetY;
+                            // Hit testing falls back to this for roots not drawn yet (see
+                            // getRootRenderTransform).
+                            recordDrawnRootRenderTransform({
+                                scaleX: widgetRenderScaleX,
+                                scaleY: widgetRenderScaleY,
+                                offsetX: widgetRenderOffsetX,
+                                offsetY: widgetRenderOffsetY,
+                            });
 
                             // Keep CS2 IF_GETCANVASSIZE / widget manager dimensions aligned with the active
                             // widget layout space.

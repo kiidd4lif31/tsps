@@ -817,8 +817,12 @@ export class ClientConnection {
         // Val's welcome screen (MAR-148): Play/Esc on the welcome screen (378) is acted on as it
         // arrives instead of waiting for the player's next turn, so one click leaves interface 378
         // without the up-to-a-tick (plus tick lag) wait. Gated by Val:welcomeScreen.
-        if (!(packet.type === "widget_action" && isValWelcomePlayClick(packet) && this.turnPackets.length === 0
-              && this.stalledInput == null && valWelcomeScreenEnabled())) {
+        // Queued packets no longer hold Play back: a click or other turn packet that arrived
+        // first (a stray click while the welcome screen loaded, for one) used to push Play to the
+        // player's next turn, which a login tick-lag spike can delay by seconds, so the first
+        // click looked ignored. Play now goes first; whatever was queued keeps its order and runs
+        // on the turn, after the welcome screen is gone.
+        if (!(packet.type === "widget_action" && isValWelcomePlayClick(packet) && valWelcomeScreenEnabled())) {
           this.turnPackets.push(packet);
           continue;
         }
