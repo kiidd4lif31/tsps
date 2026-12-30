@@ -170,7 +170,7 @@ const IMMUNE_TINT_REFRESH = 15;
 
 const MAX_HIT = { melee: 22, ranged: 18, magic: 18, UNSTABLE: 13, UNSTABLE_CAP: 25, BURN: 5, DARKNESS: 2 };
 const ELEMENT_HIT = { min: 12, max: 16 };
-const PRAYER_THROUGH = { melee: 0.25, ranged: 0.15, magic: 0.15 };
+const PRAYER_THROUGH = { melee: 0.2, ranged: 0.1, magic: 0.1 };
 const UNSTABLE_PRAYER_THROUGH = 0.75;
 const SHADOW_TIMER = 50;
 const TRAIL_TICKS = 22;
@@ -207,6 +207,7 @@ class AkkhaRoom extends Raid.Room {
     this.autosLeft = this.stayVigilant ? AUTOS_VIGILANT : AUTOS;
     this.specialIndex = Shared.random(0, 2);
     this.lastStyleChange = 0;
+    this.attackedSinceSwitch = false;
     this.memory = [];
     this.memoryDelay = 0;
     this.trailTicks = 0;
@@ -353,7 +354,7 @@ class AkkhaRoom extends Raid.Room {
 
   /** Wiki: he changes style if he hasn't for 60 seconds, as when he can't reach anyone. */
   tickStyleTimeout() {
-    if (this.standing || this.memory.length > 0) return;
+    if (this.standing || this.dying || this.memory.length > 0 || !this.attackedSinceSwitch) return;
     if (Shared.cycle() - this.lastStyleChange >= STYLE_TIMEOUT) this.changeStyle();
   }
 
@@ -430,16 +431,17 @@ class AkkhaRoom extends Raid.Room {
   attack(target) {
     const { Animation } = Shared.core();
     const akkha = this.akkha;
-    if (this.standing || this.memory.length > 0) return;
-    if (this.style === "melee" && akkha.getLocation().getDistance(target.getLocation()) > 3) return;
+    if (this.standing || this.dying || this.memory.length > 0) return;
+    if (this.style === "melee" && !withinReach(akkha, target)) return;
     if (this.autosLeft <= 0) {
       this.autosLeft = this.stayVigilant ? AUTOS_VIGILANT : AUTOS;
       this.changeStyle();
       this.runSpecial();
-      this.aggroNearest();
+      if (this.memory.length === 0) this.aggroNearest();
       return;
     }
     this.autosLeft--;
+    this.attackedSinceSwitch = true;
     if (this.style === "melee") {
       akkha.performAnimation(new Animation(ANIMATION.MELEE));
       this.cleave(target);
@@ -496,7 +498,7 @@ class AkkhaRoom extends Raid.Room {
     const akkha = this.akkha;
     akkha.performAnimation(new Animation(magic ? ANIMATION.MAGIC : ANIMATION.RANGED));
     this.later(2, () => {
-      if (!this.akkha || this.standing) return;
+      if (!this.akkha || this.standing || this.dying || this.isCompleted() || this.memory.length > 0) return;
       const style = magic ? "magic" : "ranged";
       for (const player of this.challengePlayers()) {
         const ticks = Shared.tileProjectile(this.area, akkha, player, magic ? PROJECTILE.MAGIC : PROJECTILE.RANGED,
@@ -522,6 +524,7 @@ class AkkhaRoom extends Raid.Room {
   changeStyle() {
     const akkha = this.akkha;
     this.lastStyleChange = Shared.cycle();
+    this.attackedSinceSwitch = false;
     for (const player of this.roomPlayers()) {
       Shared.sound(player, SOUND.STYLE);
       if (player.getCombat().getTarget?.() === akkha) player.getCombat().reset();
@@ -735,16 +738,29 @@ class AkkhaRoom extends Raid.Room {
     }
   }
 
-  /** Killing a shadow shields the others until the next threshold. */
+  /** Killing a shadow despawns it and shields the others until the next threshold. */
   shadowDied(index) {
+    const shadow = this.shadows[index];
+    if (!shadow || shadow.__toaShadow?.dead) return;
+    shadow.__toaShadow.dead = true;
+    this.shadows[index] = null;
     this.dispelled.add(index);
     this.lastDispelled = index;
     this.setHourglass(index, "gone", 0);
-    this.bars[index]?.removeHeadbar?.(HOURGLASS_BAR);
-    this.shadows.forEach((shadow, i) => {
-      if (i !== index && this.shadowAlive(shadow)) {
-        shadow.__toaShadow.immune = true;
-        shadow.tint(TINT.IMMUNE);
+    if (this.bars[index]) {
+      this.bars[index].removeHeadbar?.(HOURGLASS_BAR);
+      this.despawn(this.bars[index]);
+      this.bars[index] = null;
+    }
+    shadow.setHitpoints(1);
+    shadow.setUntargetable(true);
+    shadow.getCombat().reset();
+    shadow.performAnimation(new (Shared.core().Animation)(ANIMATION.SHADOW_DEATH));
+    this.later(COLLAPSE_TICKS, () => this.despawn(shadow));
+    this.shadows.forEach((other, i) => {
+      if (i !== index && this.shadowAlive(other)) {
+        other.__toaShadow.immune = true;
+        other.tint(TINT.IMMUNE);
       }
     });
   }
@@ -1103,6 +1119,7 @@ function akkhaDowned(event) {
     if (!room.standing) room.finalStand();
     else room.finalDeath();
   } else if (npc.__toaShadow) {
+    event.preventDeath = true;
     room.shadowDied(npc.__toaShadow.index);
   }
 }
@@ -1138,7 +1155,7 @@ function registerAkkhaCombat(api) {
 
   class AkkhaCombatMethod extends CombatMethod {
     type() {
-      return TYPES.melee;
+      return TYPES[this._style] ?? TYPES.melee;
     }
 
     attackSpeed() {
@@ -1146,16 +1163,21 @@ function registerAkkhaCombat(api) {
     }
 
     attackDistance(npc) {
-      return akkhaRoom(npc)?.style === "melee" ? 1 : 10;
+      const style = akkhaRoom(npc)?.style ?? "melee";
+      this._style = style;
+      return style === "melee" ? 1 : 10;
     }
 
     canAttack(npc) {
       const room = akkhaRoom(npc);
-      return !!room && room.isStarted() && !room.standing && room.memory.length === 0;
+      if (room) this._style = room.style;
+      return !!room && room.isStarted() && !room.standing && !room.dying && room.memory.length === 0;
     }
 
     start(npc, target) {
-      akkhaRoom(npc)?.attack(target);
+      const room = akkhaRoom(npc);
+      if (room) this._style = room.style;
+      room?.attack(target);
     }
 
     hits() {
