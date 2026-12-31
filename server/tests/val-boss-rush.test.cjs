@@ -109,6 +109,8 @@ function makeFakePlayer(name, opts = {}) {
     setLocation: (loc) => { location = { x: loc.getX(), y: loc.getY(), z: loc.getZ(), getX() { return this.x; }, getY() { return this.y; }, getZ() { return this.z; } }; },
     getLocation: () => location,
     isDying: () => false,
+    isDyingReturn: () => false,
+    isDyingFunction: () => false,
     getHitpoints: () => hp,
     setPoisonDamage: (v) => { poison = v; },
     getPoisonDamage: () => poison,

@@ -1,5 +1,7 @@
 "use strict";
 
+const { dying: valEntityIsDying } = require("./ValDyingCheckFix.plugin");
+
 /**
  * Val: Boss & Raid Quick Re-enter / Fast Respawn.
  *
@@ -492,7 +494,7 @@ function reenterCommand({ player, parts } = {}) {
     player.sendMessage(TAG + "No boss or raid recorded yet. Kill a boss, or visit a boss entrance or raid lobby, first.");
     return true;
   }
-  if (player.isDying?.() === true || (player.getHitpoints?.() ?? 1) <= 0) {
+  if (valEntityIsDying(player) === true || (player.getHitpoints?.() ?? 1) <= 0) {
     player.sendMessage("You can't do that right now.");
     return true;
   }

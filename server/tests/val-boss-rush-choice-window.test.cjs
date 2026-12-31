@@ -45,6 +45,8 @@ function makeFakePlayer(name, { reachable = true } = {}) {
     setLocation: (loc) => { location = loc; },
     getLocation: () => location,
     isDying: () => false,
+    isDyingReturn: () => false,
+    isDyingFunction: () => false,
     getHitpoints: () => 99,
     setPoisonDamage: () => {},
     setVenomDamage: () => {},

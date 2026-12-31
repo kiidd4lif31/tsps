@@ -15,6 +15,8 @@ function makePlayer(name) {
     username: name,
     messages: msgs,
     isDying: () => false,
+    isDyingReturn: () => false,
+    isDyingFunction: () => false,
     getHitpoints: () => 99,
     getUsername: () => name,
     getAttribute: (k) => attrs[k],

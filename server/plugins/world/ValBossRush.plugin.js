@@ -1,5 +1,7 @@
 "use strict";
 
+const { dying: valEntityIsDying } = require("./ValDyingCheckFix.plugin");
+
 /**
  * Val (MAR-175): Boss Rush Mode (Solo & Duo) with Dedicated Hub, Right-Click Invite & Escape Rope.
  *
@@ -1144,7 +1146,7 @@ function createBossCombatMethod(bossDef) {
         meta.attackCount = (meta.attackCount || 0) + 1;
         const run = findRunById(meta.runId);
         if (run && run.players.length > 1) {
-          const alive = run.players.filter((p) => p && !run.downedUsers?.has(userKeyOf(p)) && !p.isDying?.() && (p.getHitpoints?.() ?? 1) > 0);
+          const alive = run.players.filter((p) => p && !run.downedUsers?.has(userKeyOf(p)) && !valEntityIsDying(p) && (p.getHitpoints?.() ?? 1) > 0);
           if (alive.length > 1 && (!alive.includes(target) || meta.attackCount % 2 === 0)) {
             const others = alive.filter((p) => p !== target);
             const next = others[Math.floor(rngFn() * others.length)] ?? alive[0];
@@ -1297,7 +1299,7 @@ function playerProtectsStyle(player, style) {
 
 function applySignatureDamage(player, damage, sourceNpc = null) {
   const dmg = Math.max(0, Math.floor(damage));
-  if (dmg <= 0 || !player || player.isDying?.()) return 0;
+  if (dmg <= 0 || !player || valEntityIsDying(player)) return 0;
   const c = getCore();
   if (c?.HitDamage && c?.HitMask) {
     const hit = new c.HitDamage(dmg, c.HitMask.RED);
@@ -1379,7 +1381,7 @@ function scheduleBossRushTicks(ticks, fn, run = null) {
 
 function isBossAliveForSignature(run, npc) {
   if (!run || run.ended || run.phase !== "fighting" || run.bossNpc !== npc) return false;
-  if (!npc || npc.isDying?.()) return false;
+  if (!npc || valEntityIsDying(npc)) return false;
   if (typeof npc.getHitpoints === "function" && npc.getHitpoints() <= 0) return false;
   return true;
 }
@@ -1388,7 +1390,7 @@ function triggerSignatureAttack(run, npc, bossDef, target) {
   const list = BOSS_SIGNATURE_ATTACKS[bossDef.id];
   if (!list || list.length === 0) return null;
   const sig = list[Math.floor(rngFn() * list.length)] ?? list[0];
-  const alive = run.players.filter((p) => p && !run.downedUsers?.has(userKeyOf(p)) && !p.isDying?.() && (p.getHitpoints?.() ?? 1) > 0);
+  const alive = run.players.filter((p) => p && !run.downedUsers?.has(userKeyOf(p)) && !valEntityIsDying(p) && (p.getHitpoints?.() ?? 1) > 0);
   if (alive.length === 0) return null;
 
   const windupTicks = SIGNATURE_WINDUP_TICKS;
@@ -1416,7 +1418,7 @@ function triggerSignatureAttack(run, npc, bossDef, target) {
         result.cancelled = true;
         return;
       }
-      if (!run.players.includes(chosenTarget) || chosenTarget.isDying?.()) return;
+      if (!run.players.includes(chosenTarget) || valEntityIsDying(chosenTarget)) return;
       result.resolved = true;
       const Animation = getCore()?.Animation;
       if (sig.anim) {
@@ -1462,7 +1464,7 @@ function triggerSignatureAttack(run, npc, bossDef, target) {
     if (sig.anim) {
       try { npc.performAnimation?.(Animation ? new Animation(sig.anim) : { id: sig.anim }); } catch { /* mock */ }
     }
-    const currentAlive = run.players.filter((p) => p && !run.downedUsers?.has(userKeyOf(p)) && !p.isDying?.() && (p.getHitpoints?.() ?? 1) > 0);
+    const currentAlive = run.players.filter((p) => p && !run.downedUsers?.has(userKeyOf(p)) && !valEntityIsDying(p) && (p.getHitpoints?.() ?? 1) > 0);
     for (const tile of markedTiles) {
       sendTileGraphicToPlayers(currentAlive, tile, sig.impactGfx);
     }
@@ -2397,7 +2399,7 @@ function canPlayerEnterArena(player) {
   if (!isEnabled()) return { ok: false, reason: "Boss Rush is currently disabled." };
   if (!isPlayer(player)) return { ok: false, reason: "Only players can enter Boss Rush." };
   if (activeRunOf(player)) return { ok: false, reason: usernameOf(player) + " is already in a Boss Rush run!" };
-  if (player.isDying?.() || (player.getHitpoints?.() ?? 1) <= 0) {
+  if (valEntityIsDying(player) || (player.getHitpoints?.() ?? 1) <= 0) {
     return { ok: false, reason: usernameOf(player) + " cannot enter Boss Rush while dying." };
   }
   if (player.getCombat?.()?.inCombat?.()) {
@@ -2924,7 +2926,7 @@ function exitPlayerFromRun(player, mode) {
 
   // Prevent stranding any downed teammates if the last living player logged out, forfeited, or cashed out
   if (!run.ended && run.downedUsers && run.downedUsers.size > 0) {
-    const stillLiving = run.players.filter((p) => p && !run.downedUsers.has(userKeyOf(p)) && !p.isDying?.());
+    const stillLiving = run.players.filter((p) => p && !run.downedUsers.has(userKeyOf(p)) && !valEntityIsDying(p));
     if (stillLiving.length === 0) {
       const stranded = [...run.downedUsers.values()].map((e) => e.player).filter(Boolean);
       run.downedUsers.clear();
@@ -3125,7 +3127,7 @@ function handleSafeDeath(player) {
     !run.downedUsers.has(key) &&
     run.players.length >= 2
   ) {
-    const livingTeammates = run.players.filter((p) => p !== player && !run.downedUsers.has(userKeyOf(p)) && !p.isDying?.());
+    const livingTeammates = run.players.filter((p) => p !== player && !run.downedUsers.has(userKeyOf(p)) && !valEntityIsDying(p));
     if (livingTeammates.length >= 1) {
       run.downedUsers.set(key, { player, tile: player.getLocation?.(), downedAt: nowFn() });
       try { player.setUntargetable?.(true); } catch { /* mock */ }

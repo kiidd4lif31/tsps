@@ -65,6 +65,8 @@ function makeRealHitQueuePlayer(name, { x = 3327, y = 4755, z = 0, hp = 99 } = {
     setLocation: (l) => player.moveTo(l),
     getLocation: () => loc,
     isDying: () => currentHp <= 0,
+    isDyingReturn: () => currentHp <= 0,
+    isDyingFunction: () => currentHp <= 0,
     getHitpoints: () => currentHp,
     setHitpoints: (v) => { currentHp = v; },
     decrementHealth: (hit) => {
@@ -189,6 +191,8 @@ function setupRealCoreApi(onlinePlayers) {
         setMaxHitpoints: () => {}, getMaxHitpoints: () => hp,
         setHitpoints: (v) => { hp = v; }, getHitpoints: () => hp,
         isDying: () => hp <= 0,
+        isDyingReturn: () => hp <= 0,
+        isDyingFunction: () => hp <= 0,
         performAnimation: (a) => npc.anims.push(a),
         forceChat: () => {},
         setFlag: () => {}, hasFlag: () => false, setArea: () => {}, getTarget: () => null,

@@ -1,5 +1,7 @@
 "use strict";
 
+const { dying: valEntityIsDying } = require("./ValDyingCheckFix.plugin");
+
 /**
  * Val (Idea 9): Optional Boss Challenge Contracts for Vorkath, Zulrah, Cerberus, and the 4 GWD Generals.
  *
@@ -254,7 +256,7 @@ function cancelContract(player) {
 
 function scheduleHazard(player, tile, maxHit) {
   const run = () => {
-    if (!player || player.isDying?.() || (player.getHitpoints?.() ?? 1) <= 0) return;
+    if (!player || valEntityIsDying(player) || (player.getHitpoints?.() ?? 1) <= 0) return;
     const loc = player.getLocation?.();
     if (!loc) return;
     if (loc.getX() === tile.getX() && loc.getY() === tile.getY() && (loc.getZ?.() ?? 0) === (tile.getZ?.() ?? 0)) {

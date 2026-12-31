@@ -1,5 +1,7 @@
 "use strict";
 
+const { dying: valEntityIsDying } = require("../world/ValDyingCheckFix.plugin");
+
 /**
  * Val (Idea 11): Optional Off-by-Default Toggle to Attack the Next Same-Type Slayer Monster on Task.
  *
@@ -163,7 +165,7 @@ function tileDistance(a, b) {
 function findNextSlayerTarget(player, killedNpc) {
   if (!isEnabled() || !player || !killedNpc || isBot(player)) return null;
   if (!isToggleOn(player)) return null;
-  if (player.isDying?.() || (player.getHitpoints?.() ?? 1) <= 0) return null;
+  if (valEntityIsDying(player) || (player.getHitpoints?.() ?? 1) <= 0) return null;
   if (isBossOrExcludedArea(player, killedNpc)) return null;
 
   // Never interrupt PvP
@@ -188,7 +190,7 @@ function findNextSlayerTarget(player, killedNpc) {
 
   for (const cand of npcs) {
     if (!cand || cand === killedNpc) continue;
-    if (cand.isDying?.() || (cand.getHitpoints?.() ?? 0) <= 0) continue;
+    if (valEntityIsDying(cand) || (cand.getHitpoints?.() ?? 0) <= 0) continue;
     if (cand.isRegistered?.() === false) continue;
     if (npcNameOf(cand) !== killedName) continue;
     if (isBossOrExcludedArea(player, cand)) continue;

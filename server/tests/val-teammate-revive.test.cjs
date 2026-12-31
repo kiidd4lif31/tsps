@@ -30,6 +30,8 @@ function makePlayer(name, loc = makeLoc(3327, 4755, 0)) {
     isPlayer: () => true,
     isRegistered: () => true,
     isDying: () => false,
+    isDyingReturn: () => false,
+    isDyingFunction: () => false,
     getUsername: () => name,
     getLocation: () => pos,
     moveTo: (l) => { pos = l; },

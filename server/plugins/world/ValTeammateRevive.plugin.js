@@ -1,5 +1,7 @@
 "use strict";
 
+const { dying: valEntityIsDying } = require("./ValDyingCheckFix.plugin");
+
 /**
  * Val (Idea 7): One Teammate Revive per Fight in Group Boss Rush & Tombs of Amascut (ToA).
  *
@@ -173,7 +175,7 @@ function startRevive(caster) {
     tell(caster, "Teammate revive is currently disabled on this world.");
     return { ok: false, reason: "disabled" };
   }
-  if (!caster || caster.isDying?.() || (caster.getHitpoints?.() ?? 1) <= 0) {
+  if (!caster || valEntityIsDying(caster) || (caster.getHitpoints?.() ?? 1) <= 0) {
     return { ok: false, reason: "caster-dead" };
   }
   const key = userKeyOf(caster);
@@ -200,7 +202,7 @@ function startRevive(caster) {
 
   scheduleTicks(CHANNEL_TICKS, () => {
     activeChannels.delete(key);
-    if (!isEnabled() || caster.isDying?.() || (caster.getHitpoints?.() ?? 1) <= 0) return;
+    if (!isEnabled() || valEntityIsDying(caster) || (caster.getHitpoints?.() ?? 1) <= 0) return;
     if (tileDistance(caster, target) > MAX_DISTANCE) {
       tell(caster, "<col=ff0000>[Revive]</col> Revive cancelled — moved too far from " + usernameOf(target) + ".");
       return;
