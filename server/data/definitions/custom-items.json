@@ -2800,6 +2800,13 @@
     "objType": {
       "name": "Echo orb",
       "examine": "A crackling universal orb that awakens an Echo boss for one encounter.",
+      "inventoryActions": [
+        null,
+        null,
+        null,
+        "Choose fight",
+        "Drop"
+      ],
       "isStackable": 1,
       "isTradable": true,
       "isUntradable": false

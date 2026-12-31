@@ -12,6 +12,9 @@ const ORBS_DATA = require("../modes/data/league-echo-orbs.json");
 
 const SWITCH = "Val:echoBosses";
 const DRY_SWITCH = "Val:echoDryProtection";
+const CHOICE_SWITCH = "Val:echoOrbChoice";
+// Fourth inventory option is right-click only; left-click still selects the orb for Use.
+const CHOICE_CLICK = 4;
 const ORB_BOSS_DRY_CAP = 150;
 const ORB_RAID_DRY_CAP = 30;
 const ECHO_GEAR_DRY_START = 100;
@@ -176,6 +179,146 @@ function broadcast(msg) {
   } catch { /* ignore */ }
 }
 
+const CHOICES = Object.freeze({
+  "king-black-dragon": "Echo King Black Dragon",
+  "cerberus": "Echo Cerberus",
+  "kalphite-queen": "Echo Kalphite Queen",
+  "thermonuclear-smoke-devil": "Echo Thermonuclear Smoke Devil",
+  "grotesque-guardians": "Echo Grotesque Guardians",
+  "dagannoth-kings": "Echo Dagannoth Kings",
+  "amoxliatl": "Echo Amoxliatl",
+  "hespori": "Echo Hespori",
+  "corrupted-hunllef": "Echo Corrupted Hunllef",
+});
+const CHOICE_PAGES = [
+  ["king-black-dragon", "cerberus", "kalphite-queen"],
+  ["thermonuclear-smoke-devil", "grotesque-guardians", "dagannoth-kings"],
+  ["amoxliatl", "hespori", "corrupted-hunllef"],
+];
+
+function isChoiceEnabled(pluginApi = api) {
+  const a = pluginApi || api;
+  if (!isEnabled(a)) return false;
+  const raw = a?.getPluginConfig?.(CHOICE_SWITCH, undefined);
+  if (typeof raw === "boolean") return raw;
+  return !isTestProcess();
+}
+
+function sessionToken(player) {
+  const query = { player, token: null };
+  api.emitCustomEvent("echo-boss:session", query);
+  return query.token;
+}
+
+/** Normal accounts enter through the same boss controllers, paying with the universal orb. */
+function startNormalEcho(player, boss, direct = false) {
+  if (!isEnabled() || !player || isBot(player)) return false;
+  if (getLeagueType(player) !== null) {
+    player.sendMessage?.("The universal Echo orb is for normal accounts. League accounts use their regional Echo orbs.");
+    return false;
+  }
+  if (!ORBS_DATA.orbs?.[boss]) return false;
+  if (!player.getInventory?.()?.contains?.(UNIVERSAL_ECHO_ORB_ID)) {
+    player.sendMessage?.("You need an Echo orb to awaken this Echo boss.");
+    return false;
+  }
+  if (sessionToken(player)) {
+    player.sendMessage?.("You are already in an Echo boss fight.");
+    return false;
+  }
+  // The League helper only accepts League accounts carrying a regional orb.
+  const request = { player, boss, handled: false };
+  if (direct) {
+    request.direct = true;
+    request.fromEchoOrb = true;
+  }
+  api.emitCustomEvent("echo-boss:start", request);
+  if (sessionToken(player)) return true;
+  if (player.getInventory?.()?.contains?.(UNIVERSAL_ECHO_ORB_ID)) {
+    player.sendMessage?.(request.handled
+      ? "The Echo fight did not start. Check the requirements for this boss."
+      : "This Echo fight is currently unavailable.");
+  }
+  return false;
+}
+
+function canChooseDirectly(player) {
+  if (!isChoiceEnabled()) {
+    player.sendMessage?.("Choosing an Echo fight from the orb is currently disabled.");
+    return false;
+  }
+  if (player.isRegistered?.() === false || player.getHitpoints?.() <= 0) return false;
+  if (getLeagueType(player) !== null) {
+    player.sendMessage?.("The universal Echo orb is for normal accounts. League accounts use their regional Echo orbs.");
+    return false;
+  }
+  if (!player.getInventory?.()?.contains?.(UNIVERSAL_ECHO_ORB_ID)) {
+    player.sendMessage?.("You need an Echo orb in your inventory to choose a fight.");
+    return false;
+  }
+  if (player.getPrivateArea?.() || sessionToken(player)) {
+    player.sendMessage?.("Leave your current instance before choosing an Echo fight from your orb.");
+    return false;
+  }
+  if ((player.getWildernessLevel?.() ?? 0) > 0) {
+    player.sendMessage?.("Leave the Wilderness before choosing an Echo fight from your orb.");
+    return false;
+  }
+  if (api.core?.CombatFactory?.inCombat?.(player)) {
+    player.sendMessage?.("You can't choose an Echo fight during combat.");
+    return false;
+  }
+  if (api.core?.TeleportHandler && !api.core.TeleportHandler.checkReqs(player, player.getLocation())) return false;
+  return true;
+}
+
+function onChooseFight(event) {
+  const { player } = event ?? {};
+  if (!player || event.itemId !== UNIVERSAL_ECHO_ORB_ID || event.clickType !== CHOICE_CLICK) return;
+  event.handled = true;
+  if (player.getInventory?.()?.getItems?.()?.[event.slot]?.getId?.() !== UNIVERSAL_ECHO_ORB_ID) return;
+  if (!canChooseDirectly(player)) return;
+  const origin = player.getLocation().clone();
+  const privateArea = player.getPrivateArea?.();
+  let finished = false;
+
+  const valid = () => {
+    if (finished) return false;
+    const at = player.getLocation?.();
+    if (player.isRegistered?.() === false || player.getHitpoints?.() <= 0 ||
+        player.getPrivateArea?.() !== privateArea || !at ||
+        at.getX() !== origin.getX() || at.getY() !== origin.getY() || at.getZ() !== origin.getZ()) {
+      finished = true;
+      player.sendMessage?.("The Echo fight selection was cancelled because you moved or are no longer able to enter.");
+      return false;
+    }
+    return true;
+  };
+
+  const show = (page) => {
+    if (finished) return;
+    let selected = false;
+    const once = (fn) => () => {
+      if (selected || !valid()) return;
+      selected = true;
+      fn();
+    };
+    const pairs = [];
+    for (const boss of CHOICE_PAGES[page]) {
+      pairs.push(CHOICES[boss], once(() => {
+        finished = true;
+        if (canChooseDirectly(player)) startNormalEcho(player, boss, true);
+      }));
+    }
+    const next = (page + 1) % CHOICE_PAGES.length;
+    pairs.push(page === CHOICE_PAGES.length - 1 ? "Back to first page." : "More Echo fights...", once(() => show(next)));
+    pairs.push("Cancel", once(() => { finished = true; }));
+    api.sendMultiChatboxPrompt(player,
+      "Choose an Echo fight (" + (page + 1) + "/" + CHOICE_PAGES.length + "). Costs 1 Echo orb.", ...pairs);
+  };
+  show(0);
+}
+
 function onEntryPrompt(event) {
   if (!isEnabled() || !event || event.handled) return;
   const { player, boss, enter } = event;
@@ -199,14 +342,16 @@ function onEntryPrompt(event) {
 
   const title = (orbRow.title || `Fight the Echo of ${boss}?`) + " (Consumes 1 Echo orb)";
   const accept = () => {
-    if (!canAnswer()) return;
+    if (!canAnswer()) {
+      if (!answered) player.sendMessage?.("The Echo fight was cancelled because you moved or are no longer able to enter.");
+      return;
+    }
     answered = true;
     if (!player.getInventory?.()?.contains?.(UNIVERSAL_ECHO_ORB_ID)) {
       player.sendMessage?.("You need an Echo orb to awaken this Echo boss.");
       return;
     }
-    const { startEchoFight } = require("../modes/league/EchoOrbs.LeagueMode");
-    startEchoFight(player, boss);
+    startNormalEcho(player, boss);
   };
   const decline = () => {
     if (!canAnswer()) return;
@@ -389,6 +534,12 @@ module.exports = {
   name: "ValEchoBosses",
   description: "Opens Echo Bosses to normal accounts with a universal Echo orb (1/75 bosses, 1/15 raids), 10M gp + 3x loot + 5x uniques/pets + 1/10 BMB + 1/100 Echo gear, Echo ornament kits, Blood Torva milestone, and Echo titles.",
   config: {
+    [CHOICE_SWITCH]: {
+      type: "boolean",
+      label: "Choose Echo Fight from Universal Orb",
+      defaultText: "On for Val's live server when unset; off under node --test",
+      help: "Right-click the universal Echo orb and choose any of the nine Echo boss fights to enter directly.",
+    },
     [DRY_SWITCH]: {
       type: "boolean",
       label: "Enable Echo Dry-Streak Protection (::dry)",
@@ -406,6 +557,7 @@ module.exports = {
     api = pluginApi;
     pluginApi.persistAttribute?.(ATTR, { kills: {}, totalKills: 0, bossesDefeated: [], bloodTorvaClaimed: false });
     pluginApi.onCustomEvent("echo-boss:entry", onEntryPrompt);
+    pluginApi.onItemAction("Echo orb", { "Choose fight": onChooseFight });
     pluginApi.onCustomEvent("echo-boss:credited", (ev) => onEchoCredited(ev));
     pluginApi.onCustomEvent("npc-drops:chance", onNpcDropsChance);
     pluginApi.onCustomEvent("npc-drops:roll", (ev) => onNpcDropsRoll(ev));
@@ -453,6 +605,7 @@ module.exports = {
   getUnlockedEchoTitles,
   _test: {
     onEntryPrompt,
+    isChoiceEnabled,
     onNpcDropsChance,
     onNpcDropsRoll,
     onEchoCredited,

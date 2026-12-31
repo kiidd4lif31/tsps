@@ -45,9 +45,17 @@ function arenaAtWinch(location) {
 function start(request) {
   if (request.boss !== BOSS || request.handled) return;
   const { player } = request;
-  const source = arenaAtWinch(player.getLocation());
+  let source = arenaAtWinch(player.getLocation());
+  // Choosing from the inventory orb creates the same private arena from outside the lair.
+  if (!source && request.fromEchoOrb === true) {
+    source = Lair.arenas.find((arena) => arena.def.name === "north") ?? Lair.arenas[0] ?? null;
+  }
   request.handled = true;
-  if (!source || sessions.has(player)) return;
+  if (sessions.has(player)) return;
+  if (!source) {
+    player.sendMessage("Stand beside a Cerberus Iron Winch to fight the Echo of Cerberus.");
+    return;
+  }
   // No task is needed for the Echo, but the level is (the cache's leagues_echo_cerberus row: "91 Slayer").
   if (player.getSkillManager().getMaxLevel(Common.core.Skill.SLAYER) < echo().slayerLevel) {
     player.sendMessage(`You need a Slayer level of ${echo().slayerLevel} to fight the Echo of Cerberus.`);

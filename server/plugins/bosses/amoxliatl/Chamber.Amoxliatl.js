@@ -236,7 +236,11 @@ function enterChamber(player, echoToken = null) {
 function startEcho(request) {
   if (request.boss !== "amoxliatl" || request.handled) return;
   request.handled = true;
-  if (sessionOf(request.player) || !questComplete(request.player)) return;
+  if (sessionOf(request.player)) return;
+  if (!questComplete(request.player)) {
+    request.player.sendMessage("You need to complete The Heart of Darkness to fight the Echo of Amoxliatl.");
+    return;
+  }
   const claim = { player: request.player, boss: request.boss, token: null };
   Common.api.emitCustomEvent("echo-boss:claim", claim);
   if (claim.token) enterChamber(request.player, claim.token);

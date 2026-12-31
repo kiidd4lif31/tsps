@@ -57,7 +57,10 @@ function arrivalTile(map) {
 }
 
 function ready(player) {
-  if (Run.runOf(player) || Rewards.waitingReward(player) || Equipment.has(player)) return false;
+  if (Run.runOf(player) || Rewards.waitingReward(player) || Equipment.has(player)) {
+    player.sendMessage("Finish your current Gauntlet run and collect any waiting rewards or stored items first.");
+    return false;
+  }
   const quest = { player, key: "song_of_the_elves", complete: false };
   Shared.api().emitCustomEvent("quest:is-complete", quest);
   if (!quest.complete) { player.sendMessage("You need to complete Song of the Elves to enter the Gauntlet."); return false; }

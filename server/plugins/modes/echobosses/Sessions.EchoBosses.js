@@ -26,14 +26,15 @@ function eligible(player, boss) {
 /** Claim before starting any fade, spawn or temporary loadout transaction. */
 function claim(event) {
   if (event.token || !eligible(event.player, event.boss) || sessions.has(event.player)) return;
-  if (isValNormalEcho(event.player)) {
+  const consumedOrb = isValNormalEcho(event.player);
+  if (consumedOrb) {
     if (!event.player.getInventory().contains(ValEcho.UNIVERSAL_ECHO_ORB_ID)) return;
     event.player.getInventory().delete(ValEcho.UNIVERSAL_ECHO_ORB_ID, 1);
   }
   const token = randomUUID();
   // Live times an Echo from entry (Echo Hunllef's personal best is its whole Gauntlet run).
   sessions.set(event.player, { player: event.player, boss: event.boss, token, actors: new Set(), state: "active",
-    startedAt: api.core.World.getProcessCycle() });
+    consumedOrb, startedAt: api.core.World.getProcessCycle() });
   event.token = token;
 }
 
@@ -44,7 +45,17 @@ function matching(event) {
 
 function validate(event) {
   const session = matching(event);
+  // The universal orb is consumed when claimed, even if it was the player's last one.
+  // A paid session stays valid during delayed entry without requiring a second orb.
+  if (session && session.state === "active" && session.consumedOrb && isValNormalEcho(event.player)) {
+    event.valid = event.player.isRegistered?.() !== false && event.player.getHitpoints() > 0 && !!Leagues.anyOrb(session.boss);
+    return;
+  }
   event.valid = !!session && session.state === "active" && eligible(event.player, event.boss);
+}
+
+function querySession(event) {
+  event.token = sessions.get(event.player)?.token ?? null;
 }
 
 /**
@@ -129,6 +140,7 @@ function attach(pluginApi) {
   api = pluginApi;
   api.onCustomEvent("echo-boss:claim", claim);
   api.onCustomEvent("echo-boss:validate", validate);
+  api.onCustomEvent("echo-boss:session", querySession);
   api.onCustomEvent("echo-boss:configure", configure);
   api.onCustomEvent("echo-boss:completed", completed);
   api.onCustomEvent("echo-boss:release", release);
