@@ -312,11 +312,25 @@ function record(player, dest) {
   return true;
 }
 
+function destinationTile(dest) {
+  if (dest?.key === "nightmare" || dest?.key === "phosanis-nightmare") {
+    const pm = pluginManager();
+    const request = { key: dest.key };
+    if (api?.emitCustomEvent) api.emitCustomEvent("val:nightmare-teleport-to-entrance", request);
+    else pm?.emitCustomEvent?.("val:nightmare-teleport-to-entrance", request);
+    if (Array.isArray(request.tile)) return request.tile;
+  }
+  return dest?.tile;
+}
+
 function saved(player) {
   const raw = player?.getAttribute?.(LAST_ATTRIBUTE);
   if (!raw || typeof raw !== "object") return null;
   const known = byKey.get(raw.key);
-  if (known?.tile) return { key: known.key, name: known.name, x: known.tile[0], y: known.tile[1], z: known.tile[2] };
+  if (known?.tile) {
+    const tile = destinationTile(known);
+    return { key: known.key, name: known.name, x: tile[0], y: tile[1], z: tile[2] };
+  }
   if ([raw.x, raw.y, raw.z].every((n) => Number.isInteger(n))) return raw;
   return null;
 }
@@ -356,7 +370,17 @@ function destinationNear(at) {
   }
   let best = null;
   let bestDist = Infinity;
-  for (const d of DESTINATIONS) {
+  let nearby = DESTINATIONS;
+  // Only the sanctuary's first floor holds the alternate Nightmare landings.
+  if (at.z === 1 && at.x >= 3776 && at.x <= 3839 && at.y >= 9728 && at.y <= 9791) {
+    nearby = [...DESTINATIONS];
+    for (const key of ["nightmare", "phosanis-nightmare"]) {
+      const d = byKey.get(key);
+      const tile = destinationTile(d);
+      if (tile !== d.tile) nearby.push({ key: d.key, name: d.name, bosses: d.bosses, tile });
+    }
+  }
+  for (const d of nearby) {
     if (!d.tile || d.zones || d.tile[2] !== at.z) continue;
     const dist = Math.max(Math.abs(d.tile[0] - at.x), Math.abs(d.tile[1] - at.y));
     if (dist <= ENTRY_RADIUS && dist < bestDist) {

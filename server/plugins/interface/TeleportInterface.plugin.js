@@ -90,12 +90,18 @@ function wildernessLine(entry) {
 function panelText(player, entry, favouriteKeys) {
   // The Wilderness and kill-count lines fill from the top, so a missing one leaves no gap.
   const [info = "", info2 = ""] = [wildernessLine(entry), killCountLine(player, entry)].filter(Boolean);
+  let description = entry.description ?? "";
+  if (entry.key === "nightmare" || entry.key === "phosanis-nightmare") {
+    const request = { player, key: entry.key };
+    pluginApi.emitCustomEvent("val:nightmare-teleport-to-entrance", request);
+    if (typeof request.description === "string") description = request.description;
+  }
   return {
     title: entry.name,
     subtitle: entry.group ?? TAB_LABELS[entry.tabs[0]],
     info,
     info2,
-    description: entry.description ?? "",
+    description,
     favourite: favouriteKeys.includes(entry.key) ? "Unfavourite" : "Favourite",
   };
 }
@@ -175,6 +181,12 @@ function tileOf(player, entry) {
   if (entry.key === "kraken") {
     const request = { player };
     pluginApi.emitCustomEvent("val:kraken-teleport", request);
+    if (Array.isArray(request.tile)) return request.tile;
+  }
+  // Val: ValNightmareTeleportToEntrance.plugin.js; unanswered, the tile in data/teleports.json stays.
+  if (entry.key === "nightmare" || entry.key === "phosanis-nightmare") {
+    const request = { player, key: entry.key };
+    pluginApi.emitCustomEvent("val:nightmare-teleport-to-entrance", request);
     if (Array.isArray(request.tile)) return request.tile;
   }
   if (!entry.live) return entry.tile;

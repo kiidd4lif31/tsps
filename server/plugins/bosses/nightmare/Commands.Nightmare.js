@@ -12,7 +12,9 @@ const Dream = require("./Dream.Nightmare");
 const fightOf = (player) => Dream.dreamOf(player)?.fight ?? null;
 
 function toSanctuary({ player }) {
-  player.moveTo(Common.toLocation([3808, 9752, 1]));
+  const request = { player, key: "nightmare" };
+  Common.api.emitCustomEvent("val:nightmare-teleport-to-entrance", request);
+  player.moveTo(Common.toLocation(Array.isArray(request.tile) ? request.tile : [3808, 9752, 1]));
 }
 
 function skip({ player }) {
