@@ -897,6 +897,14 @@ function listedBuybackPrice(request) {
   }
 }
 
+function thirdAgeOnlyPartyhatShop(request) {
+  if (!request || !isEnabled() || Number(request.shopId) === PARTYHAT_SHOP) return;
+  if (THIRD_AGE_IDS.has(unNote(Number(request.itemId))) &&
+      require("../treasuretrails/ValClueUpgrades.plugin").isEnabled()) {
+    request.sellable = false;
+  }
+}
+
 function partyhatSellPrice(request) {
   if (!request || !isEnabled() || Number(request.shopId) !== PARTYHAT_SHOP) return;
   const id = unNote(Number(request.itemId));
@@ -929,6 +937,7 @@ module.exports = {
     api.onCustomEvent("shop:opened", onShopOpened);
     api.onCustomEvent("shop:can-sell", allowDropBuyback);
     api.onCustomEvent("shop:can-sell", allowEdgevilleGearBuyback);
+    api.onCustomEvent("shop:can-sell", thirdAgeOnlyPartyhatShop);
     api.onCustomEvent("shop:sell-price", chargedFormPrice);
     api.onCustomEvent("shop:purchase", chargeVenatorBow);
     api.onCustomEvent("shop:buys-nothing-buyback", partyhatBuyback);

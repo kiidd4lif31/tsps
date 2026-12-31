@@ -55,7 +55,8 @@ function validItem(item) {
 
 function roll(tier, count, random = Math.random, multiplier = () => 1) {
   if (!Object.prototype.hasOwnProperty.call(TABLES, tier)) throw new Error("Unsupported casket reward tier");
-  return rollTable(TABLES[tier], count, random, multiplier);
+  const prepared = ValClueUpgrades.prepareTable(tier, TABLES[tier], multiplier);
+  return rollTable(prepared.table, count, random, prepared.multiplier);
 }
 
 /** The source casket rolls name on "drops:chance" { player, source, rules }. */

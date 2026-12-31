@@ -8,6 +8,7 @@ const Runtime = require("./Runtime.TreasureTrails");
 const { TIERS } = require("./Tiers.TreasureTrails");
 const { onEntrana } = require("../../areas/entrana/Bounds.Entrana");
 const TABLES = require("../../../data/definitions/clue-caskets.json").tables;
+const ValClueUpgrades = require("../ValClueUpgrades.plugin");
 const OPENING_ATTRIBUTE = "treasure-trails:opening-casket";
 // Wiki "Clue scroll (easy)": on Entrana armour and weapon rolls are removed, and non-shared
 // clue uniques cannot be obtained. The exporter's section names carry both distinctions.
@@ -36,8 +37,8 @@ function probability(text) {
 function roll(tier, { entrana = false, random = Math.random, rolls = null, player = null } = {}) {
   const table = TABLES[tier.name];
   if (!table) throw new Error(`No ${tier.name} reward table`);
-  const drops = Rolls.rollTable(entrana ? entranaTable(table) : table, rolls ?? between(table.rolls, random), random,
-    Rolls.uniqueMultiplier(api, player));
+  const prepared = ValClueUpgrades.prepareTable(tier.name, entrana ? entranaTable(table) : table, Rolls.uniqueMultiplier(api, player));
+  const drops = Rolls.rollTable(prepared.table, rolls ?? between(table.rolls, random), random, prepared.multiplier);
   return [...drops, ...tertiaries(tier, random)];
 }
 

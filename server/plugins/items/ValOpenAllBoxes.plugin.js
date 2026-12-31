@@ -804,6 +804,7 @@ function openAll(player, container, maxCount = MAX_OPEN_PER_ACTION, rng = Math.r
         api?.emitCustomEvent?.("pets:award", { player, itemId: pet.itemId, source: "treasure-trails:casket", awarded: false });
       }
       if (rolled.clueTier) {
+        api?.emitCustomEvent?.("clue:completed", { player, tier: rolled.clueTier });
         api?.emitCustomEvent?.("treasure-trails:casket-opened", { player, tier: rolled.clueTier });
       }
       for (const msg of rolled.broadcasts ?? []) allBroadcasts.push(msg);

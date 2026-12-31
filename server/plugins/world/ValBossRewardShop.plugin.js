@@ -232,6 +232,16 @@ function addShopStockEntry(itemId, price, name) {
     SHOP_STOCK.push({ id: itemId, price, name });
     SHOP_STOCK_IDS.add(itemId);
   }
+  const manager = api?.core?.ShopManager;
+  const shop = manager?.shopsById?.get?.(SHOP_ID);
+  if (shop && !shop.originalAmounts.has(itemId)) {
+    shop.originalAmounts.set(itemId, 10000);
+    shop.stock.set(itemId, 10000);
+    shop.itemPrices.set(itemId, price);
+    shop.itemRestockTicks?.set(itemId, 100);
+    if (!shop.order.includes(itemId)) shop.order.push(itemId);
+    manager.refresh?.(SHOP_ID);
+  }
 }
 
 function registerClerkDefinition() {

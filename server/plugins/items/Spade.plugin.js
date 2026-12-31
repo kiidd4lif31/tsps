@@ -38,6 +38,7 @@ function dig(event) {
   const sequence = core.CacheDefinitions.getSeqId("human_dig") ?? HUMAN_DIG;
   player.performAnimation(new core.Animation(sequence));
   core.Sounds.sendSound(player, new core.Sound(DIG_SOUND, 1, 0, 0));
+  pluginApi.emitCustomEvent("spade:dig", { player, itemId: event.itemId, location: player.getLocation() });
   return false;
 }
 

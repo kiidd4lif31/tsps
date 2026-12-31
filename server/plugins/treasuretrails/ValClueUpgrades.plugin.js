@@ -8,14 +8,14 @@
  * - Custom Kirk Scape Emote & Dig clue steps at Edgeville Home & Boss Rush Hub (::kirkclue).
  * - Boosted Gilded & rare odds (1.5x) on Master caskets.
  * - All 3rd Age items removed from clue reward tables and moved to Partyhat Shop (47) in Platinum tokens
- *   (3.5M armour/robes/druidic, 4.0M weapons/tools/cloaks; buyback = price - 100k tokens).
+ *   (3.5M armour/robes/druidic, 4.0M weapons/tools/cloaks; buyback = price - 100 tokens, a 100k gp fee).
  *
  * Switch: Val:clueUpgrades (ON live outside node --test; OFF under node --test; explicit boolean wins).
  */
 
 const SWITCH = "Val:clueUpgrades";
 const BOSS_MYSTERY_BOX_ID = 50007;
-const WHEEL_STATE_ATTR = "val:wheelOfFortune";
+const WHEEL_STATE_ATTR = "val-wheel-of-fortune:state";
 const KIRK_CLUE_ATTR = "val:kirkClueStep";
 
 const THIRD_AGE_SHOP_PRICES = Object.freeze([
@@ -74,16 +74,38 @@ function isEnabled(pluginApi = api) {
 
 function isBot(player) {
   return !player || player.isBot === true || player.isPlayerBot === true ||
+    (typeof player.isPlayerBot === "function" && Boolean(player.isPlayerBot())) ||
     (typeof player.getAttribute === "function" && Boolean(player.getAttribute("bot:isBot")));
 }
 
 function giveItemOrBank(player, itemId, amount) {
   const inv = player?.getInventory?.();
+  const bank = player?.getBank?.(0);
+  if (typeof inv?.adds === "function") {
+    const Item = api?.core?.Item;
+    const fits = (container) => container && (Item && typeof container.getAddableAmount === "function"
+      ? container.getAddableAmount(new Item(itemId, amount)) >= amount
+      : (container.getFreeSlots?.() ?? 0) >= amount);
+    if (fits(inv)) {
+      inv.adds(itemId, amount);
+      return;
+    }
+    if (typeof bank?.adds === "function" && fits(bank)) {
+      bank.adds(itemId, amount);
+      player.sendMessage?.("<col=005f00>Your clue reward was sent to your bank.</col>");
+      return;
+    }
+    if (Item && typeof inv.forceAdd === "function") {
+      inv.forceAdd(player, new Item(itemId, amount));
+      return;
+    }
+    throw new Error("Unable to deliver clue reward " + itemId);
+  }
+  // Legacy minimal unit-test containers.
   if (inv && inv.getFreeSlots?.() >= amount && typeof inv.add === "function") {
     inv.add(itemId, amount);
     return;
   }
-  const bank = player?.getBank?.(0);
   if (bank && typeof bank.add === "function") bank.add(itemId, amount);
 }
 
@@ -128,6 +150,67 @@ function filterThirdAgeTable(table) {
   });
   const out_of = entries.reduce((sum, row) => sum + row.weight, 0);
   return { ...table, entries, out_of };
+}
+
+const filteredTables = new WeakMap();
+
+/** Filters and reweights a live clue roll without changing the exported source tables. */
+function prepareTable(tier, table, multiplier = () => 1) {
+  tier = String(tier ?? "").toLowerCase();
+  if (!isEnabled() || !table || !Array.isArray(table.entries)) return { table, multiplier };
+  let filtered = filteredTables.get(table);
+  if (!filtered) {
+    const hasThirdAge = table.entries.some((row) =>
+      (Array.isArray(row.items) ? row.items : [row]).some((it) => THIRD_AGE_IDS.has(Number(it.item_id ?? it.id))));
+    filtered = hasThirdAge ? filterThirdAgeTable(table) : table;
+    filteredTables.set(table, filtered);
+  }
+  if (tier !== "master") return { table: filtered, multiplier };
+  return {
+    table: filtered,
+    multiplier: (row) => {
+      const base = Number(multiplier(row));
+      const factor = Number.isFinite(base) && base > 1 ? base : 1;
+      return isGildedOrMasterRare(row) ? factor * MASTER_GILDED_BOOST : factor;
+    },
+  };
+}
+
+function syncPartyhatShop() {
+  const manager = api?.core?.ShopManager;
+  const shop = manager?.shopsById?.get?.(47);
+  if (!shop || shop.definition?.getName?.() !== "Partyhat Shop") return false;
+  let changed = false;
+  const enabled = isEnabled();
+  for (const [, id, price] of THIRD_AGE_SHOP_PRICES) {
+    if (enabled) {
+      if (!shop.originalAmounts.has(id)) {
+        shop.originalAmounts.set(id, 2000000000);
+        shop.stock.set(id, 2000000000);
+        shop.itemPrices.set(id, price);
+        shop.itemRestockTicks?.set(id, 100);
+        if (!shop.order.includes(id)) shop.order.push(id);
+        changed = true;
+      } else if (shop.itemPrices.get(id) !== price) {
+        shop.itemPrices.set(id, price);
+        changed = true;
+      }
+    } else if (shop.originalAmounts.has(id)) {
+      shop.originalAmounts.delete(id);
+      shop.stock.delete(id);
+      shop.itemPrices.delete(id);
+      shop.itemRestockTicks?.delete(id);
+      shop.changeTimers?.delete(id);
+      const index = shop.order.indexOf(id);
+      if (index >= 0) shop.order.splice(index, 1);
+      changed = true;
+    }
+  }
+  if (changed) {
+    manager.lowestUnlimitedPrices = null;
+    manager.refresh?.(47);
+  }
+  return changed;
 }
 
 function isGildedOrMasterRare(row) {
@@ -179,17 +262,33 @@ module.exports = {
     pluginApi.persistAttribute?.(KIRK_CLUE_ATTR, null);
 
     // Add Clue bottles to Boss Token Reward Shop (Shop 51)
-    try {
+    if (isEnabled()) {
       const BossShop = require("../world/ValBossRewardShop.plugin");
       BossShop.addShopStockEntry(13648, 15, "Clue bottle (easy)");
       BossShop.addShopStockEntry(13649, 25, "Clue bottle (medium)");
       BossShop.addShopStockEntry(13650, 40, "Clue bottle (hard)");
       BossShop.addShopStockEntry(13651, 65, "Clue bottle (elite)");
-    } catch { /* ignore */ }
+    }
+
+    // Shop 47 is opened by Trade on the Edgeville Partyhat Merchant (NPC 50004, Party Pete's model).
+    pluginApi.onServerStartup?.(() => syncPartyhatShop());
+    pluginApi.onCustomEvent("shop:opened", (ev) => {
+      if (Number(ev?.shopId) === 47) syncPartyhatShop();
+    });
 
     pluginApi.onCustomEvent("clue:completed", (ev) => onClueCompleted(ev));
+    pluginApi.onCustomEvent("spade:dig", (ev) => { if (ev?.player) checkKirkStep(ev.player, "dig"); });
     pluginApi.onCustomEvent("player:dig", (ev) => { if (ev?.player) checkKirkStep(ev.player, "dig"); });
-    pluginApi.onCustomEvent("player:emote", (ev) => { if (ev?.player) checkKirkStep(ev.player, "emote", ev.emote); });
+    pluginApi.onCustomEvent("player:emote", (ev) => {
+      if (!ev?.player) return;
+      let emoteName = ev.emote;
+      if (emoteName == null) {
+        const sequences = pluginApi.core?.CacheDefinitions;
+        if (ev.sequence === (sequences?.getSeqId?.("emote_cheer") ?? 862)) emoteName = "CHEER";
+        else if (ev.sequence === (sequences?.getSeqId?.("emote_bow") ?? 858)) emoteName = "BOW";
+      }
+      checkKirkStep(ev.player, "emote", emoteName);
+    });
 
     pluginApi.registerCommand("kirkclue", ({ player }) => {
       if (!isEnabled()) {
@@ -214,6 +313,8 @@ module.exports = {
   grantWheelSpins,
   onClueCompleted,
   filterThirdAgeTable,
+  prepareTable,
+  syncPartyhatShop,
   isGildedOrMasterRare,
   assignKirkStep,
   checkKirkStep,

@@ -76,12 +76,12 @@ test("Elite & Master caskets roll BMB (50007) or gifted Wheel of Fortune spins",
   // Master Wheel spin hit (0.10 <= roll < 0.25) -> 2 gifted spins
   const r2 = ValClues.onClueCompleted({ player: p, tier: "master" }, () => 0.15);
   assert.deepEqual(r2, { type: "spins", amount: 2 });
-  assert.equal(p.getAttribute("val:wheelOfFortune").giftedSpins, 2);
+  assert.equal(p.getAttribute("val-wheel-of-fortune:state").giftedSpins, 2);
 
   // Elite Wheel spin hit (0.05 <= roll < 0.15) -> +1 gifted spin
   const r3 = ValClues.onClueCompleted({ player: p, tier: "elite" }, () => 0.10);
   assert.deepEqual(r3, { type: "spins", amount: 1 });
-  assert.equal(p.getAttribute("val:wheelOfFortune").giftedSpins, 3);
+  assert.equal(p.getAttribute("val-wheel-of-fortune:state").giftedSpins, 3);
 
   // Easy clue gets no bonus
   assert.equal(ValClues.onClueCompleted({ player: p, tier: "easy" }, () => 0.01), null);
