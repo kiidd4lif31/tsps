@@ -1,6 +1,7 @@
 "use strict";
 /**
- * Val (MAR-176): Boss Token (50052), Boss Reward Shop (Shop 51), and
+ * Val (MAR-176): Boss Token (50052), Boss Reward Shop (Shop 51),
+ * Boss Token Clerk (NPC 50054, beside the Unique Grinder in Edgeville), and
  * Cosmetic Ornament Kit Mystery Box (50053).
  *
  * Switch: Val:bossRewardShop (ON live outside node --test; OFF under node --test; explicit boolean wins).
@@ -8,10 +9,17 @@
 
 const SWITCH = "Val:bossRewardShop";
 const SHOP_ID = 51;
+const SHOP_NAME = "Boss Token Reward Shop";
+const CURRENCY = "BOSS_TOKENS";
 const BOSS_TOKEN_ID = 50052;
 const BOSS_MYSTERY_BOX_ID = 50007;
 const COSMETIC_KIT_BOX_ID = 50053;
-const SHOP_NPC_ID = 50054; // Boss Reward Shop clerk in Edgeville
+const SHOP_NPC_ID = 50054;
+const SHOP_NPC_BASE_ID = 308; // Emblem Trader model — distinct hooded clerk look
+const SHOP_NPC_NAME = "Boss Token Clerk";
+// Immediately south of and side-by-side with the Unique Grinder (50006 at 3084, 3490, 0), facing East.
+const SHOP_NPC_POS = Object.freeze({ x: 3084, y: 3489, z: 0 });
+const DEFINITION_SOURCE = "val-boss-reward-shop";
 
 // Forbidden from Boss Token shop & Cosmetic Kit Box: Blood Torva, Echo kits, raid kits (Sanguine/Holy/Twisted/Masori)
 const FORBIDDEN_IDS = new Set([
@@ -64,6 +72,8 @@ const SHOP_STOCK = [
   { id: COSMETIC_KIT_BOX_ID, price: 135, name: "Cosmetic ornament kit mystery box" },
 ];
 
+const SHOP_STOCK_IDS = new Set(SHOP_STOCK.map((s) => s.id));
+
 const COSMETIC_BOX_POOL = Object.freeze([
   [28690, "Trailblazer reloaded blowpipe ornament kit"],
   [28684, "Trailblazer reloaded bulwark ornament kit"],
@@ -111,6 +121,7 @@ function isEnabled(pluginApi = api) {
 
 function isBot(player) {
   return !player || player.isBot === true || player.isPlayerBot === true ||
+    (typeof player.isPlayerBot === "function" && Boolean(player.isPlayerBot())) ||
     (typeof player.getAttribute === "function" && Boolean(player.getAttribute("bot:isBot")));
 }
 
@@ -118,19 +129,66 @@ function randInt(min, max, random = Math.random) {
   return min + Math.floor(random() * (max - min + 1));
 }
 
+function addToContainer(container, itemId, amount) {
+  if (!container) return false;
+  const Item = api?.core?.Item;
+  if (typeof container.adds === "function") {
+    container.adds(itemId, amount);
+    return true;
+  }
+  if (Item && typeof container.addItem === "function") {
+    container.addItem(new Item(itemId, amount));
+    return true;
+  }
+  if (Item && typeof container.add === "function") {
+    container.add(new Item(itemId, amount));
+    return true;
+  }
+  if (typeof container.add === "function") {
+    // Minimal unit-test mock fallback
+    container.add(itemId, amount);
+    return true;
+  }
+  return false;
+}
+
+function removeFromInventory(inv, itemId, amount) {
+  if (!inv) return false;
+  const Item = api?.core?.Item;
+  if (typeof inv.deleteNumber === "function") {
+    inv.deleteNumber(itemId, amount);
+    return true;
+  }
+  if (Item && typeof inv.delete === "function" && inv.delete.length <= 1) {
+    inv.delete(new Item(itemId, amount));
+    return true;
+  }
+  if (typeof inv.delete === "function") {
+    inv.delete(itemId, amount);
+    return true;
+  }
+  return false;
+}
+
+function invHasItem(inv, itemId) {
+  if (!inv) return false;
+  if (typeof inv.containsNumber === "function") return Boolean(inv.containsNumber(itemId));
+  if (typeof inv.getAmount === "function") return Number(inv.getAmount(itemId) ?? 0) > 0;
+  if (typeof inv.contains === "function") return Boolean(inv.contains(itemId));
+  return false;
+}
+
 function giveItemOrBank(player, itemId, amount, label) {
   if (!player || !amount || amount <= 0) return;
   const inv = player.getInventory?.();
   const def = api?.core?.ItemDefinition?.forId?.(itemId);
   const stackable = Boolean(def?.isStackable?.());
-  const fits = inv && (stackable ? (inv.contains?.(itemId) || inv.getFreeSlots?.() >= 1) : (inv.getFreeSlots?.() >= amount));
-  if (fits && typeof inv.add === "function") {
-    inv.add(itemId, amount);
+  const fits = inv && (stackable ? (invHasItem(inv, itemId) || (inv.getFreeSlots?.() ?? 0) >= 1) : ((inv.getFreeSlots?.() ?? 0) >= amount));
+  if (fits && addToContainer(inv, itemId, amount)) {
     return;
   }
   const bank = player.getBank?.(0);
-  if (bank && typeof bank.add === "function") {
-    bank.add(itemId, amount);
+  if (bank && addToContainer(bank, itemId, amount)) {
     player.sendMessage?.(`<col=005f00>Your ${label || "reward"} was sent to your bank.</col>`);
   }
 }
@@ -160,8 +218,8 @@ function awardTokens(player, tier, reason, random = Math.random) {
 function openCosmeticKitBox(player, random = Math.random) {
   if (!isEnabled() || !player || isBot(player)) return null;
   const inv = player.getInventory?.();
-  if (!inv?.contains?.(COSMETIC_KIT_BOX_ID)) return null;
-  inv.delete(COSMETIC_KIT_BOX_ID, 1);
+  if (!invHasItem(inv, COSMETIC_KIT_BOX_ID)) return null;
+  removeFromInventory(inv, COSMETIC_KIT_BOX_ID, 1);
   const [itemId, name] = COSMETIC_BOX_POOL[Math.floor(random() * COSMETIC_BOX_POOL.length)];
   giveItemOrBank(player, itemId, 1, name);
   player.sendMessage?.(`<col=aa44ff>You open the Cosmetic ornament kit mystery box and receive: ${name}!</col>`);
@@ -172,69 +230,179 @@ function addShopStockEntry(itemId, price, name) {
   if (FORBIDDEN_IDS.has(itemId)) throw new Error("Forbidden item for Boss Reward Shop: " + itemId);
   if (!SHOP_STOCK.some((s) => s.id === itemId)) {
     SHOP_STOCK.push({ id: itemId, price, name });
+    SHOP_STOCK_IDS.add(itemId);
   }
+}
+
+function registerClerkDefinition() {
+  const CD = api?.core?.CacheDefinitions;
+  if (!CD?.registerCustomDefinitions) return false;
+  try {
+    if (CD.getCustomDefinitionOwner?.("npc", SHOP_NPC_ID) !== DEFINITION_SOURCE) {
+      CD.registerCustomDefinitions(
+        [
+          {
+            kind: "npc",
+            id: SHOP_NPC_ID,
+            baseId: SHOP_NPC_BASE_ID,
+            fields: {
+              name: SHOP_NPC_NAME,
+              actions: ["Trade", "Talk-to", null, null, null],
+            },
+          },
+        ],
+        DEFINITION_SOURCE
+      );
+      api?.core?.NpcDefinition?.invalidateCache?.(SHOP_NPC_ID);
+    }
+    return true;
+  } catch (error) {
+    console.error("[ValBossRewardShop] failed to register clerk NPC definition:", error?.message ?? error);
+    return false;
+  }
+}
+
+function isOurClerk(npc) {
+  if (!npc || npc.getId?.() !== SHOP_NPC_ID) return false;
+  const pos = npc.getSpawnPosition?.() ?? npc.getLocation?.();
+  return !!pos && pos.getX() === SHOP_NPC_POS.x && pos.getY() === SHOP_NPC_POS.y && pos.getZ() === SHOP_NPC_POS.z;
+}
+
+function spawnClerkNpc() {
+  if (!isEnabled() || !api?.core?.NPC || !api?.core?.World || !api?.core?.Location) return false;
+  registerClerkDefinition();
+  const npcs = api.core.World.getNpcs?.();
+  if (!npcs) return false;
+  for (const npc of npcs) if (isOurClerk(npc)) return true;
+  const npc = api.core.NPC.create(SHOP_NPC_ID, new api.core.Location(SHOP_NPC_POS.x, SHOP_NPC_POS.y, SHOP_NPC_POS.z));
+  npc.getMovementCoordinator?.()?.setRadius?.(0);
+  if (api.core.Direction?.EAST) npc.setFace?.(api.core.Direction.EAST);
+  npcs.add(npc);
+  return true;
 }
 
 function ensureShopRegistered() {
-  try {
-    const ShopManager = api?.core?.ShopManager;
-    const Shop = api?.core?.Shop;
-    const Item = api?.core?.Item;
-    if (!ShopManager?.shops || !Shop || !Item) return;
-    const stock = SHOP_STOCK.map((e) => new Item(e.id, 10000));
-    const shop = new Shop(SHOP_ID, "Boss Token Reward Shop", stock);
-    if (typeof shop.setCurrencyId === "function") shop.setCurrencyId(BOSS_TOKEN_ID);
-    ShopManager.shops.set(SHOP_ID, shop);
-  } catch { /* ignore in minimal mocks */ }
+  const ShopManager = api?.core?.ShopManager;
+  const ShopDefinition = api?.core?.ShopDefinition;
+  if (!ShopManager || !ShopDefinition) return false;
+  if (typeof ShopManager.registerItemCurrency === "function") {
+    ShopManager.registerItemCurrency(BOSS_TOKEN_ID, {
+      name: "Boss tokens",
+      aliases: [CURRENCY],
+      unit: "Boss tokens",
+    });
+  }
+  if (typeof ShopManager.hasShop === "function" && ShopManager.hasShop(SHOP_ID)) return true;
+  const stock = SHOP_STOCK.map((e) => ({ id: e.id, amount: 10000, restockTicks: 100, price: e.price }));
+  const def = new ShopDefinition(
+    SHOP_ID,
+    SHOP_NAME,
+    CURRENCY,
+    stock,
+    100,
+    100,
+    100,
+    DEFINITION_SOURCE,
+    { buysNothing: true }
+  );
+  if (typeof ShopManager.registerShop === "function") {
+    ShopManager.registerShop(def);
+    return true;
+  }
+  return false;
 }
 
-function handleBossShopCommand({ player }) {
+function openBossShopForPlayer(player) {
+  if (!player) return false;
   if (!isEnabled()) {
     player.sendMessage?.("The Boss Reward Shop is currently disabled.");
-    return;
+    return false;
   }
   ensureShopRegistered();
   const ShopManager = api?.core?.ShopManager;
-  if (ShopManager?.open) {
-    ShopManager.open(player, SHOP_ID);
-  } else {
-    player.sendMessage?.("Boss Token Reward Shop (Shop " + SHOP_ID + ") — earn Boss tokens from bosses, raids, Echo bosses, and Hourly World Bosses!");
+  if (typeof ShopManager?.open === "function") {
+    ShopManager.open(player, SHOP_ID, true);
+    return true;
+  }
+  player.sendMessage?.("Boss Token Reward Shop (Shop " + SHOP_ID + ") — earn Boss tokens from bosses, raids, Echo bosses, and Hourly World Bosses!");
+  return true;
+}
+
+function handleBossShopCommand({ player }) {
+  return openBossShopForPlayer(player);
+}
+
+function handleShopCanSell(ev) {
+  if (!isEnabled() || !ev) return;
+  if (ev.shopId === SHOP_ID) {
+    ev.sellable = false;
+    return;
+  }
+  // Prevent buying Boss Reward Shop stock with Boss tokens and flipping it for GP at coin shops.
+  if (ev.currency === "COINS") {
+    const rawId = Number(ev.itemId);
+    const unnoted = api?.core?.ItemDefinition?.forId?.(rawId)?.unNote?.() ?? rawId;
+    if (SHOP_STOCK_IDS.has(rawId) || SHOP_STOCK_IDS.has(unnoted)) {
+      ev.sellable = false;
+    }
   }
 }
 
 module.exports = {
   name: "ValBossRewardShop",
-  description: "Boss Token (50052) currency, Boss Token Reward Shop (Shop 51, no GP buying/no buyback flip), and Cosmetic Ornament Kit Mystery Box (50053).",
+  description: "Boss Token (50052) currency, Boss Token Reward Shop (Shop 51, no GP buying/no buyback flip), Boss Token Clerk NPC (50054) beside Unique Grinder, and Cosmetic Ornament Kit Mystery Box (50053).",
   config: {
     [SWITCH]: {
       type: "boolean",
       label: "Enable Boss Token & Boss Reward Shop",
       defaultText: "On for Val's live server when unset; off under node --test",
-      help: "Awards Boss tokens from bosses, endgame bosses, raids, Echo bosses, and World Bosses; opens the Boss Reward Shop (::bossshop) and Cosmetic Ornament Kit Mystery Box.",
+      help: "Awards Boss tokens from bosses, endgame bosses, raids, Echo bosses, and World Bosses; opens the Boss Reward Shop (::bossshop or Boss Token Clerk beside Unique Grinder) and Cosmetic Ornament Kit Mystery Box.",
     },
   },
   register(pluginApi) {
     api = pluginApi;
-    pluginApi.onServerStartup(() => { if (isEnabled()) ensureShopRegistered(); });
+    registerClerkDefinition();
 
-    // Price lookup for Shop 51 (Boss tokens) + forbid buyback flip (never allow selling to shop 51)
+    pluginApi.onServerStartup(() => {
+      if (!isEnabled()) return;
+      registerClerkDefinition();
+      ensureShopRegistered();
+      spawnClerkNpc();
+    });
+
+    // Price lookup for Shop 51 (Boss tokens) + forbid buyback and GP flipping.
     pluginApi.onCustomEvent("shop:buy-price", (ev) => {
       if (!isEnabled() || !ev || ev.shopId !== SHOP_ID) return;
       const row = SHOP_STOCK.find((s) => s.id === ev.itemId);
       if (row) {
         ev.price = row.price;
-        ev.currencyId = BOSS_TOKEN_ID;
       }
     });
-    pluginApi.onCustomEvent("shop:can-sell", (ev) => {
-      if (!isEnabled() || !ev || ev.shopId !== SHOP_ID) return;
-      ev.allowed = false;
-      ev.reason = "The Boss Reward Shop does not buy items back.";
-    });
+    pluginApi.onCustomEvent("shop:can-sell", handleShopCanSell);
     pluginApi.onCustomEvent("shop:sell-price-final", (ev) => {
       if (!isEnabled() || !ev || ev.shopId !== SHOP_ID) return;
       ev.price = 0;
     });
+
+    // Clerk NPC interaction (Trade or Talk-to opens Shop 51)
+    const onClerkInteract = (ev) => {
+      if (!isEnabled() || !ev?.player) return false;
+      const npc = ev.npc;
+      if (!isOurClerk(npc) && npc?.getId?.() !== SHOP_NPC_ID) return false;
+      ev.handled = true;
+      const opt = String(ev.option ?? "").trim().toLowerCase();
+      if (opt === "talk-to") {
+        ev.player.sendMessage?.("<col=ff9040>[Boss Token Clerk]</col> Earn Boss tokens from bosses, raids, Echo bosses, and Boss Rush — spend them here!");
+      }
+      return openBossShopForPlayer(ev.player);
+    };
+    if (typeof pluginApi.onNpcInteraction === "function") {
+      pluginApi.onNpcInteraction(SHOP_NPC_NAME, { Trade: onClerkInteract, "Talk-to": onClerkInteract });
+    }
+    if (typeof pluginApi.onNpcClick === "function") {
+      pluginApi.onNpcClick(SHOP_NPC_ID, 1, onClerkInteract);
+      pluginApi.onNpcClick(SHOP_NPC_ID, 2, onClerkInteract);
+    }
 
     // Boss Token earn hooks
     pluginApi.onCustomEvent("npc-drops:roll", (ev) => {
@@ -259,21 +427,30 @@ module.exports = {
       for (const p of players) awardTokens(p, "raid_echo_wb", "Tombs of Amascut");
     });
 
-    // Open Cosmetic Ornament Kit Mystery Box (50053)
-    pluginApi.onItemFirstClick?.((ev) => {
-      if (!isEnabled() || !ev?.player || ev.itemId !== COSMETIC_KIT_BOX_ID) return;
-      ev.handled = true;
-      openCosmeticKitBox(ev.player);
-    });
+    // Open Cosmetic Ornament Kit Mystery Box (50053) via real onItemAction hook
+    if (typeof pluginApi.onItemAction === "function") {
+      pluginApi.onItemAction((ev) => {
+        if (!isEnabled() || !ev?.player || ev.itemId !== COSMETIC_KIT_BOX_ID) return;
+        const opt = String(ev.option ?? "").trim().toLowerCase();
+        if (ev.clickType === 1 || opt === "open") {
+          ev.handled = true;
+          openCosmeticKitBox(ev.player);
+        }
+      });
+    }
 
     pluginApi.registerCommand("bossshop", handleBossShopCommand, undefined, "Open the Boss Token Reward Shop");
     pluginApi.registerCommand("bosstokens", handleBossShopCommand, undefined, "Open the Boss Token Reward Shop");
   },
   SWITCH,
   SHOP_ID,
+  SHOP_NAME,
+  CURRENCY,
   BOSS_TOKEN_ID,
   COSMETIC_KIT_BOX_ID,
   SHOP_NPC_ID,
+  SHOP_NPC_NAME,
+  SHOP_NPC_POS,
   FORBIDDEN_IDS,
   SHOP_STOCK,
   COSMETIC_BOX_POOL,
@@ -283,7 +460,11 @@ module.exports = {
   openCosmeticKitBox,
   addShopStockEntry,
   _test: {
+    registerClerkDefinition,
+    spawnClerkNpc,
     ensureShopRegistered,
+    openBossShopForPlayer,
+    handleShopCanSell,
     setApi(v) { api = v; },
   },
 };
