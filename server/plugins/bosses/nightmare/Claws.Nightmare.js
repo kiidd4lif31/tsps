@@ -95,27 +95,30 @@ function process(fight) {
   const due = fight.claws.filter((set) => set.at <= fight.tick);
   if (due.length === 0) return;
   fight.claws = fight.claws.filter((set) => set.at > fight.tick);
-  const players = fight.players();
-  const body = require("./Attacks.Nightmare").bodyBounds(fight.boss);
-  for (const set of due) {
-    if (fight.phosani) {
-      for (const player of players) Common.sounds(player, [claws.hitSound[0]]);
-    } else {
-      for (const key of set.tiles) {
-        const [x, y] = key.split(",").map(Number);
-        Common.areaSound(players, fight.dream.tile([x, y]), claws.hitSound);
+  Common.afterMovement(fight, () => {
+    const players = Common.impactTiming() ? fight.players().filter((player) => player.getHitpoints() > 0) : fight.players();
+    const body = require("./Attacks.Nightmare").bodyBounds(fight.boss);
+    for (const set of due) {
+      if (fight.phosani) {
+        for (const player of players) Common.sounds(player, [claws.hitSound[0]]);
+      } else {
+        for (const key of set.tiles) {
+          const [x, y] = key.split(",").map(Number);
+          Common.areaSound(players, fight.dream.tile([x, y]), claws.hitSound);
+        }
+        Common.areaSound(players, fight.boss.getLocation().transform(2, 2), claws.hitSound);
       }
-      Common.areaSound(players, fight.boss.getLocation().transform(2, 2), claws.hitSound);
+      for (const player of players) {
+        const here = player.getLocation();
+        const [x, y] = fight.dream.arenaTile(here);
+        const under = here.getX() >= body.minX && here.getX() <= body.maxX && here.getY() >= body.minY && here.getY() <= body.maxY;
+        if (!set.tiles.has(`${x},${y}`) && !under) continue;
+        const amount = fight.phosani ? Common.randomInt(...claws.phosaniHit) : Common.randomInt(Math.ceil(claws.maxHit * 0.6), claws.maxHit);
+        Common.damage(player, amount, fight);
+        if (Common.impactTiming()) Common.landNow(player);
+      }
     }
-    for (const player of players) {
-      const here = player.getLocation();
-      const [x, y] = fight.dream.arenaTile(here);
-      const under = here.getX() >= body.minX && here.getX() <= body.maxX && here.getY() >= body.minY && here.getY() <= body.maxY;
-      if (!set.tiles.has(`${x},${y}`) && !under) continue;
-      const amount = fight.phosani ? Common.randomInt(...claws.phosaniHit) : Common.randomInt(Math.ceil(claws.maxHit * 0.6), claws.maxHit);
-      Common.damage(player, amount, fight);
-    }
-  }
+  });
 }
 
 function clear(fight) {

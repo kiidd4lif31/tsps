@@ -145,11 +145,25 @@ function processPlayer(fight, player) {
     const from = line[Math.max(0, Math.min(line.length - 1, along + Common.randomInt(-2, 2)))];
     Common.projectile(fight.dream.area, fight.dream.tile(from), player, flowers.flies);
     const amount = Common.randomInt(1, flowers.maxHit);
+    const impact = Common.impactTiming();
     fight.at(1, () => {
       if (!player.isRegistered()) return;
       if (Common.fixes() && (fight.stopped || !fight.players().includes(player))) return;
-      Common.damage(player, amount, fight);
-      fight.healShield(amount * 2);
+      if (!impact) {
+        Common.damage(player, amount, fight);
+        fight.healShield(amount * 2);
+        return;
+      }
+      Common.afterMovement(fight, () => {
+        if (!player.isRegistered() || player.getHitpoints() <= 0 || !fight.players().includes(player)) return;
+        // Reaching the white arm's safe quadrant (or this attack ending) saves the player.
+        if (fight.flowers !== state) return;
+        const quadrant = quadrantOf(fight, player);
+        if (!quadrant || state.safeArms.has(arm) || !QUADRANTS[quadrant].includes(arm)) return;
+        Common.damage(player, amount, fight);
+        Common.landNow(player);
+        fight.healShield(amount * 2);
+      });
     });
   }
 }

@@ -1554,6 +1554,9 @@ export class World {
             }
         });
 
+        // Ground attacks that resolve once every player has moved this tick.
+        PluginManager.emitCustomEvent("world:after-players", { cycle: World.processCycle });
+
         // Boats move after their passengers, before sync sees anyone's position.
         timed("move_boats", () => {
             BoatManager.tick();

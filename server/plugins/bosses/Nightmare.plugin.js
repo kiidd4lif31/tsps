@@ -33,6 +33,8 @@ module.exports = {
   register(api) {
     api.onCustomEvent("bestiary:encounters", describeEncounters);
     Common.init(api);
+    api.onCustomEvent("combat:execute-hit", Common.onExecuteHit);
+    api.onCustomEvent("world:after-players", Common.resolveAfterMovement);
     Dream.attachDream(api);
     Fight.attachFight(api);
     Husks.attachHusks(api);

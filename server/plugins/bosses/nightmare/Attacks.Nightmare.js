@@ -102,14 +102,19 @@ function attack(fight, target) {
   if (style === "melee") {
     fight.at(spec.hitTicks, () => {
       if (fight.stopped || !boss.isRegistered()) return;
-      for (const player of fight.players()) {
-        if (!inMeleeReach(boss, target, player.getLocation())) continue;
-        Common.strike(boss, player, "melee", maxHit(fight, "melee"), 0, {
-          accurate: true,
-          prayed: (s, prayer) => prayerFactor(fight, player, s, prayer),
-        });
-        Common.sounds(player, [spec.hitSound]);
-      }
+      const immediate = Common.impactTiming();
+      Common.afterMovement(fight, () => {
+        for (const player of fight.players()) {
+          if (immediate && player.getHitpoints() <= 0) continue;
+          if (!inMeleeReach(boss, target, player.getLocation())) continue;
+          Common.strike(boss, player, "melee", maxHit(fight, "melee"), 0, {
+            accurate: true,
+            ...(immediate ? { immediate: true } : {}),
+            prayed: (s, prayer) => prayerFactor(fight, player, s, prayer),
+          });
+          Common.sounds(player, [spec.hitSound]);
+        }
+      }, false);
     });
     return;
   }

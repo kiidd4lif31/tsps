@@ -62,6 +62,58 @@ function fixes() {
   return request.enabled === true;
 }
 
+/** Val: ValPhosaniShield200.plugin.js; unanswered, the original shield stays. */
+function phosaniShield200() {
+  if (!api?.emitCustomEvent) return false;
+  const request = { enabled: false };
+  api.emitCustomEvent("val:phosani-shield-200", request);
+  return request.enabled === true;
+}
+
+/** Val: ValNightmareImpactTiming.plugin.js; unanswered, the original behaviour stays. */
+function impactTiming() {
+  if (!api?.emitCustomEvent) return false;
+  const request = { enabled: false };
+  api.emitCustomEvent("val:nightmare-impact-timing", request);
+  return request.enabled === true;
+}
+
+const deferred = [];
+const attackSpecial = (fight) => fight.interruptGeneration ?? 0;
+
+/** Whether a deferred attack can still land on this player. */
+function stillFighting(fight) {
+  return !fight.stopped && !fight.dream.ended && fight.stage !== "dead" &&
+    fight.dream.fight === fight && fight.boss?.isRegistered() === true;
+}
+
+/** Resolve a position-dependent attack later in the same tick, after all players have moved. */
+function afterMovement(fight, action, special = true) {
+  if (!impactTiming()) {
+    action();
+    return;
+  }
+  deferred.push({ fight, action, generation: attackSpecial(fight), special });
+}
+
+function resolveAfterMovement() {
+  const due = deferred.splice(0, deferred.length);
+  for (const entry of due) {
+    const { fight } = entry;
+    try {
+      if (!stillFighting(fight)) continue;
+      if (entry.special && entry.generation !== attackSpecial(fight)) continue;
+      entry.action();
+    } catch (error) {
+      console.error("[Nightmare] Failed to resolve attack after player movement", error);
+    }
+  }
+}
+
+function landNow(player) {
+  player.getCombat().getHitQueue().landDueNow(core.World.getProcessCycle());
+}
+
 const toLocation = ([x, y, z]) => new core.Location(x, y, z ?? 0);
 const randomInt = (min, max) => min + Math.floor(Math.random() * (max - min + 1));
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
@@ -159,16 +211,49 @@ function protectedStyle(player) {
  * A styled hit from `npc`, landing `delay` ticks from now: rolled like an NPC attack, then the
  * protection prayer applied the fight's way (`prayed(style, prayer)` returns the multiplier).
  */
-function strike(npc, player, style, maxHit, delay, { accurate = false, prayed = null } = {}) {
-  const { PendingHit, CombatFactory, World } = core;
-  const hit = new PendingHit(npc, player, styleMethod(style), { delay, rollAccuracy: !accurate });
-  CombatFactory.applyStyleDamage(hit, Math.max(0, Math.floor(maxHit)), { bypassProtectionPrayer: true });
-  const factor = prayed ? prayed(style, protectedStyle(player)) : 1;
+const impactHits = new WeakMap();
+
+function applyPrayer(hit, factor) {
   if (factor !== 1) {
     for (const part of hit.getHits()) part.setDamage(Math.floor(part.getDamage() * factor));
     hit.updateTotalDamage();
   }
-  player.getCombat().getHitQueue().addPendingHit(hit, World.getProcessCycle() + Math.max(0, delay));
+}
+
+/** Called by combat:execute-hit, after this tick's prayer clicks and before any defence consumes the hit. */
+function onExecuteHit(scope) {
+  const hit = scope?.hit;
+  const resolve = hit && impactHits.get(hit);
+  if (!resolve) return;
+  impactHits.delete(hit);
+  resolve(hit);
+}
+
+function strike(npc, player, style, maxHit, delay, { accurate = false, prayed = null, immediate = false } = {}) {
+  const { PendingHit, CombatFactory, World } = core;
+  const hit = new PendingHit(npc, player, styleMethod(style), { delay, rollAccuracy: !accurate });
+  CombatFactory.applyStyleDamage(hit, Math.max(0, Math.floor(maxHit)), { bypassProtectionPrayer: true });
+  if (prayed && impactTiming()) {
+    impactHits.set(hit, (landing) => applyPrayer(landing, prayed(style, protectedStyle(player))));
+  } else {
+    applyPrayer(hit, prayed ? prayed(style, protectedStyle(player)) : 1);
+  }
+  const queue = player.getCombat().getHitQueue();
+  const cycle = World.getProcessCycle();
+  if (immediate && queue.hasProcessed(cycle)) {
+    const hold = Math.max(queue.heldUntil ?? -1, player.getCombat().getIncomingHitCycle?.() ?? -1);
+    if (hold > cycle) {
+      queue.addPendingHit(hit, cycle);
+      return hit;
+    }
+    if (player.isRegistered() && player.getHitpoints() > 0 && npc.isRegistered() &&
+        npc.getHitpoints() > 0 && !player.isUntargetable()) {
+      CombatFactory.executeHit(hit);
+      landNow(player);
+    }
+    return hit;
+  }
+  queue.addPendingHit(hit, cycle + Math.max(0, delay));
   return hit;
 }
 
@@ -199,7 +284,7 @@ function formatTicks(ticks) {
 }
 
 module.exports = {
-  init, fixes, later, toLocation, randomInt, pick, shuffled, count, graphic, animation, fade, closeFade, sounds,
+  init, fixes, phosaniShield200, impactTiming, stillFighting, afterMovement, resolveAfterMovement, landNow, onExecuteHit, later, toLocation, randomInt, pick, shuffled, count, graphic, animation, fade, closeFade, sounds,
   tileGraphic, areaSound, projectile, styleMethod, protectedStyle, strike, damage, heal, formatTicks,
   INSIDE_ATTRIBUTE, KILLS_ATTRIBUTE, PHOSANI_KILLS_ATTRIBUTE, BEST_ATTRIBUTE, PHOSANI_BEST_ATTRIBUTE,
   DEATHS_ATTRIBUTE, PHOSANI_DEATHS_ATTRIBUTE,

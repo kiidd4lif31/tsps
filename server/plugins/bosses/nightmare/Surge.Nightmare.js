@@ -36,13 +36,19 @@ function start(fight) {
     const minY = Math.min(from[1], to[1]);
     const maxY = Math.max(from[1], to[1]) + SIZE - 1;
     const max = fight.phosani ? surge.phosaniMaxHit : surge.maxHit;
-    for (const player of fight.players()) {
-      Common.sounds(player, surge.sounds);
-      const [x, y] = fight.dream.arenaTile(player.getLocation());
-      if (x < minX || x > maxX || y < minY || y > maxY) continue;
-      player.getPacketSender().sendTypedMessage(Common.core.ChatType.SPAM, surge.message);
-      Common.damage(player, Common.randomInt(Math.ceil(max / 2), max), fight);
-    }
+    const impact = Common.impactTiming();
+    if (impact) for (const player of fight.players()) Common.sounds(player, surge.sounds);
+    Common.afterMovement(fight, () => {
+      for (const player of fight.players()) {
+        if (!impact) Common.sounds(player, surge.sounds);
+        if (impact && player.getHitpoints() <= 0) continue;
+        const [x, y] = fight.dream.arenaTile(player.getLocation());
+        if (x < minX || x > maxX || y < minY || y > maxY) continue;
+        player.getPacketSender().sendTypedMessage(Common.core.ChatType.SPAM, surge.message);
+        Common.damage(player, Common.randomInt(Math.ceil(max / 2), max), fight);
+        if (impact) Common.landNow(player);
+      }
+    });
   });
   return surge.surgeTicks + Common.data.specials.after.surge;
 }

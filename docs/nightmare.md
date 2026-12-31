@@ -125,6 +125,13 @@ are the kill messages' own, a death counts when it wakes the player by the Pool,
 numbers are kept in `data/saves/nightmare-scoreboard.json` (written once per kill). A team kill
 counts once for each player credited.
 
+## Val's switches
+
+- ValNightmareImpactTiming (Val:nightmareImpactTiming): protection prayers, including the current curse mapping, are read when a standard, husk or parasite hit lands. Claws (including the tiles under the boss), surge, melee reach and Corpse Flower flies use the player's position after movement on the impact tick, and their damage lands on that tick. The black shadows still appear four ticks (2.4 seconds) before the claws erupt, as captured.
+- ValPhosaniShield200 (Val:phosaniShield200): Phosani's Nightmare has a 200-point shield in each phase instead of 400; the HUD and headbar use that maximum. The normal Nightmare is unchanged.
+
+Both are on live when unset, off under node --test, and follow an explicit boolean in world.json.
+
 ## Not captured, so ours
 
 - The Nightmare's scoreboard was never read in a recording; it follows Phosani's layout under the

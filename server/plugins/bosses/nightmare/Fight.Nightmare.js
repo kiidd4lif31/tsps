@@ -31,7 +31,7 @@ function defenceScore(player) {
 
 /** Her shield (Wiki): 2,000, and 200 more for each player past five, at most 19,600; Phosani's 400. */
 function shieldFor(phosani, teamSize) {
-  if (phosani) return Common.data.fight.phosani.shield;
+  if (phosani) return Common.phosaniShield200() ? 200 : Common.data.fight.phosani.shield;
   const { base, perPlayer, max, from } = Common.data.fight.shield;
   return Math.min(max, base + perPlayer * Math.max(0, teamSize - from));
 }
