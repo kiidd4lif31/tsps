@@ -27,7 +27,9 @@ function rise(fight, tile, desperate = false) {
   const npc = fight.dream.spawn(id, [...tile, Common.data.arena.plane]);
   if (!npc) return null;
   npc.__nightmareFight = fight;
-  npc.__nightmareWalker = { walkAt: fight.tick + sleepwalkers.walkTicks, desperate };
+  const walker = { walkAt: fight.tick + sleepwalkers.walkTicks, desperate };
+  if (Common.phosaniTuning(fight, "phosaniSlowSleepwalkers")) walker.slow = true;
+  npc.__nightmareWalker = walker;
   npc.performAnimation(Common.animation(sleepwalkers.spawnAnim));
   npc.setScriptedMovement?.(true);
   fight.walkers.push(npc);
@@ -51,7 +53,10 @@ function summon(fight, done) {
     state.risen = true;
     state.readyAt = fight.tick + 1;
     // Should one never reach her nor die, she takes them all in at the latest captured blast.
-    fight.at(sleepwalkers.latestBlastTicks, () => {
+    // Phosani's slower sleepwalkers need more time before this fallback takes them.
+    const slow = fight.walkers.some((npc) => npc.__nightmareWalker?.slow);
+    const latest = slow ? sleepwalkers.latestBlastTicks * 2 : sleepwalkers.latestBlastTicks;
+    fight.at(latest, () => {
       if (fight.sleepwalkState !== state || state.blasted) return;
       for (const npc of fight.walkers.filter((walker) => !walker.__nightmareWalker?.desperate)) absorb(fight, npc);
     });
@@ -147,6 +152,7 @@ function process(fight) {
     }
     const dx = x < body.minX ? 1 : x > body.maxX ? -1 : 0;
     const dy = y < body.minY ? 1 : y > body.maxY ? -1 : 0;
+    if (walker.slow && (fight.tick - walker.walkAt) % 2 !== 0) continue;
     npc.getMovementQueue().walkStep(dx, dy);
   }
   blastWhenClear(fight);

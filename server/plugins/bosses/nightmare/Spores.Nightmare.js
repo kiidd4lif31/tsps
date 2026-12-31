@@ -41,10 +41,11 @@ function start(fight) {
   });
   if (fight.phosani) {
     const { chain } = Common.data.claws;
+    const count = Common.phosaniTuning(fight, "phosaniShorterClawChains") ? 3 : chain.sporesCount;
     fight.at(CHAIN_AFTER, () => {
-      if (fight.spores === state && fight.stage !== "blast") require("./Claws.Nightmare").chain(fight, false, chain.sporesCount);
+      if (fight.spores === state && fight.stage !== "blast") require("./Claws.Nightmare").chain(fight, false, count);
     });
-    return CHAIN_AFTER + chain.every * chain.sporesCount + 6;
+    return CHAIN_AFTER + chain.every * count + 6;
   }
   return null;
 }

@@ -11,7 +11,10 @@
 const Common = require("./Common.Nightmare");
 
 function chargeMax(fight) {
-  if (fight.phosani) return Common.data.fight.phosani.totem;
+  if (fight.phosani) {
+    const charge = Common.data.fight.phosani.totem;
+    return Common.phosaniTuning(fight, "phosaniTotemsReduced") ? Math.ceil(charge * 2 / 5) : charge;
+  }
   const { base, perPlayer, max, from } = Common.data.fight.totem;
   return Math.min(max, base + perPlayer * Math.max(0, fight.teamSize - from));
 }

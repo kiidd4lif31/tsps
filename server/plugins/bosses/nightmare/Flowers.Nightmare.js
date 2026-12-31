@@ -44,8 +44,9 @@ function start(fight) {
   const chainAt = 9;
   if (fight.phosani) {
     const { chain } = Common.data.claws;
-    fight.at(flowers.returnTicks + flowers.segmentTicks + chainAt, () => fight.flowers && require("./Claws.Nightmare").chain(fight));
-    return flowers.returnTicks + flowers.segmentTicks + chainAt + chain.every * chain.count + 6;
+    const count = Common.phosaniTuning(fight, "phosaniShorterClawChains") ? 3 : chain.count;
+    fight.at(flowers.returnTicks + flowers.segmentTicks + chainAt, () => fight.flowers && require("./Claws.Nightmare").chain(fight, false, count));
+    return flowers.returnTicks + flowers.segmentTicks + chainAt + chain.every * count + 6;
   }
   return flowers.returnTicks + flowers.segmentTicks + Common.data.specials.after.flowers;
 }

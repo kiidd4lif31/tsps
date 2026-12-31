@@ -52,7 +52,7 @@ function startPhase(fight) {
   const { specials } = Common.data;
   const forms = specials.phosaniOrder[String(fight.sets?.[fight.phase - 1])];
   fight.specials = {
-    untilSpecial: Common.randomInt(...specials.gap),
+    untilSpecial: Common.randomInt(...specials.gap) + (Common.phosaniTuning(fight, "phosaniSpecialGap") ? 1 : 0),
     lastPhaseSpecial: null,
     order: forms ? { list: forms, next: Common.randomInt(0, forms.length - 1) } : null,
     turns: [],
@@ -86,7 +86,7 @@ function nextTurn(fight) {
   const state = fight.specials;
   if (fight.phosani) {
     if (--state.untilSpecial > 0 || blocked(fight)) return null;
-    state.untilSpecial = Common.randomInt(...Common.data.specials.gap) + 1;
+    state.untilSpecial = Common.randomInt(...Common.data.specials.gap) + 1 + (Common.phosaniTuning(fight, "phosaniSpecialGap") ? 1 : 0);
     return Math.random() < 0.35 ? "claws" : nextPhaseSpecial(fight);
   }
   if (state.turns.length === 0) state.turns = normalCycle();
