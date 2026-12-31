@@ -54,6 +54,14 @@ function later(ticks, action) {
   })());
 }
 
+/** Val: ValNightmareFightFixes.plugin.js; unanswered, the original behaviour stays. */
+function fixes() {
+  if (!api?.emitCustomEvent) return false;
+  const request = { enabled: false };
+  api.emitCustomEvent("val:nightmare-fight-fixes", request);
+  return request.enabled === true;
+}
+
 const toLocation = ([x, y, z]) => new core.Location(x, y, z ?? 0);
 const randomInt = (min, max) => min + Math.floor(Math.random() * (max - min + 1));
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
@@ -191,7 +199,7 @@ function formatTicks(ticks) {
 }
 
 module.exports = {
-  init, later, toLocation, randomInt, pick, shuffled, count, graphic, animation, fade, closeFade, sounds,
+  init, fixes, later, toLocation, randomInt, pick, shuffled, count, graphic, animation, fade, closeFade, sounds,
   tileGraphic, areaSound, projectile, styleMethod, protectedStyle, strike, damage, heal, formatTicks,
   INSIDE_ATTRIBUTE, KILLS_ATTRIBUTE, PHOSANI_KILLS_ATTRIBUTE, BEST_ATTRIBUTE, PHOSANI_BEST_ATTRIBUTE,
   DEATHS_ATTRIBUTE, PHOSANI_DEATHS_ATTRIBUTE,

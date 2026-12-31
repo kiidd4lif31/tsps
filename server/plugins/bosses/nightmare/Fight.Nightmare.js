@@ -428,13 +428,21 @@ class Fight {
     const players = this.players();
     this.boss.setNpcTransformationId(this.phosani ? npcs.phosani.dead : npcs.dead);
     this.placeBarriers(Common.data.awaken.barriers.open);
+    // Loot clears this kill's contribution; the bonus coin check still needs it.
+    const contribution = Common.fixes() ? this.contribution : undefined;
     Loot.reward(this, players);
     Scoreboard.won(this.phosani, ticks, players.length);
-    for (const player of players) {
-      this.count(player, ticks, players.length);
-      const sender = player.getPacketSender();
-      sender.sendVarbit(varbits.present, 1);
-      this.hideHud(player, false);
+    const remainingContribution = this.contribution;
+    if (contribution) this.contribution = contribution;
+    try {
+      for (const player of players) {
+        this.count(player, ticks, players.length);
+        const counted = player.getPacketSender();
+        counted.sendVarbit(varbits.present, 1);
+        this.hideHud(player, false);
+      }
+    } finally {
+      if (contribution) this.contribution = remainingContribution;
     }
     this.state = "slain";
   }
@@ -511,7 +519,7 @@ class Fight {
   playerLeft(player) {
     this.hideHud(player, false);
     Specials.playerLeft(this, player);
-    if (this.state === "fighting" && this.players().length === 0) this.stop();
+    if (this.state === "fighting" && this.players().length === 0 && !this.dream.hasIncomingPlayers()) this.stop();
   }
 
   stop() {

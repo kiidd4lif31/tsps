@@ -22,7 +22,9 @@ function start(fight) {
   fight.boss.performAnimation(Common.animation(parasite.anim));
   for (const player of fight.players()) Common.sounds(player, parasite.sounds);
   const chosen = targets(fight);
+  const cancelled = () => Common.fixes() && (fight.stopped || fight.stage === "dead");
   fight.at(parasite.projectileTicks, () => {
+    if (cancelled()) return;
     for (const player of chosen) {
       if (!player.isRegistered()) continue;
       Common.projectile(fight.dream.area, fight.boss, player, parasite.projectile);
@@ -30,6 +32,7 @@ function start(fight) {
     }
   });
   fight.at(parasite.infectTicks, () => {
+    if (cancelled()) return;
     for (const player of chosen) if (player.isRegistered() && fight.players().includes(player)) infect(fight, player);
   });
   return null;

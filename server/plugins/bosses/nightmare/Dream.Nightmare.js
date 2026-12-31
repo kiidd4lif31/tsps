@@ -138,6 +138,10 @@ class Dream {
     return npc;
   }
 
+  hasIncomingPlayers() {
+    return Boolean(this.incoming?.size);
+  }
+
   addPlayer(player) {
     this.players.add(player);
     player.setAttribute(Common.INSIDE_ATTRIBUTE, true);
@@ -150,12 +154,15 @@ class Dream {
     sender.sendVarbit(Common.data.varbits.multiway, 0);
     if (this.phosani) sender.sendVarbit(Common.data.varbits.inPhosani, 0);
     this.fight?.playerLeft(player);
-    if (this.players.size === 0) this.end();
+    if (this.players.size === 0 && !this.hasIncomingPlayers()) this.end();
   }
 
   end() {
     if (this.ended) return;
     this.ended = true;
+    for (const player of this.incoming ?? []) {
+      if (incoming.get(player) === this) incoming.delete(player);
+    }
     dreams.delete(this);
     if (shared === this) shared = null;
     this.fight?.stop();
@@ -165,9 +172,15 @@ class Dream {
 
   /** Whether more players may come into this dream. */
   joinable() {
-    return !this.ended && !this.phosani && (!this.fight || this.fight.state === "waiting");
+    // The first player is still being pulled into a sleeping dream; others may join during that time.
+    const waiting = !this.fight || this.fight.state === "waiting" ||
+      (this.fight.state === "sleeping" && Common.fixes());
+    return !this.ended && !this.phosani && waiting;
   }
 }
+
+/** Players falling asleep who have not yet been moved into their dream. */
+const incoming = new WeakMap();
 
 const dreamOf = (player) => {
   for (const dream of dreams) if (dream.players.has(player)) return dream;
@@ -183,6 +196,12 @@ const dreamOf = (player) => {
 function pullIn(player, dream) {
   const { entry, varbits } = Common.data;
   const sender = player.getPacketSender();
+  const fixed = Common.fixes();
+  if (fixed) {
+    dream.incoming ??= new Set();
+    dream.incoming.add(player);
+    incoming.set(player, dream);
+  }
   const message = dream.phosani ? entry.phosaniPulled : entry.pulled;
   player.getMovementQueue().reset();
   sender.sendVarbit(varbits.busy, 1);
@@ -195,7 +214,24 @@ function pullIn(player, dream) {
   Common.core.StatementDialogue.send(player, message, false);
   Common.later(1, () => player.isRegistered() && sender.sendVarbit(varbits.minimap, 2));
   Common.later(entry.moveTicks, () => {
-    if (!player.isRegistered() || dream.ended) return;
+    if (fixed) {
+      dream.incoming.delete(player);
+      if (incoming.get(player) === dream) incoming.delete(player);
+    }
+    if (!player.isRegistered() || dream.ended) {
+      if (fixed) {
+        if (!dream.ended && dream.players.size === 0 && !dream.hasIncomingPlayers()) dream.end();
+        if (player.isRegistered()) {
+          sender.sendVarbit(varbits.busy, 0);
+          sender.sendVarbit(varbits.minimap, 0);
+          if (dream.phosani) sender.sendVarbit(varbits.inPhosani, 0);
+          sender.sendInterfaceRemoval();
+          Common.closeFade(player);
+        }
+      }
+      return;
+    }
+    if (fixed && dream.players.has(player)) return;
     dream.addPlayer(player);
     dream.area.enter(player);
     player.moveTo(dream.tile(Common.data.arena.arrival));
@@ -296,6 +332,7 @@ function disturb(event) {
   const { player, npc } = event;
   if (npc?.__nightmareFight) return require("./Fight.Nightmare").disturbBody(event);
   if (dreamOf(player)) return true;
+  if (Common.fixes() && isEntering(player)) return true;
   if (require("./Sanctuary.Nightmare").shuraStopsPlayer(player)) return true;
   if (refusesPet(player)) return true;
   if (shared && !shared.joinable()) {
@@ -304,6 +341,7 @@ function disturb(event) {
   }
   const { entry } = Common.data;
   confirm(player, entry.warning, entry, Common.SKIP_WARNING_ATTRIBUTE, () => {
+    if (Common.fixes() && (dreamOf(player) || isEntering(player))) return;
     player.getPacketSender().sendInterfaceRemoval();
     if (shared && !shared.joinable()) {
       player.sendMessage(entry.inProgress);
@@ -338,13 +376,20 @@ function inspect({ player, npc }) {
   return true;
 }
 
+function isEntering(player) {
+  const dream = incoming.get(player);
+  return Boolean(dream && !dream.ended);
+}
+
 /** Drink-from on the Pool of Nightmares: into Phosani's dream, the player's own. */
 function drinkFromPool(player) {
   if (dreamOf(player)) return;
+  if (Common.fixes() && isEntering(player)) return;
   const { entry } = Common.data;
   confirm(player, entry.phosaniWarning, entry, Common.PHOSANI_SKIP_WARNING_ATTRIBUTE, () => {
     player.getPacketSender().sendInterfaceRemoval();
     if (dreamOf(player)) return;
+    if (Common.fixes() && isEntering(player)) return;
     const dream = new Dream(true);
     require("./Fight.Nightmare").open(dream);
     pullIn(player, dream);

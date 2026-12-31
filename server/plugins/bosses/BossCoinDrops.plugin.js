@@ -184,7 +184,10 @@ function payCompletion(player, boss, npcId = undefined) {
 
 /** "combat-achievements:kill" { player, monster }: completion-path content only. */
 function creditedKill(request) {
-  const boss = COMPLETION.get(request?.monster);
+  // The Nightmare's fight reports "The Nightmare"; the coin data calls her "Nightmare, The".
+  const monster = request?.monster === "The Nightmare" && require("./nightmare/Common.Nightmare").fixes()
+    ? "Nightmare, The" : request?.monster;
+  const boss = COMPLETION.get(monster);
   if (!boss || !request?.player) return;
   const player = request.player;
   if (boss === "The Nightmare" || boss === "Phosani's Nightmare") {

@@ -147,6 +147,7 @@ function processPlayer(fight, player) {
     const amount = Common.randomInt(1, flowers.maxHit);
     fight.at(1, () => {
       if (!player.isRegistered()) return;
+      if (Common.fixes() && (fight.stopped || !fight.players().includes(player))) return;
       Common.damage(player, amount, fight);
       fight.healShield(amount * 2);
     });

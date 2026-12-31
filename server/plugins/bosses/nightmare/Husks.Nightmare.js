@@ -33,10 +33,14 @@ function start(fight) {
   const players = fight.players();
   for (const player of players) Common.sounds(player, husks.sounds);
   const chosen = targets(fight);
+  const generation = fight.interruptGeneration ?? 0;
+  const cancelled = () => Common.fixes() && (fight.stopped || fight.stage === "dead" || (fight.interruptGeneration ?? 0) !== generation);
   fight.at(husks.projectileTicks, () => {
+    if (cancelled()) return;
     for (const player of chosen) if (player.isRegistered()) Common.projectile(fight.dream.area, fight.boss, player, husks.projectile);
   });
   fight.at(husks.spawnTicks, () => {
+    if (cancelled()) return;
     for (const player of chosen) if (player.isRegistered() && fight.players().includes(player)) raise(fight, player);
   });
   return null;

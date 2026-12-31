@@ -128,6 +128,8 @@ function processPlayer(fight, player) {
 
 /** Clear interrupted specials, preserving the spores through a totem charge. */
 function interrupt(fight, { keepSpores = false, keepCurse = false } = {}) {
+  fight.interruptGeneration = (fight.interruptGeneration ?? 0) + 1;
+  if (!keepCurse) fight.curseGeneration = (fight.curseGeneration ?? 0) + 1;
   Claws.clear(fight);
   Flowers.clear(fight);
   if (!keepSpores) {
@@ -171,6 +173,7 @@ function heldFlowers(fight, player, hit) {
  */
 function curse(fight) {
   const { curse: spec } = Common.data;
+  const curseGeneration = fight.curseGeneration ?? 0;
   fight.boss.performAnimation(Common.animation(spec.anim));
   const players = fight.players();
   for (const player of players) {
@@ -179,6 +182,7 @@ function curse(fight) {
     player.getPacketSender().sendClientScript(script, args[0], (303 << 16) | 1, ...args.slice(1));
   }
   fight.at(spec.messageTicks, () => {
+    if (Common.fixes() && (fight.stopped || fight.stage === "dead" || (fight.curseGeneration ?? 0) !== curseGeneration)) return;
     for (const player of fight.players()) {
       player.sendMessage(spec.message);
       Common.sounds(player, [spec.messageSound]);
