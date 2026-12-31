@@ -33,6 +33,7 @@ export interface BossRushChoicePayload {
     remainingMs?: number;
     group?: boolean;
     partySize?: number;
+    potText?: string;
     yourPick?: number;
     choices?: BossRushChoiceCard[];
     players?: Array<{ name: string; pick: number }>;
@@ -147,6 +148,13 @@ const CSS = `
 .vbrc-group { font-size: 12.5px; color: #e8dcc0; text-shadow: 1px 1px 0 #000; }
 .vbrc-group b { color: #ffff00; font-weight: normal; }
 .vbrc-hint { font-size: 11.5px; color: #b8a888; text-shadow: 1px 1px 0 #000; }
+.vbrc-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.vbrc-cashout {
+  background: #4b3818; border: 2px solid #1f170e; outline: 1px solid #9a7b3c;
+  color: #ffe08a; font: inherit; font-size: 12.5px; padding: 4px 10px;
+  cursor: pointer; text-shadow: 1px 1px 0 #000; white-space: nowrap;
+}
+.vbrc-cashout:hover, .vbrc-cashout:focus-visible { background: #5e471e; outline-color: #ffd966; }
 @media (max-width: 560px), (max-height: 420px) {
   .vbrc-wrap { bottom: 110px; }
   .vbrc-cards { flex-direction: column; gap: 6px; }
@@ -205,6 +213,12 @@ export function BossRushChoiceModal() {
         const current = offerRef.current;
         if (!current) return;
         sendChoiceAction({ action: "pick", offerId: current.offerId, option });
+    }, []);
+
+    const cashout = useCallback(() => {
+        const current = offerRef.current;
+        if (!current) return;
+        sendChoiceAction({ action: "cashout", offerId: current.offerId });
     }, []);
 
     if (!offer || !offer.choices) return null;
@@ -281,7 +295,21 @@ export function BossRushChoiceModal() {
                             {yourPick > 0 ? " — waiting for your party." : ""}
                         </div>
                     ) : null}
-                    <div className="vbrc-hint">Tap a card, or use ::bossrush pick 1|2|3. If nobody picks, the leading option wins (Option 1 on no votes).</div>
+                    <div className="vbrc-actions">
+                        <div className="vbrc-hint">
+                            {group
+                                ? "Tap a card, or use ::bossrush pick 1|2|3. Leading option wins on timeout."
+                                : "Tap a card to immediately start Wave " + (offer.nextWave ?? "?") + ", or Cash out 100%."}
+                        </div>
+                        <button
+                            type="button"
+                            className="vbrc-cashout"
+                            data-testid="boss-rush-cashout"
+                            onClick={cashout}
+                        >
+                            Cash out 100%{offer.potText ? " (" + offer.potText + ")" : ""}
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>

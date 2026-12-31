@@ -84,6 +84,11 @@ function payload(type: string, extra: Record<string, unknown> = {}) {
     await emit({ type: "close", offerId: 99 });
     assert.ok(q('[data-testid="boss-rush-choice"]'), "stale close ignored");
 
+    // Cash out 100% button is present and sends action: "cashout" for the active offer.
+    const cashoutBtn = q('[data-testid="boss-rush-cashout"]') as HTMLElement;
+    assert.ok(cashoutBtn, "Cash out 100% button rendered in choice window");
+    await act(async () => { cashoutBtn.click(); });
+
     await emit({ type: "close", offerId: 7, reason: "resolved" });
     assert.equal(q('[data-testid="boss-rush-choice"]'), null, "closes when the offer resolves");
 

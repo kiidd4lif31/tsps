@@ -401,78 +401,79 @@ const ROSTER_IDS = new Set(ALL_ROSTER.map((b) => b.id));
  * Signature attacks for all 20 Boss Rush bosses (10 Hard + 10 Normal).
  * Uses real OSRS animations, projectiles, tile graphics, and sound effects sized for the arena.
  */
+const SIGNATURE_WINDUP_TICKS = 2; // 2 game ticks = 1.2s warning before impact
 const BOSS_SIGNATURE_ATTACKS = Object.freeze({
   // ---- Hard Mode (50061..50070) ----
   50061: Object.freeze([
-    { name: "High-Arc Fireball", kind: "tile_aoe", pattern: "cross", anim: 7960, projectile: 1481, warnGfx: 157, impactGfx: 157, sound: 156, windupTicks: 3, damageScale: 1.15, telegraph: "Vorkath rears back for a massive fireball! Move!" },
-    { name: "Acid Rain", kind: "tile_aoe", pattern: "ring", anim: 7957, warnGfx: 1483, impactGfx: 1483, sound: 156, windupTicks: 3, damageScale: 0.9, telegraph: "Acid pools splatter around you! Step clear!" },
+    { name: "High-Arc Fireball", kind: "tile_aoe", pattern: "cross", anim: 7960, projectile: 1481, warnGfx: 157, impactGfx: 157, sound: 156, windupTicks: 2, damageScale: 1.15, telegraph: "Vorkath rears back for a massive fireball! Move!" },
+    { name: "Acid Rain", kind: "tile_aoe", pattern: "ring", anim: 7957, warnGfx: 1483, impactGfx: 1483, sound: 156, windupTicks: 2, damageScale: 0.9, telegraph: "Acid pools splatter around you! Step clear!" },
   ]),
   50062: Object.freeze([
-    { name: "Toxic Venom Clouds", kind: "tile_aoe", pattern: "ring", anim: 5069, projectile: 1045, warnGfx: 1045, impactGfx: 1045, sound: 156, windupTicks: 3, damageScale: 0.95, telegraph: "Zulrah spits venom clouds! Move off the marked tiles!" },
+    { name: "Toxic Venom Clouds", kind: "tile_aoe", pattern: "ring", anim: 5069, projectile: 1045, warnGfx: 1045, impactGfx: 1045, sound: 156, windupTicks: 2, damageScale: 0.95, telegraph: "Zulrah spits venom clouds! Move off the marked tiles!" },
     { name: "Jad-Phase Magic Surge", kind: "prayer_check", style: "MAGIC", anim: 5069, projectile: 1046, impactGfx: 1046, sound: 156, windupTicks: 2, damageScale: 1.1, telegraph: "Zulrah charges a massive Magic surge! Pray Magic!" },
   ]),
   50063: Object.freeze([
-    { name: "Lava Pools", kind: "tile_aoe", pattern: "cross", anim: 4493, warnGfx: 1246, impactGfx: 1247, sound: 156, windupTicks: 3, damageScale: 1.05, telegraph: "Grrrrrrrrrrrrrr! Lava erupts beneath you!" },
+    { name: "Lava Pools", kind: "tile_aoe", pattern: "cross", anim: 4493, warnGfx: 1246, impactGfx: 1247, sound: 156, windupTicks: 2, damageScale: 1.05, telegraph: "Grrrrrrrrrrrrrr! Lava erupts beneath you!" },
     { name: "Summoned Souls", kind: "prayer_check", style: "RANGED", anim: 4494, projectile: 1245, impactGfx: 1245, sound: 156, windupTicks: 2, damageScale: 1.1, telegraph: "Aaarrrooooooo! Pray Ranged against the soul volley!" },
   ]),
   50064: Object.freeze([
-    { name: "Poison Globules", kind: "tile_aoe", pattern: "ring", anim: 8234, projectile: 1644, warnGfx: 1645, impactGfx: 1645, sound: 156, windupTicks: 3, damageScale: 0.95, telegraph: "Hydra launches poison globules! Step aside!" },
-    { name: "Lightning Surge", kind: "tile_aoe", pattern: "line", anim: 8236, warnGfx: 1666, impactGfx: 1666, sound: 156, windupTicks: 3, damageScale: 1.05, telegraph: "Lightning crackles across the floor!" },
+    { name: "Poison Globules", kind: "tile_aoe", pattern: "ring", anim: 8234, projectile: 1644, warnGfx: 1645, impactGfx: 1645, sound: 156, windupTicks: 2, damageScale: 0.95, telegraph: "Hydra launches poison globules! Step aside!" },
+    { name: "Lightning Surge", kind: "tile_aoe", pattern: "line", anim: 8236, warnGfx: 1666, impactGfx: 1666, sound: 156, windupTicks: 2, damageScale: 1.05, telegraph: "Lightning crackles across the floor!" },
   ]),
   50065: Object.freeze([
-    { name: "Corrupted Spikes", kind: "tile_aoe", pattern: "cross", anim: 9920, warnGfx: 2335, impactGfx: 2335, sound: 156, windupTicks: 3, damageScale: 1.05, telegraph: "Spikes erupt from the arena floor! Dodge!" },
+    { name: "Corrupted Spikes", kind: "tile_aoe", pattern: "cross", anim: 9920, warnGfx: 2335, impactGfx: 2335, sound: 156, windupTicks: 2, damageScale: 1.05, telegraph: "Spikes erupt from the arena floor! Dodge!" },
     { name: "Corruption Smite", kind: "prayer_check", style: "MAGIC", anim: 9918, projectile: 2327, impactGfx: 2328, sound: 156, windupTicks: 2, damageScale: 1.1, telegraph: "Phantom Muspah channels Magic corruption! Pray Magic!" },
   ]),
   50066: Object.freeze([
-    { name: "Acidic Cleave", kind: "tile_aoe", pattern: "cross", anim: 11478, warnGfx: 2926, impactGfx: 2926, sound: 156, windupTicks: 3, damageScale: 1.05, telegraph: "Araxxor winds up an acidic cleave! Move!" },
-    { name: "Venomous Web Burst", kind: "tile_aoe", pattern: "ring", anim: 11477, projectile: 2925, warnGfx: 2926, impactGfx: 2926, sound: 156, windupTicks: 3, damageScale: 0.95, telegraph: "Venomous webs blanket the ground!" },
+    { name: "Acidic Cleave", kind: "tile_aoe", pattern: "cross", anim: 11478, warnGfx: 2926, impactGfx: 2926, sound: 156, windupTicks: 2, damageScale: 1.05, telegraph: "Araxxor winds up an acidic cleave! Move!" },
+    { name: "Venomous Web Burst", kind: "tile_aoe", pattern: "ring", anim: 11477, projectile: 2925, warnGfx: 2926, impactGfx: 2926, sound: 156, windupTicks: 2, damageScale: 0.95, telegraph: "Venomous webs blanket the ground!" },
   ]),
   50067: Object.freeze([
-    { name: "Freezing Vent Slam", kind: "nova", radius: 2, anim: 10176, warnGfx: 2433, impactGfx: 2433, sound: 156, windupTicks: 3, damageScale: 1.1, telegraph: "Duke Sucellus inhales frost! Step back!" },
-    { name: "Glacial Gaze", kind: "tile_aoe", pattern: "single", anim: 10177, projectile: 2434, warnGfx: 2435, impactGfx: 2435, sound: 156, windupTicks: 3, damageScale: 1.15, telegraph: "Duke's gaze locks onto your tile! Move!" },
+    { name: "Freezing Vent Slam", kind: "nova", radius: 2, anim: 10176, warnGfx: 2433, impactGfx: 2433, sound: 156, windupTicks: 2, damageScale: 1.1, telegraph: "Duke Sucellus inhales frost! Step back!" },
+    { name: "Glacial Gaze", kind: "tile_aoe", pattern: "single", anim: 10177, projectile: 2434, warnGfx: 2435, impactGfx: 2435, sound: 156, windupTicks: 2, damageScale: 1.15, telegraph: "Duke's gaze locks onto your tile! Move!" },
   ]),
   50068: Object.freeze([
-    { name: "Boulder Barrage", kind: "tile_aoe", pattern: "ring", anim: 10281, warnGfx: 2490, impactGfx: 2490, sound: 156, windupTicks: 3, damageScale: 1.0, telegraph: "Falling boulders! Dodge the marked tiles!" },
+    { name: "Boulder Barrage", kind: "tile_aoe", pattern: "ring", anim: 10281, warnGfx: 2490, impactGfx: 2490, sound: 156, windupTicks: 2, damageScale: 1.0, telegraph: "Falling boulders! Dodge the marked tiles!" },
     { name: "Abyssal Volley", kind: "prayer_check", style: "RANGED", anim: 10281, projectile: 2487, impactGfx: 2488, sound: 156, windupTicks: 2, damageScale: 1.1, telegraph: "The Leviathan fires a piercing Ranged orb! Pray Ranged!" },
   ]),
   50069: Object.freeze([
-    { name: "Shadow Smash", kind: "tile_aoe", pattern: "cross", anim: 9189, warnGfx: 383, impactGfx: 383, sound: 156, windupTicks: 3, damageScale: 1.1, telegraph: "Fear the Shadow! Step off the dark tiles!" },
+    { name: "Shadow Smash", kind: "tile_aoe", pattern: "cross", anim: 9189, warnGfx: 383, impactGfx: 383, sound: 156, windupTicks: 2, damageScale: 1.1, telegraph: "Fear the Shadow! Step off the dark tiles!" },
     { name: "Ice Prison", kind: "prayer_check", style: "MAGIC", anim: 9188, projectile: 1997, impactGfx: 369, sound: 156, windupTicks: 2, damageScale: 1.15, telegraph: "Die now, in a prison of ice! Pray Magic!" },
   ]),
   50070: Object.freeze([
-    { name: "Grasping Claws", kind: "tile_aoe", pattern: "ring", anim: 8598, warnGfx: 1767, impactGfx: 1767, sound: 156, windupTicks: 3, damageScale: 1.15, telegraph: "Darkness erupts beneath your feet! Move!" },
+    { name: "Grasping Claws", kind: "tile_aoe", pattern: "ring", anim: 8598, warnGfx: 1767, impactGfx: 1767, sound: 156, windupTicks: 2, damageScale: 1.15, telegraph: "Darkness erupts beneath your feet! Move!" },
     { name: "Curse of Ash", kind: "prayer_check", style: "MAGIC", anim: 8595, projectile: 1764, impactGfx: 1765, sound: 156, windupTicks: 2, damageScale: 1.15, telegraph: "The Nightmare unleashes cursed Magic! Pray Magic!" },
   ]),
   // ---- Normal Mode (50030..50039) ----
   50030: Object.freeze([
-    { name: "Burrow Tremor", kind: "nova", radius: 2, anim: 3312, warnGfx: 157, impactGfx: 157, sound: 156, windupTicks: 3, damageScale: 0.95, telegraph: "The Giant Mole shakes the earth! Step back!" },
+    { name: "Burrow Tremor", kind: "nova", radius: 2, anim: 3312, warnGfx: 157, impactGfx: 157, sound: 156, windupTicks: 2, damageScale: 0.95, telegraph: "The Giant Mole shakes the earth! Step back!" },
   ]),
   50031: Object.freeze([
-    { name: "Dragonfire Carpet", kind: "tile_aoe", pattern: "line", anim: 81, projectile: 393, warnGfx: 157, impactGfx: 157, sound: 156, windupTicks: 3, damageScale: 1.0, telegraph: "King Black Dragon scorches a line of tiles!" },
+    { name: "Dragonfire Carpet", kind: "tile_aoe", pattern: "line", anim: 81, projectile: 393, warnGfx: 157, impactGfx: 157, sound: 156, windupTicks: 2, damageScale: 1.0, telegraph: "King Black Dragon scorches a line of tiles!" },
   ]),
   50032: Object.freeze([
-    { name: "Sticky Web Slam", kind: "tile_aoe", pattern: "single", anim: 4410, projectile: 1686, warnGfx: 1687, impactGfx: 1687, sound: 156, windupTicks: 3, damageScale: 0.95, telegraph: "Sarachnis hurls a heavy web at your tile! Move!" },
+    { name: "Sticky Web Slam", kind: "tile_aoe", pattern: "single", anim: 4410, projectile: 1686, warnGfx: 1687, impactGfx: 1687, sound: 156, windupTicks: 2, damageScale: 0.95, telegraph: "Sarachnis hurls a heavy web at your tile! Move!" },
   ]),
   50033: Object.freeze([
-    { name: "Discordant Blast", kind: "tile_aoe", pattern: "ring", anim: 3146, projectile: 557, warnGfx: 157, impactGfx: 157, sound: 156, windupTicks: 3, damageScale: 0.95, telegraph: "Chaotic energy crackles around you!" },
+    { name: "Discordant Blast", kind: "tile_aoe", pattern: "ring", anim: 3146, projectile: 557, warnGfx: 157, impactGfx: 157, sound: 156, windupTicks: 2, damageScale: 0.95, telegraph: "Chaotic energy crackles around you!" },
   ]),
   50034: Object.freeze([
-    { name: "Tail Quake", kind: "nova", radius: 2, anim: 2853, warnGfx: 157, impactGfx: 157, sound: 156, windupTicks: 3, damageScale: 1.0, telegraph: "Dagannoth Rex winds up a massive tail slam! Step back!" },
+    { name: "Tail Quake", kind: "nova", radius: 2, anim: 2853, warnGfx: 157, impactGfx: 157, sound: 156, windupTicks: 2, damageScale: 1.0, telegraph: "Dagannoth Rex winds up a massive tail slam! Step back!" },
   ]),
   50035: Object.freeze([
     { name: "Vengeance Bolt", kind: "prayer_check", style: "MAGIC", anim: 6240, projectile: 280, impactGfx: 281, sound: 156, windupTicks: 2, damageScale: 1.05, telegraph: "Kalphite Queen charges a Magic bolt! Pray Magic!" },
   ]),
   50036: Object.freeze([
-    { name: "Saradomin's Lightning", kind: "tile_aoe", pattern: "cross", anim: 6970, warnGfx: 1221, impactGfx: 1221, sound: 156, windupTicks: 3, damageScale: 1.05, telegraph: "Saradomin lend me strength! Dodge the lightning!" },
+    { name: "Saradomin's Lightning", kind: "tile_aoe", pattern: "cross", anim: 6970, warnGfx: 1221, impactGfx: 1221, sound: 156, windupTicks: 2, damageScale: 1.05, telegraph: "Saradomin lend me strength! Dodge the lightning!" },
   ]),
   50037: Object.freeze([
     { name: "Zamorakian Smash", kind: "prayer_check", style: "MELEE", anim: 6948, impactGfx: 1225, sound: 156, windupTicks: 2, damageScale: 1.1, telegraph: "YARRRRRRR! Pray Melee against K'ril's smash!" },
   ]),
   50038: Object.freeze([
-    { name: "Bandos Ground Slam", kind: "nova", radius: 2, anim: 7021, warnGfx: 1202, impactGfx: 1202, sound: 156, windupTicks: 3, damageScale: 1.05, telegraph: "Split their skulls! Step back from Graardor!" },
+    { name: "Bandos Ground Slam", kind: "nova", radius: 2, anim: 7021, warnGfx: 1202, impactGfx: 1202, sound: 156, windupTicks: 2, damageScale: 1.05, telegraph: "Split their skulls! Step back from Graardor!" },
   ]),
   50039: Object.freeze([
-    { name: "Dark Core Splash", kind: "tile_aoe", pattern: "cross", anim: 1680, projectile: 315, warnGfx: 317, impactGfx: 317, sound: 156, windupTicks: 3, damageScale: 1.1, telegraph: "The Corporeal Beast launches a dark energy splash! Move!" },
+    { name: "Dark Core Splash", kind: "tile_aoe", pattern: "cross", anim: 1680, projectile: 315, warnGfx: 317, impactGfx: 317, sound: 156, windupTicks: 2, damageScale: 1.1, telegraph: "The Corporeal Beast launches a dark energy splash! Move!" },
   ]),
 });
 
@@ -1294,16 +1295,25 @@ function playerProtectsStyle(player, style) {
   return false;
 }
 
-function applySignatureDamage(player, damage) {
+function applySignatureDamage(player, damage, sourceNpc = null) {
   const dmg = Math.max(0, Math.floor(damage));
   if (dmg <= 0 || !player || player.isDying?.()) return 0;
-  try {
-    const c = getCore();
-    if (typeof player.getCombat === "function" && c?.HitDamage && c?.HitMask) {
-      player.getCombat()?.getHitQueue?.()?.addPendingDamage?.(new c.HitDamage(dmg, c.HitMask.RED));
+  const c = getCore();
+  if (c?.HitDamage && c?.HitMask) {
+    const hit = new c.HitDamage(dmg, c.HitMask.RED);
+    if (sourceNpc && typeof hit.setSource === "function") hit.setSource(sourceNpc);
+    const queue = player.getCombat?.()?.getHitQueue?.();
+    if (queue && typeof queue.addPendingDamage === "function") {
+      // HitQueue.addPendingDamage takes an ARRAY of HitDamage instances.
+      queue.addPendingDamage([hit]);
       return dmg;
     }
-  } catch { /* mock */ }
+    if (typeof player.decrementHealth === "function") {
+      player.decrementHealth(hit);
+      return dmg;
+    }
+  }
+  // Minimal unit-test mock fallback when HitDamage is unavailable.
   if (typeof player.decrementHealth === "function") {
     player.decrementHealth(dmg);
     return dmg;
@@ -1311,24 +1321,67 @@ function applySignatureDamage(player, damage) {
   return dmg;
 }
 
-function scheduleBossRushTicks(ticks, fn) {
+function cancelPendingSignatures(run) {
+  if (!run?.pendingSignatures) return;
+  for (const handle of [...run.pendingSignatures]) {
+    try { handle?.cancel?.(); } catch { /* ignore */ }
+  }
+  run.pendingSignatures.clear();
+}
+
+function scheduleBossRushTicks(ticks, fn, run = null) {
+  let cancelled = false;
+  let task = null;
+  let timer = null;
+  const handle = {
+    get cancelled() { return cancelled; },
+    cancel() {
+      cancelled = true;
+      if (task && typeof task.stop === "function") {
+        try { task.stop(); } catch { /* ignore */ }
+      }
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      if (run?.pendingSignatures) run.pendingSignatures.delete(handle);
+    },
+  };
+  if (run) {
+    if (!run.pendingSignatures) run.pendingSignatures = new Set();
+    run.pendingSignatures.add(handle);
+  }
+  const wrapped = () => {
+    if (run?.pendingSignatures) run.pendingSignatures.delete(handle);
+    if (cancelled) return;
+    fn();
+  };
   if (hooks.scheduleTask) {
-    hooks.scheduleTask(ticks, fn);
-    return;
+    hooks.scheduleTask(ticks, wrapped);
+    return handle;
   }
   const c = getCore();
   if (c?.Task && c?.TaskManager?.submit) {
     const DelayTask = class extends c.Task {
       constructor() { super(Math.max(1, ticks), false); }
       execute() {
-        try { fn(); } finally { this.stop(); }
+        try { wrapped(); } finally { this.stop(); }
       }
     };
-    c.TaskManager.submit(new DelayTask());
-    return;
+    task = new DelayTask();
+    c.TaskManager.submit(task);
+    return handle;
   }
-  const timer = setTimeout(fn, Math.max(1, ticks) * 600);
+  timer = setTimeout(wrapped, Math.max(1, ticks) * 600);
   if (typeof timer.unref === "function") timer.unref();
+  return handle;
+}
+
+function isBossAliveForSignature(run, npc) {
+  if (!run || run.ended || run.phase !== "fighting" || run.bossNpc !== npc) return false;
+  if (!npc || npc.isDying?.()) return false;
+  if (typeof npc.getHitpoints === "function" && npc.getHitpoints() <= 0) return false;
+  return true;
 }
 
 function triggerSignatureAttack(run, npc, bossDef, target) {
@@ -1338,13 +1391,13 @@ function triggerSignatureAttack(run, npc, bossDef, target) {
   const alive = run.players.filter((p) => p && !run.downedUsers?.has(userKeyOf(p)) && !p.isDying?.() && (p.getHitpoints?.() ?? 1) > 0);
   if (alive.length === 0) return null;
 
-  const Animation = getCore()?.Animation;
-  if (sig.anim) {
-    try { npc.performAnimation?.(Animation ? new Animation(sig.anim) : { id: sig.anim }); } catch { /* mock */ }
-  }
+  const windupTicks = SIGNATURE_WINDUP_TICKS;
+  // Warning phase (tick 0): clearly telegraph first; actual impact/damage lands 2 ticks (1.2s) later.
   if (sig.telegraph) {
     try { npc.forceChat?.(sig.telegraph); } catch { /* mock */ }
-    for (const p of alive) tell(p, "<col=ff3300>[Boss Rush — " + bossDef.short + "]</col> " + sig.telegraph);
+    for (const p of alive) {
+      tell(p, "<col=ffaa00>[Boss Rush — " + bossDef.short + " WARNING]</col> " + sig.telegraph + " (1.2s)");
+    }
   }
   sendSoundToPlayers(alive, sig.sound);
 
@@ -1353,17 +1406,28 @@ function triggerSignatureAttack(run, npc, bossDef, target) {
 
   if (sig.kind === "prayer_check") {
     const chosenTarget = alive.includes(target) ? target : alive[0];
-    const Projectile = getCore()?.Projectile;
-    if (sig.projectile && Projectile?.createProjectile && chosenTarget) {
-      try {
-        Projectile.createProjectile(npc, chosenTarget, sig.projectile, 35, 65, 43, 31).sendProjectile();
-      } catch { /* mock */ }
+    const targetLoc = chosenTarget?.getLocation?.();
+    if (targetLoc && sig.impactGfx) {
+      sendTileGraphicToPlayers(alive, targetLoc, sig.warnGfx ?? sig.impactGfx);
     }
-    const result = { sig, kind: "prayer_check", target: chosenTarget, resolved: false, damageDealt: 0 };
-    scheduleBossRushTicks(sig.windupTicks || 2, () => {
-      if (run.ended || run.phase !== "fighting" || run.bossNpc !== npc) return;
+    const result = { sig, kind: "prayer_check", windupTicks, target: chosenTarget, resolved: false, cancelled: false, damageDealt: 0 };
+    scheduleBossRushTicks(windupTicks, () => {
+      if (!isBossAliveForSignature(run, npc)) {
+        result.cancelled = true;
+        return;
+      }
       if (!run.players.includes(chosenTarget) || chosenTarget.isDying?.()) return;
       result.resolved = true;
+      const Animation = getCore()?.Animation;
+      if (sig.anim) {
+        try { npc.performAnimation?.(Animation ? new Animation(sig.anim) : { id: sig.anim }); } catch { /* mock */ }
+      }
+      const Projectile = getCore()?.Projectile;
+      if (sig.projectile && Projectile?.createProjectile && chosenTarget) {
+        try {
+          Projectile.createProjectile(npc, chosenTarget, sig.projectile, 35, 65, 43, 31).sendProjectile();
+        } catch { /* mock */ }
+      }
       sendSoundToPlayers([chosenTarget], sig.sound);
       if (sig.impactGfx) {
         const Graphic = getCore()?.Graphic;
@@ -1374,24 +1438,30 @@ function triggerSignatureAttack(run, npc, bossDef, target) {
         result.damageDealt = 0;
       } else {
         const dmg = Math.max(1, Math.floor(maxHit * (0.55 + rngFn() * 0.45)));
-        result.damageDealt = applySignatureDamage(chosenTarget, dmg);
+        result.damageDealt = applySignatureDamage(chosenTarget, dmg, npc);
         tell(chosenTarget, "<col=ff3300>[Boss Rush]</col> Hit by " + sig.name + " for " + result.damageDealt + " damage! (Pray " + sig.style + ")");
       }
-    });
+    }, run);
     return result;
   }
 
-  // tile_aoe or nova: mark tiles now, resolve after windupTicks
+  // tile_aoe or nova: show ground warning markers now, evaluate damage & impact 2 ticks (1.2s) later.
   const markedTiles = computeSignatureTiles(sig, npc, alive);
   for (const tile of markedTiles) {
     sendTileGraphicToPlayers(alive, tile, sig.warnGfx);
   }
   const markedKeys = new Set(markedTiles.map((t) => t.getX() + "," + t.getY() + "," + (t.getZ?.() ?? 0)));
-  const result = { sig, kind: sig.kind, markedTiles, resolved: false, hits: [] };
-
-  scheduleBossRushTicks(sig.windupTicks || 3, () => {
-    if (run.ended || run.phase !== "fighting" || run.bossNpc !== npc) return;
+  const result = { sig, kind: sig.kind, windupTicks, markedTiles, resolved: false, cancelled: false, hits: [] };
+  scheduleBossRushTicks(windupTicks, () => {
+    if (!isBossAliveForSignature(run, npc)) {
+      result.cancelled = true;
+      return;
+    }
     result.resolved = true;
+    const Animation = getCore()?.Animation;
+    if (sig.anim) {
+      try { npc.performAnimation?.(Animation ? new Animation(sig.anim) : { id: sig.anim }); } catch { /* mock */ }
+    }
     const currentAlive = run.players.filter((p) => p && !run.downedUsers?.has(userKeyOf(p)) && !p.isDying?.() && (p.getHitpoints?.() ?? 1) > 0);
     for (const tile of markedTiles) {
       sendTileGraphicToPlayers(currentAlive, tile, sig.impactGfx);
@@ -1403,7 +1473,7 @@ function triggerSignatureAttack(run, npc, bossDef, target) {
       const pk = loc.getX() + "," + loc.getY() + "," + (loc.getZ?.() ?? 0);
       if (markedKeys.has(pk)) {
         const dmg = Math.max(1, Math.floor(maxHit * (0.5 + rngFn() * 0.5)));
-        const dealt = applySignatureDamage(p, dmg);
+        const dealt = applySignatureDamage(p, dmg, npc);
         result.hits.push({ player: p, damage: dealt });
         tell(p, "<col=ff3300>[Boss Rush]</col> Caught in " + sig.name + " for " + dealt + " damage!");
       } else {
@@ -1909,8 +1979,8 @@ function sendChoicePacket(player, payload) {
     const encode = getEncodePluginMessage();
     const session = player?.getSession?.();
     if (encode && typeof session?.sendClientPacket === "function") {
-      session.sendClientPacket(encode(CHOICE_WINDOW_CHANNEL, payload));
-      return true;
+      const sent = session.sendClientPacket(encode(CHOICE_WINDOW_CHANNEL, payload));
+      return sent !== false;
     }
   } catch { /* client unreachable */ }
   return false;
@@ -1933,6 +2003,7 @@ function choiceWindowPayload(run, offer, player, type) {
     remainingMs: Math.max(0, (offer.expiresAt ?? Date.now()) - Date.now()),
     group: run.players.length >= 2,
     partySize: run.players.length,
+    potText: formatPotSummary(potForPlayer(run, player)),
     yourPick: mine,
     choices: offer.choices.map((c, i) => ({
       option: i + 1,
@@ -1955,8 +2026,10 @@ function sendChoiceWindow(run, offer, player, type) {
   return sendChoicePacket(player, choiceWindowPayload(run, offer, player, type));
 }
 
-function sendModifierChatPrompt(player, choices) {
+function sendModifierChatPrompt(player, choices, run = null) {
   if (typeof api?.sendMultiChatboxPrompt !== "function") return;
+  const activeRun = run || activeRunOf(player);
+  const potText = activeRun ? formatPotSummary(potForPlayer(activeRun, player)) : "100%";
   try {
     api.sendMultiChatboxPrompt(
       player,
@@ -1966,7 +2039,9 @@ function sendModifierChatPrompt(player, choices) {
       "2: " + choices[1].name,
       () => pickModifier(player, 2),
       "3: " + choices[2].name,
-      () => pickModifier(player, 3)
+      () => pickModifier(player, 3),
+      "Cash out 100% (" + potText + ")",
+      () => cashoutRun(player)
     );
   } catch { /* mock */ }
 }
@@ -1990,7 +2065,7 @@ function scheduleChoiceWindowAckCheck(run, offer) {
       if (!offer.windowUsers.has(key) || offer.ackedUsers.has(key)) continue;
       offer.windowUsers.delete(key);
       sendChoicePacket(p, { type: "close", offerId: offer.id, reason: "no-ack" });
-      sendModifierChatPrompt(p, offer.choices);
+      sendModifierChatPrompt(p, offer.choices, run);
     }
   }, CHOICE_WINDOW_ACK_TIMEOUT_MS);
   if (typeof offer.ackTimer.unref === "function") offer.ackTimer.unref();
@@ -2039,6 +2114,15 @@ function onChoiceWindowMessage(event) {
 
   if (action === "ack") {
     if (offer && !offer.resolved && offer.id === offerId) offer.ackedUsers.add(userKeyOf(player));
+    return;
+  }
+  if (action === "cashout") {
+    if (!run || !offer || offer.resolved || offer.id !== offerId || run.phase !== "intermission") {
+      sendChoicePacket(player, { type: "close", offerId: Number.isFinite(offerId) ? offerId : 0, reason: "stale" });
+      return;
+    }
+    closeChoiceWindowForPlayer(run, player, "cashout");
+    cashoutRun(player);
     return;
   }
   if (action === "pick") {
@@ -2096,7 +2180,7 @@ function applyChosenModifier(run, choice) {
   }
 }
 
-function resolveModifierOffer(run, { timedOut = false } = {}) {
+function resolveModifierOffer(run, { timedOut = false, autoAdvance = true } = {}) {
   const offer = run?.modifierOffer;
   if (!offer || offer.resolved) return null;
   offer.resolved = true;
@@ -2123,6 +2207,10 @@ function resolveModifierOffer(run, { timedOut = false } = {}) {
   applyChosenModifier(run, chosen);
   run.modifierOffer = null;
   closeChoiceWindows(run, offer, "resolved");
+  if (autoAdvance && !run.ended && run.phase === "intermission" && run.players.length === 1 && run.players[0]) {
+    // Solo run: picking an upgrade or challenge immediately starts the next wave.
+    continueNextWave(run.players[0]);
+  }
   return chosen;
 }
 
@@ -2151,7 +2239,7 @@ function openModifierOfferForRun(run) {
       offer.windowUsers.add(userKeyOf(p));
       continue;
     }
-    sendModifierChatPrompt(p, choices);
+    sendModifierChatPrompt(p, choices, run);
   }
 
   clearModifierTimer(run);
@@ -2202,6 +2290,7 @@ function clearIntermissionTimer(run) {
 }
 
 function removeRunNpc(run) {
+  cancelPendingSignatures(run);
   const npc = run?.bossNpc;
   if (!npc) return;
   run.bossNpc = null;
@@ -2217,6 +2306,7 @@ function removeRunNpc(run) {
 
 function destroyRunInstance(run) {
   if (!run) return;
+  cancelPendingSignatures(run);
   if (run.modifierOffer) closeChoiceWindows(run, run.modifierOffer, "run-end");
   clearIntermissionTimer(run);
   clearModifierTimer(run);
@@ -2604,7 +2694,7 @@ function recordProgressAndCheckRecord(player, state, run, keptGp) {
   return { newPersonalBest, isNewServerRecord };
 }
 
-function openIntermissionPromptForPlayer(run, player) {
+function sendIntermissionSummary(run, player) {
   const nextWave = run.wavesCleared + 1;
   const nextBoss = bossForWave(nextWave, run.players.length, Boolean(run.hardMode));
   const pot = potForPlayer(run, player);
@@ -2623,6 +2713,15 @@ function openIntermissionPromptForPlayer(run, player) {
     "Cash out for 100%, or Continue (dying keeps " + keepPct + "% of pot, never loses gear)."
   );
   tell(player, "Commands: ::bossrush next | ::bossrush cashout | click Escape rope");
+  return { nextWave, nextBoss, potText };
+}
+
+function openIntermissionPromptForPlayer(run, player, { sendChatSummary = true } = {}) {
+  const nextWave = run.wavesCleared + 1;
+  const nextBoss = bossForWave(nextWave, run.players.length, Boolean(run.hardMode));
+  const pot = potForPlayer(run, player);
+  const potText = formatPotSummary(pot);
+  if (sendChatSummary) sendIntermissionSummary(run, player);
 
   if (typeof api?.sendMultiChatboxPrompt === "function") {
     try {
@@ -2651,6 +2750,7 @@ function onBossKilled(run, killedNpc) {
     run.duoWavesCleared = wave;
     run.duoElapsedMs = run.elapsedCombatMs;
   }
+  cancelPendingSignatures(run);
   run.bossNpc = null;
   run.phase = "intermission";
   run.readyUsers.clear();
@@ -2723,7 +2823,7 @@ function tryAdvanceIntermission(run) {
 
   clearIntermissionTimer(run);
   if (run.modifierOffer && !run.modifierOffer.resolved) {
-    resolveModifierOffer(run, { timedOut: false });
+    resolveModifierOffer(run, { timedOut: false, autoAdvance: false });
   }
   const nextWave = run.wavesCleared + 1;
   const npc = spawnWaveBoss(run, nextWave);
@@ -3495,15 +3595,16 @@ function handleObjectInteraction(event) {
   }
   if (id === HUB_ENTRY_PORTAL_ID && isInHub(player)) {
     event.handled = true;
-    const option = Number(event?.option ?? 1);
-    if (option === 2) {
+    const action = typeof event?.option === "string" ? event.option.trim().toLowerCase() : "";
+    const click = Number(event?.clickType ?? (typeof event?.option === "number" ? event.option : 1));
+    if (action === "enter hard" || click === 3) {
+      startRun(player, { hardMode: true });
+    } else if (action === "duo info" || click === 2) {
       tell(
         player,
         "<col=ff7000>[Boss Rush Duo]</col> Right-click another player in the Hub (or ::bossrush invite <name>) to form a Duo (" +
         DUO_HP_MULTIPLIER + "x boss HP, 100% reward per player). Party leader enters the portal to start!"
       );
-    } else if (option === 3) {
-      startRun(player, { hardMode: true });
     } else {
       startRun(player, { hardMode: false });
     }
@@ -3511,8 +3612,9 @@ function handleObjectInteraction(event) {
   }
   if (id === HUB_LEADERBOARD_ID && isInHub(player)) {
     event.handled = true;
-    const option = Number(event?.option ?? 1);
-    if (option === 2) {
+    const action = typeof event?.option === "string" ? event.option.trim().toLowerCase() : "";
+    const click = Number(event?.clickType ?? (typeof event?.option === "number" ? event.option : 1));
+    if (action === "web hiscores" || click === 2) {
       try { player.getPacketSender?.()?.sendUrlOpen?.("/hiscores/#view=boss-rush"); } catch { /* mock */ }
       tell(player, "Opening Boss Rush Hiscores at /hiscores/#view=boss-rush.");
     } else {
@@ -3584,6 +3686,8 @@ module.exports = {
   RUN_UPGRADE_POOL,
   RUN_CHALLENGE_POOL,
   BOSS_SIGNATURE_ATTACKS,
+  SIGNATURE_WINDUP_TICKS,
+  cancelPendingSignatures,
   isSignaturesEnabled,
   isModifiersEnabled,
   isChoiceWindowEnabled,
