@@ -240,8 +240,10 @@ function makeDrowsy(fight, player) {
   // A second infection has its own line (rsprox 1764 11483, 1875 16483, 1148 6333 and more).
   player.sendMessage(previous ? spores.reinfected : spores.infected);
   // Run goes off with every infection, even when it already is (varp 173 = 0 each time, captured).
-  if (player.isRunningReturn?.()) player.setRunning(false);
-  player.getPacketSender().sendConfig(varps.run, 0);
+  if (!Common.sporesKeepRun()) {
+    if (player.isRunningReturn?.()) player.setRunning(false);
+    player.getPacketSender().sendConfig(varps.run, 0);
+  }
 }
 
 function processDrowsy(fight, player) {
@@ -249,7 +251,7 @@ function processDrowsy(fight, player) {
   if (!state) return;
   const { spores, varps } = Common.data;
   // Still too drowsy on the tick it wears off (rsprox 1764 11508, 564 3117: refused, then worn off).
-  if (player.isRunningReturn?.()) {
+  if (!Common.sporesKeepRun() && player.isRunningReturn?.()) {
     player.setRunning(false);
     player.getPacketSender().sendConfig(varps.run, 0);
     player.sendMessage(spores.tooDrowsy);
