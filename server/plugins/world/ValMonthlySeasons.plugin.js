@@ -417,8 +417,24 @@ const JOURNAL_LINES_VARP = 4398;
 const FLOATER_OVERLAY = (161 << 16) | 18;
 const WINDOW_TOP_PLAYERS = 20;
 const WINDOW_WIDTH = 52;
-const WC = { head: "7f0000", section: "000080", text: "000000", self: "006600", sub: "5f3d20" };
+const WC = { head: "000080", title: "800000", section: "000080", text: "000000", self: "006000", sub: "5a5a5a" };
+const WINDOW_INDENT = "    ";
+// Cache script 600: [horizontal alignment, vertical alignment, line height, component].
+// The cache draws the journal title on the left and centers every body line.
+const SET_TEXT_ALIGN = 600;
 const hiscoresLinks = new WeakMap();
+// player -> body lines changed by Seasons. Reopening journal 119 keeps its widgets loaded.
+const seasonsAlignment = new WeakMap();
+
+function restoreJournalAlignment(player) {
+  const count = seasonsAlignment.get(player);
+  if (count === undefined) return;
+  seasonsAlignment.delete(player);
+  const sender = player?.getPacketSender?.();
+  if (!sender?.sendInterfaceScript) return;
+  sender.sendInterfaceScript(SET_TEXT_ALIGN, [0, 0, 0, JOURNAL_TITLE]);
+  for (let i = 0; i < count; i++) sender.sendInterfaceScript(SET_TEXT_ALIGN, [1, 0, 0, journalId(JOURNAL_FIRST_LINE + i)]);
+}
 
 function isWindowEnabled(pluginApi = api) {
   const raw = (pluginApi || api)?.getPluginConfig?.(WINDOW_SWITCH, undefined);
@@ -487,8 +503,8 @@ function buildSeasonWindow(player) {
   };
   const breakdown = (row) => {
     const r = row || {};
-    add("Bosses: " + num(r.bossKills) + " | CLog: " + num(r.clog) + " | Clues: " + num(r.clues), WC.sub, "  ");
-    add("Prestiges: " + num(r.prestiges) + " | Boss Rush: " + num(r.bossRush), WC.sub, "  ");
+    add("Bosses: " + num(r.bossKills) + " | CLog: " + num(r.clog) + " | Clues: " + num(r.clues), WC.sub, WINDOW_INDENT);
+    add("Prestiges: " + num(r.prestiges) + " | Boss Rush: " + num(r.bossRush), WC.sub, WINDOW_INDENT);
   };
 
   if (preSeason) {
@@ -570,12 +586,12 @@ function buildSeasonWindow(player) {
     const items = [];
     if (prize.bmb) items.push(plural(prize.bmb, "Boss Mystery Box", "Boss Mystery Boxes"));
     if (prize.cosmeticBoxes) items.push(plural(prize.cosmeticBoxes, "Ornament Kit box", "Ornament Kit boxes"));
-    for (const item of items) add(item, WC.text, "  ");
-    if (prize.title) add("Permanent title: Champion of " + monthName, WC.text, "  ");
+    for (const item of items) add(item, WC.text, WINDOW_INDENT);
+    if (prize.title) add("Permanent title: Champion of " + monthName, WC.text, WINDOW_INDENT);
   }
   add("Top Clue Hunter:", WC.section);
-  add(plural(CLUE_PRIZE.cosmeticBoxes, "Ornament Kit box", "Ornament Kit boxes"), WC.text, "  ");
-  add("Permanent title: Master Sleuth (" + monthName + ")", WC.text, "  ");
+  add(plural(CLUE_PRIZE.cosmeticBoxes, "Ornament Kit box", "Ornament Kit boxes"), WC.text, WINDOW_INDENT);
+  add("Permanent title: Master Sleuth (" + monthName + ")", WC.text, WINDOW_INDENT);
   add("Offline winners get prizes at their next login.", WC.sub);
 
   section("How to earn points");
@@ -587,8 +603,8 @@ function buildSeasonWindow(player) {
   add("Skill prestige: " + p.skillPrestigeStar + " points");
   add("Boss Rush wave: " + p.bossRushWave + " points, +" + p.bossRushHardBonus + " on hard mode" + (isScoringFixesEnabled() ? " per wave" : ""));
   add("Clues:");
-  add("Easy " + p.clueEasy + " | Medium " + p.clueMedium + " | Hard " + p.clueHard, WC.text, "  ");
-  add("Elite " + p.clueElite + " | Master " + p.clueMaster, WC.text, "  ");
+  add("Easy " + p.clueEasy + " | Medium " + p.clueMedium + " | Hard " + p.clueHard, WC.text, WINDOW_INDENT);
+  add("Elite " + p.clueElite + " | Master " + p.clueMaster, WC.text, WINDOW_INDENT);
   add("Leaderboard resets monthly. Bots are excluded.", WC.sub);
 
   return { title, lines: lines.slice(0, JOURNAL_LINE_COUNT) };
@@ -612,8 +628,11 @@ function openSeasonWindow(player) {
     sender.sendInterfaceScript(5240, []);
     sender.sendInterfaceDisplayState?.(JOURNAL_SWITCH, true);
     sender.sendInterfaceDisplayState?.(JOURNAL_BACK, true);
-    setText(JOURNAL_TITLE, "<col=" + WC.head + ">" + view.title + "</col>");
+    setText(JOURNAL_TITLE, "<col=" + WC.title + ">" + view.title + "</col>");
     view.lines.forEach((line, i) => setText(journalId(JOURNAL_FIRST_LINE + i), line));
+    seasonsAlignment.set(player, view.lines.length);
+    sender.sendInterfaceScript(SET_TEXT_ALIGN, [1, 1, 0, JOURNAL_TITLE]);
+    view.lines.forEach((line, i) => sender.sendInterfaceScript(SET_TEXT_ALIGN, [0, 0, 0, journalId(JOURNAL_FIRST_LINE + i)]));
     sender.sendInterfaceScript(2523, [0, view.lines.length]);
     return true;
   } catch (error) {
@@ -811,9 +830,16 @@ module.exports = {
     pluginApi.onCustomEvent("val:season:hiscores-link-open", enableHiscoresLink);
     pluginApi.onCustomEvent("interface:opened", (ev) => {
       if (ev?.player && (ev.groupId === JOURNAL_GROUP || ev.targetUid === FLOATER_OVERLAY)) hiscoresLinks.delete(ev.player);
+      // Other windows share journal 119. Restore its native alignment before they write to it;
+      // Seasons applies its own alignment after mounting.
+      if (ev?.player && ev.groupId === JOURNAL_GROUP) restoreJournalAlignment(ev.player);
+      else if (ev?.player && ev.targetUid === FLOATER_OVERLAY) seasonsAlignment.delete(ev.player);
     });
     pluginApi.onCustomEvent("interface:closed", (ev) => {
-      if (ev?.player && ev.interfaceId === JOURNAL_GROUP) hiscoresLinks.delete(ev.player);
+      if (ev?.player && ev.interfaceId === JOURNAL_GROUP) {
+        hiscoresLinks.delete(ev.player);
+        seasonsAlignment.delete(ev.player);
+      }
     });
     pluginApi.onInterfaceActionButton?.([journalId(JOURNAL_FIRST_LINE), journalId(JOURNAL_FIRST_LINE + 1)], clickHiscoresLink);
     pluginApi.onInterfaceActionButton?.(JOURNAL_CLOSE, (event) => {

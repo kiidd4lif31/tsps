@@ -127,7 +127,7 @@ test("season window shows time left, viewer, top players, clue hunter, prizes an
   assert.equal(view.title, "Season 1 - January 2027");
   assert.match(text, /Time left: 16d 12h 0m/);
   assert.match(text, /Ends February 1, 2027 at 12:00 AM ET/);
-  assert.match(text, /Your standing\n#12 of 25 - 880 points\n  Bosses: 18 \| CLog: 12 \| Clues: 1\n  Prestiges: 1 \| Boss Rush: 2/);
+  assert.match(text, /Your standing\n#12 of 25 - 880 points\n    Bosses: 18 \| CLog: 12 \| Clues: 1\n    Prestiges: 1 \| Boss Rush: 2/);
   assert.match(text, /#1 Player1 - 990 points/);
   assert.match(text, /#12 Val \(you\) - 880 points/);
   assert.match(text, /#20 Player20 - 800 points/);
@@ -173,6 +173,79 @@ test("season and aliases open the scrollable journal, and reopening resends text
   assert.match(plain(val.text.get(J(11))), /Time left:/);
   click(val, J(8));
   assert.equal(sender.getSubInterfaceAt(FLOATER), undefined);
+});
+
+test("seasons command colors every section and aligns the journal like the preview", () => {
+  h.switches[Seasons.SCORING_SWITCH] = true;
+  const val = player("Val");
+  for (let i = 1; i <= 21; i++) {
+    addRow(i === 2 ? "Val" : "Player" + i, 1000 - i, { bossKills: 3, clog: 2, clues: i === 1 ? 9 : 1 });
+  }
+  const scripts = [];
+  val.sender.sendInterfaceScript = (id, args) => {
+    scripts.push({ id, args });
+    if (id === 5240) for (let i = 0; i < 210; i++) val.text.delete(J(11 + i));
+  };
+  h.commands.get("seasons")({ player: val });
+
+  const colored = (text, color) => "<col=" + color + ">" + text + "</col>";
+  const view = Seasons.buildSeasonWindow(val);
+  assert.equal(val.text.get(J(5)), colored("Season 1 - January 2027", "800000"));
+  const expectLine = (text, color) => {
+    const i = view.lines.findIndex((line) => plain(line) === text);
+    assert.ok(i >= 0, "missing line: " + text);
+    assert.equal(view.lines[i], colored(text, color), text);
+    assert.equal(val.text.get(J(11 + i)), colored(text, color), "sent: " + text);
+  };
+
+  expectLine("Time left: 16d 12h 0m", "000080");
+  expectLine("Ends February 1, 2027 at 12:00 AM ET.", "000000");
+  for (const header of ["Your standing", "Leaderboard", "Top Clue Hunter", "January prizes", "How to earn points"]) {
+    expectLine(header, "000080");
+    const i = view.lines.findIndex((line) => plain(line) === header);
+    assert.equal(view.lines[i - 1], "", "blank line before " + header);
+  }
+  expectLine("#2 of 21 - 998 points", "006000");
+  expectLine("#1 Player1 - 999 points", "000080");
+  expectLine("#2 Val (you) - 998 points", "006000");
+  expectLine("    Bosses: 3 | CLog: 2 | Clues: 9", "5a5a5a");
+  expectLine("    Prestiges: 0 | Boss Rush: 0", "5a5a5a");
+  expectLine("Showing the top 20 of 21 players.", "5a5a5a");
+  expectLine("Player1 - 9 clues completed", "000080");
+  expectLine("1st place: 100M coins", "000080");
+  expectLine("    5 Boss Mystery Boxes", "000000");
+  expectLine("Offline winners get prizes at their next login.", "5a5a5a");
+  expectLine("Endgame boss kill: 15 points", "000000");
+  expectLine("    Easy 10 | Medium 20 | Hard 35", "000000");
+  expectLine("Leaderboard resets monthly. Bots are excluded.", "5a5a5a");
+
+  const alignments = () => new Map(scripts.filter((s) => s.id === 600).map((s) => [s.args[3], s.args.slice(0, 3)]));
+  let a = alignments();
+  assert.deepEqual(a.get(J(5)), [1, 1, 0], "centered title");
+  view.lines.forEach((_, i) => assert.deepEqual(a.get(J(11 + i)), [0, 0, 0], "left-aligned line " + i));
+  assert.deepEqual(scripts.at(-1), { id: 2523, args: [0, view.lines.length] });
+  assert.equal(val.flags.get(J(8)), 2, "close X enabled");
+
+  // Another window reusing the shared journal gets the journal's native alignment back.
+  scripts.length = 0;
+  h.api.emitCustomEvent("interface:opened", { player: val, groupId: 119, targetUid: (161 << 16) | 18 });
+  a = alignments();
+  assert.deepEqual(a.get(J(5)), [0, 0, 0]);
+  view.lines.forEach((_, i) => assert.deepEqual(a.get(J(11 + i)), [1, 0, 0]));
+  scripts.length = 0;
+  h.api.emitCustomEvent("interface:opened", { player: val, groupId: 119, targetUid: (161 << 16) | 18 });
+  assert.deepEqual(scripts, []);
+
+  // Reopening Seasons still applies its own layout, and turning the switch off sends no layout changes.
+  h.commands.get("seasons")({ player: val });
+  h.commands.get("seasons")({ player: val });
+  assert.deepEqual(alignments().get(J(11)), [0, 0, 0]);
+  h.switches[Seasons.WINDOW_SWITCH] = false;
+  scripts.length = 0;
+  val.messages.length = 0;
+  h.commands.get("seasons")({ player: val });
+  assert.deepEqual(scripts, []);
+  assert.match(val.messages[0], /Monthly Season: January/);
 });
 
 test("window handles pre-season and a season with no points", () => {
