@@ -57,6 +57,7 @@ const PROTECTIONS = { magic: "PROTECT_FROM_MAGIC", ranged: "PROTECT_FROM_MISSILE
  */
 function breakProtection(fight, players, style) {
   if (!fight.phosani || fight.phase !== 3) return;
+  if (Common.keepPrayers()) return;
   const { PrayerHandler } = Common.core;
   const Specials = require("./Specials.Nightmare");
   for (const player of players) {

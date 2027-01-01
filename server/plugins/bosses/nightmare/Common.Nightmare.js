@@ -85,6 +85,14 @@ function phosaniTuning(fight, name) {
   return request.enabled === true;
 }
 
+/** Val: ValNightmareKeepPrayers.plugin.js; unanswered, the original behaviour stays. */
+function keepPrayers() {
+  if (!api?.emitCustomEvent) return false;
+  const request = { enabled: false };
+  api.emitCustomEvent("val:nightmare-keep-prayers", request);
+  return request.enabled === true;
+}
+
 /** Val: ValNightmareSporesKeepRun.plugin.js; unanswered, the original behaviour stays. */
 function sporesKeepRun() {
   if (!api?.emitCustomEvent) return false;
@@ -307,7 +315,7 @@ function formatTicks(ticks) {
 }
 
 module.exports = {
-  init, fixes, sporesKeepRun, phosaniShield200, phosaniTuning, impactTiming, stillFighting, afterMovement, resolveAfterMovement, landNow, onExecuteHit, later, toLocation, randomInt, pick, shuffled, count, graphic, animation, fade, closeFade, sounds,
+  init, fixes, sporesKeepRun, keepPrayers, phosaniShield200, phosaniTuning, impactTiming, stillFighting, afterMovement, resolveAfterMovement, landNow, onExecuteHit, later, toLocation, randomInt, pick, shuffled, count, graphic, animation, fade, closeFade, sounds,
   tileGraphic, areaSound, projectile, styleMethod, protectedStyle, strike, damage, heal, formatTicks,
   INSIDE_ATTRIBUTE, KILLS_ATTRIBUTE, PHOSANI_KILLS_ATTRIBUTE, BEST_ATTRIBUTE, PHOSANI_BEST_ATTRIBUTE,
   DEATHS_ATTRIBUTE, PHOSANI_DEATHS_ATTRIBUTE,
