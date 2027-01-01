@@ -18,7 +18,6 @@
 
 const SWITCH = "Val:edgevilleCrystalChest";
 const CHEST_ID = 65014;
-const CHEST_BASE_ID = 172;
 const CHEST_POS = Object.freeze({ x: 3090, y: 3492, z: 0, type: 10, face: 3 });
 
 const CRYSTAL_KEY = 989;
@@ -30,6 +29,7 @@ const OPEN_SOUND = 51;
 const OPENED_ATTR = "val:crystalChestOpened";
 const BOSS_KEY_DROP_DENOM = 25;
 const BOSS_MIN_HP = 150;
+const MAX_STACK_AMOUNT = 2_147_483_647;
 
 const LOOT_TABLE = Object.freeze([
   // Common supplies (total weight 60)
@@ -108,25 +108,43 @@ function rollLoot(rng = Math.random) {
   };
 }
 
-function giveItem(player, id, amount) {
-  if (!player || !(amount > 0)) return;
-  const inv = player.getInventory?.();
-  if (inv) {
-    const def = core?.ItemDefinition?.forId?.(id);
-    const fits = def?.isStackable?.()
-      ? (inv.contains?.(id) || (inv.getFreeSlots?.() ?? 0) > 0)
-      : (inv.getFreeSlots?.() ?? 0) >= amount;
-    if (fits) {
-      inv.adds(id, amount);
-      return;
+/** Simulate taking one key and adding every reward without changing the inventory. */
+function checkFit(inv, rewards) {
+  const capacity = inv.capacity?.() ?? inv.getItems().length;
+  const slots = inv.getItems().slice(0, capacity).map((item) => ({
+    id: item ? item.getId() : -1,
+    amount: item ? item.getAmount() : 0,
+    meta: JSON.stringify(item?.getMeta?.() ?? null),
+  }));
+  const key = slots.find((slot) => slot.id === CRYSTAL_KEY && slot.amount > 0);
+  if (!key) return { fits: false };
+  key.amount -= 1;
+  if (key.amount <= 0) {
+    key.id = -1;
+    key.amount = 0;
+    key.meta = "null";
+  }
+  for (const { id, amount } of rewards) {
+    const stackable = Boolean(core?.ItemDefinition?.forId?.(id)?.isStackable?.());
+    if (stackable) {
+      const existing = slots.find((slot) => slot.id === id && slot.meta === "null");
+      if (existing || amount > MAX_STACK_AMOUNT) {
+        if (!existing || existing.amount + amount > MAX_STACK_AMOUNT) return { fits: false, overflowId: id };
+        existing.amount += amount;
+        existing.meta = "null";
+        continue;
+      }
+    }
+    const needed = stackable ? 1 : amount;
+    for (let i = 0; i < needed; i++) {
+      const empty = slots.find((slot) => slot.id < 0 || slot.amount <= 0);
+      if (!empty) return { fits: false };
+      empty.id = id;
+      empty.amount = stackable ? amount : 1;
+      empty.meta = "null";
     }
   }
-  const bank = player.getBank?.(0);
-  if (bank?.adds) {
-    bank.adds(id, amount);
-    return;
-  }
-  inv?.adds?.(id, amount);
+  return { fits: true };
 }
 
 function openChest(player, rng = Math.random) {
@@ -136,16 +154,29 @@ function openChest(player, rng = Math.random) {
     player.sendMessage("This chest is securely locked shut. You need a Crystal key to open it.");
     return false;
   }
+  const loot = rollLoot(rng);
+  const rewards = [
+    { id: COINS, amount: loot.coins },
+    { id: loot.dragonstone.id, amount: loot.dragonstone.amount },
+    { id: loot.bonus.id, amount: loot.bonus.amount },
+  ];
+  const fit = checkFit(inv, rewards);
+  if (!fit.fits) {
+    if (fit.overflowId !== undefined) {
+      const name = String(core?.ItemDefinition?.forId?.(fit.overflowId)?.getName?.() ?? "items").toLowerCase();
+      player.sendMessage(`You can't hold any more ${name}. Bank some before opening the chest. You kept your Crystal key.`);
+    } else {
+      player.sendMessage("You need more inventory space to open the chest.");
+    }
+    return false;
+  }
   inv.deleteNumber(CRYSTAL_KEY, 1);
   try {
     if (core?.Animation) player.performAnimation?.(new core.Animation(OPEN_ANIM));
     player.getPacketSender?.()?.sendSound?.(OPEN_SOUND, 1, 0);
   } catch { /* ignore in unit tests */ }
 
-  const loot = rollLoot(rng);
-  giveItem(player, COINS, loot.coins);
-  giveItem(player, loot.dragonstone.id, loot.dragonstone.amount);
-  giveItem(player, loot.bonus.id, loot.bonus.amount);
+  for (const reward of rewards) inv.adds(reward.id, reward.amount);
 
   const count = Number(player.getAttribute?.(OPENED_ATTR) ?? 0) + 1;
   player.setAttribute?.(OPENED_ATTR, count);
@@ -169,13 +200,20 @@ function checkLoot(player) {
   player.sendMessage("Possible bonus loot: noted supplies, uncut gems, Dragonstone armour, Amulet of fury, Dragon ornament kits, or a Boss mystery box.");
 }
 
-function registerCustomChest() {
-  if (!api?.registerCustomLoc) return;
-  api.registerCustomLoc(CHEST_ID, {
-    baseId: CHEST_BASE_ID,
-    name: "Crystal chest",
-    actions: ["Open", "Check-loot", null, null, null],
-  });
+function onOpenClick({ player }) {
+  if (!isEnabled()) return false;
+  openChest(player);
+}
+
+function onCheckLootClick({ player }) {
+  if (!isEnabled()) return false;
+  checkLoot(player);
+}
+
+function onItemOnChest(event) {
+  if (event.itemId !== CRYSTAL_KEY || event.objectId !== CHEST_ID || !isEnabled()) return;
+  event.handled = true;
+  openChest(event.player);
 }
 
 function spawnChest() {
@@ -213,13 +251,10 @@ module.exports = {
     api = pluginApi;
     core = pluginApi.core;
     api.persistAttribute?.(OPENED_ATTR, 0);
-    registerCustomChest();
     api.onServerStartup?.(() => spawnChest());
-    api.onObjectAction?.(CHEST_ID, {
-      Open: ({ player }) => { openChest(player); },
-      "Check-loot": ({ player }) => { checkLoot(player); },
-    });
-    api.onItemOnObject?.(CRYSTAL_KEY, CHEST_ID, ({ player }) => { openChest(player); });
+    api.onObjectFirstClick(CHEST_ID, onOpenClick);
+    api.onObjectSecondClick(CHEST_ID, onCheckLootClick);
+    api.onItemOnObject(onItemOnChest);
     api.onCustomEvent?.("npc-drops:roll", onBossDropRoll);
   },
   SWITCH,
