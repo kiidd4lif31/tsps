@@ -32,6 +32,11 @@ function phosaniSets() {
   return [0, 1, 2].map((i) => cycle[(start + i) % cycle.length]);
 }
 
+/** Val's two-phase Phosani: the second phase brings the three specials the first did not use. */
+function complementarySet(set) {
+  return { 1: 2, 2: 1, 3: 4, 4: 3 }[set];
+}
+
 /** Turns of her own (standard attacks and claws) before the next phase special, The Nightmare's way. */
 function normalCycle() {
   const { cycle } = Common.data.specials;
@@ -302,6 +307,6 @@ function attachSpecials(api) {
 }
 
 module.exports = {
-  attachSpecials, phosaniSets, startPhase, maybeSpecial, process, processPlayer, interrupt, blastSpores, playerLeft, desperation,
+  attachSpecials, phosaniSets, complementarySet, startPhase, maybeSpecial, process, processPlayer, interrupt, blastSpores, playerLeft, desperation,
   heldFlowers, curse, blockedBy, actionTaken, curseEndsAtBlast, makeDrowsy, drowsyDelay,
 };

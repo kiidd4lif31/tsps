@@ -140,7 +140,13 @@ class Fight {
     this.teamSize = Math.max(1, this.players().length);
     this.phase = 0;
     this.hitpoints = this.maxHitpoints();
-    if (this.phosani) this.sets = Specials.phosaniSets();
+    // Keep one fight consistent even if the setting changes before it ends.
+    this.twoPhases = Boolean(this.phosani) && Common.phosaniTuning(this, "phosaniTwoPhases");
+    this.phaseCount = this.twoPhases ? 2 : this.phosani ? Common.data.fight.phosani.phases : 3;
+    if (this.phosani) {
+      this.sets = Specials.phosaniSets();
+      if (this.twoPhases) this.sets = [this.sets[0], Specials.complementarySet(this.sets[0])];
+    }
     this.boss.setNpcTransformationId(this.npcIds().initial);
     this.boss.performAnimation(Common.animation(awaken.anim));
     this.placeBarriers(awaken.barriers.fight);
@@ -258,13 +264,14 @@ class Fight {
     Totems.fire(this);
     this.at(totems.hitTicks, () => {
       const last = this.phase >= this.phaseCount;
-      const blast = this.phosani ? Math.floor(this.maxHitpoints() / 3) : fight.blastDamage;
-      const amount = last && this.phosani ? this.hitpoints - 1 : Math.min(this.hitpoints, blast);
-      this.hitpoints = Math.max(this.phosani ? 1 : 0, this.hitpoints - amount);
+      const blast = this.phosani ? Math.floor(this.maxHitpoints() / (this.twoPhases ? 2 : 3)) : fight.blastDamage;
+      const kills = last && (!this.phosani || this.twoPhases);
+      const amount = last && this.twoPhases ? this.hitpoints : last && this.phosani ? this.hitpoints - 1 : Math.min(this.hitpoints, blast);
+      this.hitpoints = last && this.twoPhases ? 0 : Math.max(this.phosani ? 1 : 0, this.hitpoints - amount);
       this.boss.showHitsplat(amount, Common.data.hud.blastSplat, this.healthBar());
       Totems.sleep(this);
       this.updateHud();
-      if (last && !this.phosani) {
+      if (kills) {
         this.dying({ keepSpores: true });
         this.at(totems.lastSporeBlastTicks - totems.hitTicks, () => Specials.blastSpores(this));
         return;
@@ -294,7 +301,7 @@ class Fight {
 
   /** Phosani's last stand: 150 hitpoints, her claws over and over, a sleepwalker at a time. */
   desperation() {
-    if (this.stopped) return;
+    if (this.stopped || this.twoPhases) return;
     const { fight, npcs } = Common.data;
     this.stage = "desperate";
     this.hitpoints = fight.phosani.desperationHitpoints;

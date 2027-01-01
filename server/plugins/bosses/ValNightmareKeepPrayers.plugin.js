@@ -40,7 +40,7 @@ module.exports = {
       type: "boolean",
       label: "Nightmare and Phosani keep player prayers",
       defaultText: "On for Val's live server when unset; off under node --test",
-      help: "Spores in The Nightmare and Phosani's Nightmare neither turn off running nor prevent turning it on. Yawning, prayer drain and slower attacks remain.",
+      help: "The Nightmare and Phosani do not switch off player prayers. Normal prayer drain, spore yawns and the curse remain.",
     },
   },
   register,

@@ -75,6 +75,7 @@ const PHOSANI_TUNING = {
   phosaniSpecialGap: "val:phosani-special-gap",
   phosaniShorterClawChains: "val:phosani-shorter-claw-chains",
   phosaniSlowSleepwalkers: "val:phosani-slow-sleepwalkers",
+  phosaniTwoPhases: "val:phosani-two-phases",
   phosaniTotemsReduced: "val:phosani-totems-reduced",
 };
 

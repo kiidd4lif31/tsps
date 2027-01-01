@@ -56,7 +56,7 @@ const PROTECTIONS = { magic: "PROTECT_FROM_MAGIC", ranged: "PROTECT_FROM_MISSILE
  * protection that stops the style is the shuffled one (not captured).
  */
 function breakProtection(fight, players, style) {
-  if (!fight.phosani || fight.phase !== 3) return;
+  if (!fight.phosani || fight.phase !== (fight.twoPhases ? 2 : 3)) return;
   if (Common.keepPrayers()) return;
   const { PrayerHandler } = Common.core;
   const Specials = require("./Specials.Nightmare");
