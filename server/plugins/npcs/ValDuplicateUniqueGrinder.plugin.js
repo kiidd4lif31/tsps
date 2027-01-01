@@ -196,6 +196,9 @@ function getGrindInfo(itemId) {
   const entry = GRINDABLE_UNIQUES.get(id);
   if (!entry) return null;
   if (!isTradeable(id)) return null;
+  const request = { itemId: id, blocked: false };
+  api?.emitCustomEvent?.("val:grinder-can-grind", request);
+  if (request.blocked) return null;
   return { id, ...entry };
 }
 

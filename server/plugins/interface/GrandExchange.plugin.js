@@ -252,9 +252,21 @@ function sellPrice(id) {
   return Math.max(1, Math.min(MAX, Math.floor(value) || 1));
 }
 
+function buyFloor(itemId) {
+  if (!(itemId > 0)) return null;
+  const request = { itemId, cap: null };
+  pluginApi?.emitCustomEvent?.("ge:sell-price-cap", request);
+  return request.cap > 0 ? request.cap : null;
+}
+
+function buyPrice(itemId) {
+  const floor = buyFloor(itemId);
+  return floor ? Math.max(price(itemId), floor) : price(itemId);
+}
+
 function guidePrice(offer) {
   if (!(offer?.itemId > 0)) return 1;
-  return offer.sell ? sellPrice(offer.itemId) : price(offer.itemId);
+  return offer.sell ? sellPrice(offer.itemId) : buyPrice(offer.itemId);
 }
 
 /** The price stored on the offer, or the guide for offers saved before prices were adjustable. */
@@ -269,7 +281,15 @@ function offerPrice(offer) {
 function fillUnitPrice(offer) {
   const own = offerPrice(offer);
   const market = guidePrice(offer);
-  return offer.sell ? Math.max(own, market) : Math.min(own, market);
+  return offer.sell ? capSalePrice(offer, Math.max(own, market)) : Math.min(own, market);
+}
+
+function capSalePrice(offer, value) {
+  if (!offer?.sell || !pluginApi?.emitCustomEvent) return value;
+  const request = { itemId: offer.itemId, cap: null };
+  pluginApi.emitCustomEvent("ge:sell-price-cap", request);
+  if (!(request.cap > 0)) return value;
+  return Math.min(value, request.cap);
 }
 
 /** The coins a finished trade moved; saves from before fill prices have only the offer's own total. */
@@ -460,6 +480,12 @@ function scheduleCompletion(player, offer) {
     // A second timer for the same offer (e.g. rescheduled on login) must not
     // re-save and re-announce an already-completed offer.
     if (offer.finished) return;
+    const floor = !offer.sell ? buyFloor(offer.itemId) : null;
+    if (floor && offerPrice(offer) < floor) {
+      stopOffer(player, offer.slot);
+      player.getPacketSender().sendMessage("Your buy offer was below the current minimum price. Your coins are waiting to be collected.");
+      return;
+    }
     offer.finished = true;
     offer.completedAt = Date.now();
     countFilledBuy(player, offer, offer.completedAt);
@@ -795,7 +821,7 @@ function chooseItem(player, offer) {
     closeSearch(player);
     offer.itemId = id;
     offer.quantity = 1;
-    offer.price = price(id);
+    offer.price = buyPrice(id);
     refresh(player, offer);
   } });
   searching.add(player);
@@ -822,7 +848,7 @@ function start(player, sell, slot = 0, itemId = -1) {
     slot,
     itemId,
     quantity: 1,
-    price: itemId > 0 ? (sell ? sellPrice(itemId) : price(itemId)) : 1,
+    price: itemId > 0 ? (sell ? sellPrice(itemId) : buyPrice(itemId)) : 1,
   };
   offers.set(player, offer);
   player.getPacketSender().abortInputPrompt();
@@ -977,6 +1003,12 @@ function confirm(player, offer, warned = null) {
   offer.price = unitPrice;
   const total = amount * unitPrice;
   const sender = player.getPacketSender();
+  const floor = !offer.sell ? buyFloor(offer.itemId) : null;
+  if (floor && unitPrice < floor) {
+    sender.sendMessage("The minimum Grand Exchange buy price for " + ItemDefinition.forId(offer.itemId).getName() +
+      " is " + floor.toLocaleString("en-US") + " coins.");
+    return;
+  }
   if (!Number.isInteger(unitPrice) || unitPrice < 1 || unitPrice > MAX ||
       !Number.isInteger(amount) || amount < 1 || amount > MAX ||
       !Number.isSafeInteger(total) || total > MAX_TRADE) {
@@ -1551,6 +1583,7 @@ module.exports = {
     setOffer: (player, offer) => offers.set(player, offer),
     getOffer: (player) => offers.get(player),
     price,
+    buyPrice,
     sellPrice,
     changePrice,
     collectionOutputId,
@@ -1564,6 +1597,7 @@ module.exports = {
     remainingLimit,
     recordLimit,
     fillUnitPrice,
+    restoreCompletedOffers,
     releaseLimit,
     countFilledBuy,
     LIMITS_ATTRIBUTE,
