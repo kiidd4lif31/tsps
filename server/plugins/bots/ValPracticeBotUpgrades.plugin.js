@@ -242,6 +242,11 @@ function applyPracticeKit(player, state) {
   pvp.generatedSpecWeaponId = specOrder.find((id) => inv.includes(id)) ?? null;
   pvp.generatedSpecAmmoId = null;
   pvp.runtimeCombatSnapshot = null;
+  freezeObservers.delete(p);
+  delete pvp.practiceSelfFreeze;
+  delete pvp.practiceFreezeCast;
+  delete pvp.practiceFreezeAction;
+  attachFreezeObserver(player, state);
   return true;
 }
 
@@ -301,7 +306,14 @@ function canCast(player, spell) {
 
 function castSpell(player, target, spell, state, nowMs) {
   PvpEffects.castOn(player, target, spell);
-  if (/^Ice /.test(spell)) FreezeMemory.recordFreeze(target, spell, nowMs);
+  if (FREEZE_SPELLS.has(spell) && state?.pvp?.practiceKitApplied) {
+    const m = attachFreezeObserver(player, state);
+    const t = playerObject(target);
+    if (m && t) {
+      characterObservation(m, t);
+      setCastResult(m, t, { spell, result: "pending", cycle: freezeCycle() });
+    }
+  }
   if (state?.pvp) {
     state.pvp.practiceLastCast = { spell, cycle: cycleNow(nowMs) };
     state.pvp.practiceMageSwaps = Number(state.pvp.practiceMageSwaps ?? 0) + 1;
@@ -597,7 +609,7 @@ function maybeFreezeSpec(player, state, kit, profile, target, nowMs) {
   const S = Game.server();
   if (kit.tier === "easy") return null;
   if (S.frozen(target) !== true) return null;
-  if (distance(player, target) > 1) return null;
+  if (!cardinalMelee(player, target)) return null;
   if (specEnergy(player) < 50) return null;
   const chance = kit.tier === "elite" ? 0.97 : kit.tier === "hard" ? 0.85 : 0.45;
   if (Math.random() > chance) return null;
@@ -631,17 +643,19 @@ function maybeFreezeSpec(player, state, kit, profile, target, nowMs) {
 
 // ---------- mage swaps ----------
 
-function chooseSpell(player, kit, target) {
+function chooseSpell(player, kit, target, state = null) {
   const m = kit.magic;
   if (m.mode === "nh") {
     const frozen = Game.server().frozen(target) === true;
     const hpRatio = Game.server().healthRatio(player);
     if (m.blood && hpRatio < 0.55 && (frozen || Math.random() < 0.5) && canCast(player, m.blood)) return m.blood;
+    if (state && !frozen && practiceTargetImmune(player, state, target) && m.blood && canCast(player, m.blood)) return m.blood;
     if (canCast(player, m.spell)) return m.spell;
     if (canCast(player, "Ice Blitz")) return "Ice Blitz";
     return null;
   }
-  if (m.freeze && !Game.server().frozen(target) && !FreezeMemory.freezeImmune(target) && canCast(player, m.freeze)) {
+  if (m.freeze && !Game.server().frozen(target) &&
+      !(state ? practiceTargetImmune(player, state, target) : FreezeMemory.freezeImmune(target)) && canCast(player, m.freeze)) {
     return m.freeze;
   }
   for (const spell of [m.spell, "Fire Blast", "Fire Bolt"]) {
@@ -657,7 +671,10 @@ function wantsMage(player, state, target, kit) {
   if (targetOverhead(target, "magic") && Math.random() < (m.mode === "nh" ? 0.85 : 0.6)) return false;
   const frozen = S.frozen(target) === true;
   if (m.mode === "nh") {
-    if (!frozen && !FreezeMemory.freezeImmune(target)) return Math.random() < m.chance;
+    if (!frozen && !practiceTargetImmune(player, state, target)) {
+      if (!targetOverhead(target, "magic") && (selfFreezeImmunity(player) || frozenNeedsDistance(player, state, target))) return true;
+      return Math.random() < m.chance;
+    }
     // Frozen target: occasional blood barrage to heal, otherwise other styles.
     if (S.healthRatio(player) < 0.6 && m.blood) return Math.random() < 0.6;
     return Math.random() < 0.15;
@@ -680,6 +697,8 @@ function practicePressure(context, phase) {
   if (!kit) return null;
   if (!pvp.practiceKitApplied) applyPracticeKit(player, state);
 
+  if (kit.tier === "elite" && pvp.practiceKitApplied) return elitePressure(context, phase);
+
   if (phase === "between") {
     // Seeds are planted on the attack tick only: a step queued between hits gets cleared
     // before the next movement pass, so the bot would stay on the opponent's tile.
@@ -694,6 +713,38 @@ function practicePressure(context, phase) {
     return { handled: true, forcedCombatType: null };
   }
   if (pvp.lastSpecAt === nowMs) return null;
+
+  if (frozenNeedsDistance(player, state, target)) {
+    // Reconsider the off-prayer style on a fresh attack opportunity.
+    const choice = availableDistanceAttack(player, state, target, nowMs);
+    const reaction = choice ? issuePracticeDistanceAttack(player, state, target, choice, nowMs) : null;
+    if (reaction) {
+      pvp.practiceAttackCycle = cycleNow(nowMs);
+      return reaction;
+    }
+  }
+  if (kit.tier === "hard" && !Game.server().frozen(player) &&
+      practiceTargetFrozen(player, state, target) && !cardinalMelee(player, target) &&
+      distance(player, target) >= 1 && distance(player, target) <= 3) {
+    const spec = freezeSpecChoice(player, kit, target);
+    if (spec && equipFromInventory(player, state, spec.weapon)) {
+      const S = Game.server();
+      clearPracticeSpecial(player);
+      if (S.castingSpell(player)) PvpEffects.stand(player);
+      equipStyleGear(player, "melee", { maxSwitches: Math.max(4, Number(profile?.maxGearSwitches ?? 4)) });
+      setOffensivePrayer(player, kit, spec.style);
+      PvpEffects.attack(player, target);
+      PvpEffects.specialAttack(player);
+      pvp.lastSpecAt = nowMs;
+      pvp.practiceMageOut = false;
+      pvp.practiceLastStyle = spec.style;
+      pvp.practiceFreezeSpecs = Number(pvp.practiceFreezeSpecs ?? 0) + 1;
+      pvp.practiceLastSpecWeapon = spec.weapon;
+      pvp.pressureAttackReviewed = true;
+      pvp.practiceFreezeAction = { action: "rush", cycle: freezeCycle() };
+      return { handled: true, forcedCombatType: spec.style };
+    }
+  }
 
   pvp.practiceAttackCycle = cycleNow(nowMs);
   // Frozen target in melee reach: spec on an off-prayer hit (same tick gear + prayer + spec).
@@ -716,7 +767,7 @@ function practicePressure(context, phase) {
   };
   if (!wantsMage(player, state, target, kit)) {
     restoreWeapon(); return null; }
-  const spell = chooseSpell(player, kit, target);
+  const spell = chooseSpell(player, kit, target, state);
   if (!spell) {
     restoreWeapon(); return null; }
   equipMageSetup(player, state, kit, profile);
@@ -734,12 +785,1055 @@ function practicePressure(context, phase) {
   return { handled: true, forcedCombatType: "magic" };
 }
 
+
+// ---------- practice Elite: one controller for every attack ----------
+
+function isPracticeElite(player, state) {
+  return state?.pvp?.profileId === "elite" && active(player, state);
+}
+
+const elitePlans = new WeakMap();
+let practiceEliteProfile = null;
+
+function profileForState(state) {
+  if (state?.pvp?.profileId !== "elite" || state.pvp.practiceRingBot !== true ||
+      state.pvp.practiceKitApplied !== true || !isEnabled()) return null;
+  if (!practiceEliteProfile) {
+    const { PVP_PROFILES } = require("./bot-scripts/pvp/PvpProfileRegistry.BotScripts");
+    practiceEliteProfile = Object.freeze({
+      ...PVP_PROFILES.elite,
+      targetStyleReactionTicks: Object.freeze({ min: 0, max: 0 }),
+      prayerMistakeChance: 0,
+      predictivePrayerChance: 0,
+      eatAtHpRatio: 0.80,
+      safeHpRatio: 0.80,
+      specThreatSafeHpRatio: 0.87,
+      comboEatHpRatio: 0.62,
+      tripleEatHpRatio: 0.45,
+      comboEatChance: 1,
+      tripleEatChance: 1,
+      tickEatChance: 1,
+      restoreAtPrayerRatio: 0.40,
+      brewRestoreAfterDoses: 1,
+      combatActionMs: Object.freeze({ min: 100, max: 200 }),
+      maxGearSwitches: 12,
+      fakeSwitchChance: 0,
+      smiteUseChance: 0,
+    });
+  }
+  return practiceEliteProfile;
+}
+
+function available(player, id) {
+  return wornWeapon(player) === id || findSlot(player, id) >= 0;
+}
+
+function cardinalMelee(player, target) {
+  const S = Game.server();
+  const a = S.location(player);
+  const b = S.location(target);
+  return !!a && !!b && a.z === b.z && Math.abs(a.x - b.x) + Math.abs(a.y - b.y) === 1;
+}
+
+function elitePotionSlot(player, names) {
+  return inventoryIds(player).find((e) => e.id > 0 && names.includes(Game.data().potionName(e.id))) ?? null;
+}
+
+function eliteDrink(player, names) {
+  const e = elitePotionSlot(player, names);
+  return e ? PvpEffects.itemAction(player, e.id, e.slot) : false;
+}
+
+function elitePotions(player, state, kit, nowMs) {
+  const pvp = state.pvp;
+  const S = Game.server();
+  const cycle = cycleNow(nowMs);
+  if (pvp.practiceLastPotionCycle === cycle) return false;
+  const delay = Number(S.attackDelay(player) ?? 0);
+  if (delay < 2) return false;
+  const hp = lvl(player, "hitpoints");
+  const maxHp = base(player, "hitpoints");
+
+  // Hearts do not use the potion timer.
+  if (lvl(player, "magic") <= base(player, "magic") + 1 &&
+      cycle - Number(pvp.practiceLastHeartCycle ?? -10000) > 500) {
+    const slot = findSlot(player, I.SATURATED_HEART);
+    if (slot >= 0) {
+      const before = lvl(player, "magic");
+      PvpEffects.itemAction(player, I.SATURATED_HEART, slot);
+      pvp.practiceLastHeartCycle = lvl(player, "magic") > before ? cycle : cycle - 480;
+    }
+  }
+
+  if (potionTimerActive(player)) return false;
+  // Leave the next bite available when health is low.
+  if (hp < maxHp * 0.8) return false;
+
+  if (!pvp.practiceAnglerOverheal && hp >= maxHp) {
+    const slot = findSlot(player, I.ANGLERFISH);
+    pvp.practiceAnglerOverheal = true;
+    if (slot >= 0 && PvpEffects.itemAction(player, I.ANGLERFISH, slot)) {
+      pvp.practiceLastPotionCycle = cycle;
+      return true;
+    }
+  }
+
+  const drained = ["attack", "strength", "ranged", "magic"].some((s) => lvl(player, s) < base(player, s));
+  let drank = false;
+  if ((drained && Number(pvp.brewsSinceRestore ?? 0) > 0) ||
+      lvl(player, "prayer") <= base(player, "prayer") * 0.4) {
+    drank = eliteDrink(player, ["Super restore", "Prayer potion"]);
+    if (drank) pvp.brewsSinceRestore = 0;
+  }
+  if (!drank && !potionTimerActive(player)) {
+    const needMelee = lvl(player, "strength") < base(player, "strength") + 13 ||
+      lvl(player, "attack") < base(player, "attack") + 13;
+    const needRange = lvl(player, "ranged") < base(player, "ranged") + 7;
+    const melee = () => eliteDrink(player, ["Super combat potion"]);
+    const range = () => eliteDrink(player, ["Ranging potion"]);
+    if (needRange && (!needMelee || pvp.practiceLastStyle === "ranged")) drank = range();
+    if (!drank && needMelee) drank = melee();
+    if (!drank && needRange) drank = range();
+  }
+  if (drank) {
+    pvp.practiceLastPotionCycle = cycle;
+    return true;
+  }
+  void kit;
+  return false;
+}
+
+function eliteProtection(player, state, target) {
+  if (!isPracticeElite(player, state)) return null;
+  if (require("./bot-scripts/pvp/WildernessHotspotRegistry.BotScripts").usesSmiteOnlyPrayers(player, state)) return null;
+  const S = Game.server();
+  const { resolveCurrentCombatType } = require("./bot-scripts/pvp/PvpCombatRuntimeCache.BotScripts");
+  const weapon = wornWeapon(target);
+  let style = resolveCurrentCombatType(target, S.weaponInterface(target), weapon);
+  // Fall back to visible armour only when the opponent is not holding a weapon.
+  if (!style) {
+    const worn = S.equipment(target).map((e) => e?.id ?? -1);
+    if (worn.includes(I.ANCIENT_SCEPTRE) || worn.includes(I.KODAI)) style = "magic";
+  }
+  if (!style) return null;
+  const id = Game.data().protectingPrayer(style);
+  return id != null && (S.prayerActive(player, id) || S.canPray(player, id)) ? id : null;
+}
+
+function chooseEliteAttack(player, state, kit, target, nowMs) {
+  const S = Game.server();
+  const pvp = state.pvp;
+  const d = distance(player, target);
+  const melee = cardinalMelee(player, target);
+  const frozen = S.frozen(target) === true;
+  const immune = practiceTargetImmune(player, state, target);
+  const hp = S.healthRatio(player);
+  const targetHp = S.healthRatio(target);
+  const prot = {
+    melee: targetOverhead(target, "melee"),
+    ranged: targetOverhead(target, "ranged"),
+    magic: targetOverhead(target, "magic"),
+  };
+  const energy = specEnergy(player);
+  const selfFrozen = S.frozen(player) === true;
+  const ammoId = S.equipment(player)[Game.data().slots.ammunition]?.id ?? -1;
+  const hasAmmo = ammoId > 0;
+  const canRange = d >= 1 && d <= 7 && hasAmmo && available(player, I.ZARYTE_CROSSBOW);
+  const canFreeze = !frozen && !immune;
+
+  // Establish the opening freeze before spending specials, unless the target is already low.
+  const openWithFreeze = canFreeze && !prot.magic && targetHp > 0.7 && hp > 0.6 &&
+    Number(pvp.practiceMageSwaps ?? 0) === 0;
+
+  const specs = [];
+  const addSpec = (weapon, style, cost, score) => {
+    if (available(player, weapon) && energy >= cost && !prot[style]) {
+      specs.push({ weapon, style, spec: true, cost, score });
+    }
+  };
+  const meleeBoosted = lvl(player, "strength") >= base(player, "strength") - 2;
+  if (melee && meleeBoosted) {
+    addSpec(I.DRAGON_CLAWS, "melee", 50, 120);
+    addSpec(I.AGS, "melee", 50, targetHp <= 0.5 ? 115 : 100);
+    addSpec(I.VOIDWAKER, "magic", 50, 118);
+  }
+  if (!selfFrozen && frozen && d >= 1 && d <= 3 && !melee && meleeBoosted) {
+    // The target cannot run away: rush in for an off-prayer special.
+    addSpec(I.DRAGON_CLAWS, "melee", 50, 122);
+    addSpec(I.AGS, "melee", 50, 112);
+    addSpec(I.VOIDWAKER, "magic", 50, 116);
+  }
+  if (canRange) addSpec(I.ZARYTE_CROSSBOW, "ranged", 75, melee ? 85 : 112);
+
+  const wantsSpec = targetHp <= 0.8 || (frozen && targetHp <= 0.95) || energy >= 100 && targetHp <= 1 && frozen;
+  const needHeal = hp < 0.65 && !prot.magic;
+  if (!openWithFreeze && specs.length && !needHeal &&
+      (wantsSpec || targetHp <= 0.9 || (energy >= 100 && frozen) || energy >= 100)) {
+    specs.sort((a, b) => b.score - a.score);
+    return specs[0];
+  }
+
+  // Inspect spell availability with the staff, restoring the previous weapon if needed.
+  const before = wornWeapon(player);
+  equipFromInventory(player, state, kit.magic.staff);
+  const ice = ["Ice Barrage", "Ice Blitz", "Ice Burst"].find((s) => canCast(player, s));
+  const blood = [kit.magic.blood, "Blood Blitz", "Blood Burst"].find((s) => s && canCast(player, s));
+  if (before > 0 && before !== kit.magic.staff) equipFromInventory(player, state, before);
+
+  const options = [];
+  const add = (style, weapon, score, spell = null) => {
+    if (weapon > 0 && available(player, weapon)) options.push({ style, weapon, score, spell, spec: false });
+  };
+  if (d >= 1 && d <= 10 && (ice || blood)) {
+    let spell = ice || blood;
+    let score = 50;
+    if (blood && (hp < 0.85 || !canFreeze)) {
+      spell = blood;
+      score = hp < 0.65 ? 140 : hp < 0.85 ? 105 : 58;
+    }
+    if (canFreeze && ice && !(blood && hp < 0.5 && prot.magic === false)) {
+      spell = ice;
+      score = selfFrozen ? 132 : selfFreezeImmunity(player) ? 138 : 128;
+    }
+    if (optsLastSpellIsTwoMagics(pvp) && !canFreeze && hp >= 0.65) score -= 8;
+    if (prot.magic) score -= hp < 0.5 && spell === blood ? 80 : 110;
+    add("magic", kit.magic.staff, score, spell);
+  }
+  if (canRange) {
+    let score = 70;
+    if (d > 1) score += 12;
+    if (prot.ranged) score -= 110;
+    add("ranged", I.ZARYTE_CROSSBOW, score);
+  }
+  // Approach a frozen opponent only for a stronger off-prayer melee hit.
+  if (melee || (!selfFrozen && frozen && d === 2)) {
+    let score = melee ? 62 : 35;
+    const strongMelee = lvl(player, "strength") >= base(player, "strength");
+    if (!strongMelee) score -= 15;
+    if (prot.melee) score -= 110;
+    add("melee", I.ABYSSAL_TENTACLE, score);
+  }
+  // Stacked players: equip a ranged weapon and let normal combat step off.
+  if (d === 0) add("ranged", I.ZARYTE_CROSSBOW, 60);
+  for (const o of options) {
+    if (o.style === pvp.practiceLastStyle) o.score -= 12;
+    o.score += Math.random() * 8;
+  }
+  options.sort((a, b) => b.score - a.score);
+  if (options.length) return options[0];
+  if (available(player, I.ZARYTE_CROSSBOW)) return { style: "ranged", weapon: I.ZARYTE_CROSSBOW, spec: false };
+  return { style: "melee", weapon: I.ABYSSAL_TENTACLE, spec: false };
+}
+
+function optsLastSpellIsTwoMagics(pvp) {
+  return Number(pvp.practiceEliteMagicStreak ?? 0) >= 2;
+}
+
+function eliteGear(player, state, style, weapon) {
+  // Voidwaker's magic damage scales with melee strength.
+  const gearStyle = weapon === I.VOIDWAKER ? "melee" : style;
+  equipStyleGear(player, gearStyle, { maxSwitches: 12 });
+  state.pvp.runtimeCombatSnapshot = null;
+}
+
+function issueEliteAttack(player, state, target, choice, nowMs, first) {
+  const S = Game.server();
+  const pvp = state.pvp;
+  const kit = kitFor(state);
+  if (!first) {
+    // Keep a queued attack intact until it actually executes.
+    if (wornWeapon(player) !== choice.weapon) equipFromInventory(player, state, choice.weapon);
+    eliteGear(player, state, choice.style, choice.weapon);
+    setOffensivePrayer(player, kit, choice.style);
+    if (choice.spec) {
+      if (S.castingSpell(player)) {
+        (PvpEffects.boundSdk(player) ?? S.client(player)).sendSetAutocast(null);
+      }
+      if (!S.specialActive(player)) PvpEffects.specialAttack(player);
+    } else if (choice.style === "magic" && !choice.spec) {
+      if (S.castingSpell(player) !== choice.spell) PvpEffects.castOn(player, target, choice.spell);
+    }
+    if (S.target(player) !== target) PvpEffects.attack(player, target);
+    return { handled: true, forcedCombatType: choice.style };
+  }
+
+  if (S.specialActive(player) || S.specialQueued(player)) PvpEffects.specialAttack(player);
+  // Turn off the previous autocast while the staff is still equipped.
+  const castsSpell = choice.style === "magic" && !choice.spec;
+  if (S.castingSpell(player) && !castsSpell) {
+    const here = S.location(player);
+    PvpEffects.walkToward(player, here.x, here.y);
+  }
+  if (S.autocastSpell(player) && (!castsSpell || S.autocastSpell(player) !== choice.spell)) {
+    (PvpEffects.boundSdk(player) ?? S.client(player)).sendSetAutocast(null);
+  }
+  if (!equipFromInventory(player, state, choice.weapon)) return null;
+  if (castsSpell) {
+    equipMageSetup(player, state, kit, { maxGearSwitches: 12 });
+    castSpell(player, target, choice.spell, state, nowMs);
+    pvp.practiceMageOut = true;
+    pvp.practiceEliteMagicStreak = Number(pvp.practiceEliteMagicStreak ?? 0) + 1;
+  } else {
+    eliteGear(player, state, choice.style, choice.weapon);
+    if (pvp.practiceMageOut) {
+      pvp.practiceMageOut = false;
+      pvp.practiceSwappedBack = Number(pvp.practiceSwappedBack ?? 0) + 1;
+    }
+    pvp.practiceEliteMagicStreak = 0;
+    PvpEffects.attack(player, target);
+    if (choice.spec) {
+      PvpEffects.specialAttack(player);
+      pvp.practiceFreezeSpecs = Number(pvp.practiceFreezeSpecs ?? 0) + 1;
+      pvp.practiceLastSpecWeapon = choice.weapon;
+    }
+  }
+  setOffensivePrayer(player, kit, choice.style);
+  pvp.practiceLastStyle = choice.style;
+  pvp.lastStyleSwitchAt = nowMs;
+  pvp.pressureAttackReviewed = true;
+  pvp.fakeSwitchActive = false;
+  return { handled: true, forcedCombatType: choice.style };
+}
+
+function castSpellForEliteRefresh(player, target, spell) {
+  PvpEffects.castOn(player, target, spell);
+}
+
+function elitePressure(context, phase) {
+  const { player, state, target, nowMs } = context;
+  const S = Game.server();
+  const pvp = state.pvp;
+  const kit = kitFor(state);
+  const cycle = cycleNow(nowMs);
+  if (phase === "between") {
+    pvp.practiceElitePlan = null;
+    dismissSeedDialogueIfPending(player, pvp);
+    elitePotions(player, state, kit, nowMs);
+    const delay = Number(S.attackDelay(player) ?? 0);
+    if (delay >= 2 && pvp.practiceEliteTankCycle !== cycle) {
+      // Tank in defensive armour after the attack, then make the full offensive switch together.
+      if (!pvp.practiceEliteTanked) {
+        const { equipTankGear, resolveCurrentCombatType } = require("./bot-scripts/pvp/PvpCombatRuntimeCache.BotScripts");
+        const expected = resolveCurrentCombatType(target, S.weaponInterface(target), wornWeapon(target));
+        equipTankGear(player, { maxSwitches: 4, expectedStyle: expected });
+        pvp.practiceEliteTanked = true;
+        pvp.runtimeCombatSnapshot = null;
+      }
+      pvp.practiceEliteTankCycle = cycle;
+    }
+    return { handled: true, forcedCombatType: null };
+  }
+
+  const targetName = S.name(target);
+  let plan = pvp.practiceElitePlan;
+  // A short attack can finish between two bot turns; never reuse a stale plan indefinitely.
+  if (plan && (plan.targetName !== targetName || plan.fired)) plan = pvp.practiceElitePlan = null;
+
+  pvp.practiceEliteTanked = false;
+  if (!plan || cycle !== plan.cycle) {
+    if (maybePlantSeed(player, state, target, kit, nowMs)) {
+      pvp.practiceElitePlan = null;
+      return { handled: true, forcedCombatType: null };
+    }
+  }
+
+  if (plan) {
+    const rushingFrozen = !S.frozen(player) && S.frozen(target) === true &&
+      distance(player, target) >= 1 && distance(player, target) <= 3;
+    const validRange = plan.choice.spec && plan.choice.style !== "ranged"
+      ? cardinalMelee(player, target) || rushingFrozen
+      : plan.choice.style === "melee"
+        ? (!S.frozen(player) || cardinalMelee(player, target))
+        : distance(player, target) >= 1;
+    const wastedFreeze = plan.choice.style === "magic" && !plan.choice.spec &&
+      FREEZE_SPELLS.has(plan.choice.spell) &&
+      (S.frozen(target) === true || practiceTargetImmune(player, state, target));
+    const protectedNow = wastedFreeze || targetOverhead(target, plan.choice.style);
+    const specLost = plan.choice.spec && specEnergy(player) < plan.choice.cost;
+    if (validRange && !protectedNow && !specLost && available(player, plan.choice.weapon)) {
+      return issueEliteAttack(player, state, target, plan.choice, nowMs, false);
+    }
+  }
+
+  const choice = chooseEliteAttack(player, state, kit, target, nowMs);
+
+  const result = issueEliteAttack(player, state, target, choice, nowMs, true);
+  if (!result) {
+    // A missing item must not leave the practice bot stuck; resume normal combat.
+    return null;
+  }
+  pvp.practiceElitePlan = { choice, cycle, targetName, fired: false };
+  const p = playerObject(player);
+  if (p) elitePlans.set(p, pvp);
+  pvp.practiceAttackCycle = cycle;
+  return result;
+}
+
+function onEliteAttackFinished(event) {
+  const attacker = event?.attacker;
+  if (!attacker) return;
+  const pvp = elitePlans.get(attacker);
+  if (pvp) {
+    pvp.practiceElitePlan = null;
+    elitePlans.delete(attacker);
+  }
+}
+
+
+// ---------- freeze events: both directions, practice bots only ----------
+// Persist the server's actual freeze and impact results. Animations and graphics are cleared
+// before the bot's next turn, and queueing a spell says nothing about whether it will land.
+const FREEZE_SPELLS = new Set(["Ice Rush", "Ice Burst", "Ice Blitz", "Ice Barrage", "Bind", "Snare", "Entangle"]);
+const MELEE_SPEC_WEAPONS = new Set([I.DRAGON_CLAWS, I.AGS, I.DDS, I.VOIDWAKER]);
+const freezeObservers = new WeakMap();
+const liveFreezeObservers = new Set();
+let freezeSequence = 0;
+let freezeImpactCapture = null;
+let freezeImpactInstalled = false;
+const earlyIceResults = new WeakMap(); // hit or spell context -> result recorded when ice was calculated
+
+function freezeCycle() {
+  return Number(core()?.World?.getProcessCycle?.() ?? 0);
+}
+
+function newFreezeRecord(event, kit) {
+  const now = freezeCycle();
+  let delay = 0;
+  if (kit?.tier === "easy") delay = Math.random() < 0.3 ? 3 : 2;
+  return {
+    id: ++freezeSequence,
+    active: true,
+    start: now,
+    ticks: Number(event?.ticks ?? 32),
+    source: event?.source ?? null,
+    thawedAt: null,
+    reactAt: now + delay,
+    followup: null,
+    usedImmunity: false,
+  };
+}
+
+function characterObservation(m, entity) {
+  let rec = m.characters.get(entity);
+  if (!rec) {
+    rec = { id: 0, active: false, start: -99, ticks: 32, source: null, thawedAt: null, reactAt: 0 };
+    if (m.characters.size >= 16) m.characters.delete(m.characters.keys().next().value);
+    m.characters.set(entity, rec);
+  }
+  return rec;
+}
+
+function setCastResult(m, target, result) {
+  if (m.casts.size >= 16 && !m.casts.has(target)) m.casts.delete(m.casts.keys().next().value);
+  m.casts.set(target, result);
+  m.owner.practiceFreezeCast = { ...result };
+}
+
+function recordPracticeFreeze(event) {
+  try {
+    if (!isEnabled() || !event?.target) return;
+    for (const p of liveFreezeObservers) {
+      const m = freezeObservers.get(p);
+      if (!m) continue;
+      if (p !== event.target && p !== event.source) {
+        // Other freezes matter only for an opponent this practice bot already observes.
+        if (!m.characters.has(event.target)) continue;
+      }
+      const kit = PRACTICE_KITS[m.owner.profileId];
+      const rec = newFreezeRecord(event, kit);
+      m.characters.set(event.target, rec);
+      if (p === event.target) {
+        m.owner.practiceSelfFreeze = { cycle: rec.start, ticks: rec.ticks, kind: event.kind ?? null };
+      }
+    }
+    if (freezeImpactCapture && event.target === freezeImpactCapture.target &&
+        event.source === freezeImpactCapture.attacker) {
+      freezeImpactCapture.landed = true;
+    }
+  } catch {
+    // Recording must never interrupt the game's freeze.
+  }
+}
+
+function spellNameForRecorder(spell) {
+  return spell ? require("../player-sdk/Data.PlayerSdk").combatSpellNameOf(spell) : null;
+}
+
+function recordPracticeCastCommitted(event) {
+  try {
+    if (!isEnabled() || !event?.player) return;
+    const m = freezeObservers.get(event.player);
+    if (!m) return;
+    const spell = spellNameForRecorder(event.spell);
+    if (!FREEZE_SPELLS.has(spell)) return;
+    const target = event.player.getCombat?.()?.getTarget?.();
+    if (target) {
+      characterObservation(m, target);
+      setCastResult(m, target, { spell, result: "pending", cycle: freezeCycle() });
+    }
+  } catch {}
+}
+
+function freezeResult(capture, accurate) {
+  if (capture.landed) return "landed";
+  if (capture.beforeFrozen) return "already-frozen";
+  if (capture.beforeImmune) return "immune";
+  if (!accurate) return "splashed";
+  return "no-effect";
+}
+
+function installFreezeImpactRecorder() {
+  if (freezeImpactInstalled) return;
+  const { MagicCombatMethod } = require("../../dist/game/content/combat/method/impl/MagicCombatMethod");
+  const proto = MagicCombatMethod?.prototype;
+  if (!proto || typeof proto.handleAfterHitEffects !== "function") return;
+  // This server applies Ice spells when the hit is calculated at the cast, before the
+  // damage lands. Standard Bind/Snare/Entangle apply later, in handleAfterHitEffects.
+  const originalHits = proto.hits;
+  proto.hits = function hitsRememberingPracticeIce(character, target) {
+    let capture = null;
+    try {
+      if (isEnabled() && character && typeof character === "object") {
+        const m = freezeObservers.get(character);
+        const selected = m && character.getCombat?.()?.getSelectedSpell?.();
+        const spell = spellNameForRecorder(selected);
+        if (m && target && spell && /^Ice /.test(spell) && FREEZE_SPELLS.has(spell)) {
+          const c = core();
+          capture = {
+            attacker: character, target, m, spell,
+            beforeFrozen: target.getTimers().has(c.TimerKey.FREEZE),
+            beforeImmune: target.getTimers().has(c.TimerKey.FREEZE_IMMUNITY),
+            landed: false,
+          };
+        }
+      }
+    } catch {}
+    if (!capture) return originalHits.apply(this, arguments);
+    const previous = freezeImpactCapture;
+    freezeImpactCapture = capture;
+    let hits;
+    try {
+      hits = originalHits.apply(this, arguments);
+    } finally {
+      freezeImpactCapture = previous;
+    }
+    try {
+      const hit = Array.isArray(hits) && hits.find((h) => h && h.getTarget() === target && h.isPrimaryTarget?.() !== false);
+      if (hit) {
+        const accurate = hit.isAccurate();
+        const result = freezeResult(capture, accurate);
+        const record = { spell: capture.spell, result, cycle: freezeCycle(), splashed: !accurate };
+        setCastResult(capture.m, target, record);
+        earlyIceResults.set(hit, record);
+        const context = hit.getSpellContext?.();
+        if (context && typeof context === "object") earlyIceResults.set(context, record);
+        if (result === "immune") {
+          const rec = characterObservation(capture.m, target);
+          if (rec.thawedAt == null) rec.thawedAt = freezeCycle();
+        }
+      }
+    } catch {}
+    return hits;
+  };
+
+  const original = proto.handleAfterHitEffects;
+  proto.handleAfterHitEffects = function handleAfterHitEffectsRememberingPracticeFreeze(hit) {
+    let capture = null;
+    try {
+      if (isEnabled()) {
+        const attacker = hit?.getAttacker?.();
+        const m = attacker && typeof attacker === "object" ? freezeObservers.get(attacker) : null;
+        if (m) {
+          const spell = spellNameForRecorder(hit.getSpell());
+          const target = hit.getTarget();
+          const early = earlyIceResults.get(hit) ?? (hit.getSpellContext?.() && earlyIceResults.get(hit.getSpellContext()));
+            if (target && FREEZE_SPELLS.has(spell) && !early && hit.isPrimaryTarget?.() !== false) {
+            const c = core();
+            capture = {
+              attacker, target, m, spell,
+              accurate: hit.isAccurate(),
+              beforeFrozen: target.getTimers().has(c.TimerKey.FREEZE),
+              beforeImmune: target.getTimers().has(c.TimerKey.FREEZE_IMMUNITY),
+              landed: false,
+            };
+          }
+        }
+      }
+    } catch {}
+    if (!capture) return original.apply(this, arguments);
+    const previous = freezeImpactCapture;
+    freezeImpactCapture = capture;
+    try {
+      return original.apply(this, arguments);
+    } finally {
+      freezeImpactCapture = previous;
+      try {
+        const { target, m, spell } = capture;
+        const result = freezeResult(capture, capture.accurate);
+        setCastResult(m, target, {
+          spell, result, cycle: freezeCycle(), splashed: !capture.accurate,
+        });
+        if (result === "immune") {
+          const rec = characterObservation(m, target);
+          if (rec.thawedAt == null) rec.thawedAt = freezeCycle();
+        }
+      } catch {}
+    }
+  };
+  freezeImpactInstalled = true;
+}
+
+function attachFreezeObserver(player, state) {
+  if (!state?.pvp?.practiceKitApplied || !active(player, state)) return null;
+  const p = playerObject(player);
+  if (!p) return null;
+  installFreezeImpactRecorder();
+  let m = freezeObservers.get(p);
+  if (!m || m.owner !== state.pvp) {
+    m = { owner: state.pvp, characters: new Map(), casts: new Map(), lastMove: null };
+    freezeObservers.set(p, m);
+  }
+  liveFreezeObservers.add(p);
+  for (const other of liveFreezeObservers) {
+    if (other !== p && typeof other.isRegistered === "function" && !other.isRegistered()) {
+      liveFreezeObservers.delete(other);
+      freezeObservers.delete(other);
+    }
+  }
+  return m;
+}
+
+function syncFreezeObservation(player, state, entity) {
+  const m = attachFreezeObserver(player, state);
+  const e = playerObject(entity);
+  if (!m || !e) return null;
+  const S = Game.server();
+  const now = freezeCycle();
+  let rec = characterObservation(m, e);
+  const frozen = S.frozen(entity) === true;
+  if (frozen && !rec.active) {
+    // Fallback for a freeze that was already present when the practice kit was applied.
+    rec = newFreezeRecord(null, kitFor(state));
+    m.characters.set(e, rec);
+  } else if (!frozen && rec.active) {
+    rec.active = false;
+    rec.thawedAt = now;
+  }
+  return rec;
+}
+
+function practiceTargetFrozen(player, state, target) {
+  const rec = syncFreezeObservation(player, state, target);
+  return !!rec && rec.active && Game.server().frozen(target) === true;
+}
+
+function practiceTargetImmune(player, state, target) {
+  const rec = syncFreezeObservation(player, state, target);
+  if (!rec || rec.active || rec.thawedAt == null) return false;
+  return freezeCycle() - rec.thawedAt < 5;
+}
+
+function practiceSelfReacting(player, state) {
+  if (Game.server().frozen(player) !== true) return false;
+  const rec = syncFreezeObservation(player, state, player);
+  return !!rec && freezeCycle() >= rec.reactAt;
+}
+
+function selfFreezeImmunity(player) {
+  const S = Game.server();
+  return S.frozen(player) !== true && S.timerActive(player, "freeze_immunity") === true;
+}
+
+function availableDistanceAttack(player, state, target, nowMs) {
+  const S = Game.server();
+  const pvp = state.pvp;
+  const kit = kitFor(state);
+  const d = distance(player, target);
+  const before = wornWeapon(player);
+  const options = [];
+  let spell = null;
+
+  if (d >= 1 && d <= 10 && equipFromInventory(player, state, kit.magic.staff)) {
+    const canFreeze = !practiceTargetFrozen(player, state, target) && !practiceTargetImmune(player, state, target);
+    if (kit.magic.mode === "nh") {
+      const freeze = [kit.magic.spell, "Ice Blitz", "Ice Burst", "Ice Rush"].find((s) => canCast(player, s));
+      const blood = [kit.magic.blood, "Blood Blitz", "Blood Burst"].find((s) => s && canCast(player, s));
+      if (blood && S.healthRatio(player) < 0.65) spell = blood;
+      else if (canFreeze && freeze) spell = freeze;
+      else spell = blood ?? null;
+      // Without blood runes, an ice spell still deals damage while the target is immune.
+      if (!spell && !canFreeze) {
+        const other = ["Fire Wave", "Fire Blast", "Fire Bolt"].find((s) => canCast(player, s));
+        spell = other ?? freeze ?? null;
+      }
+    } else if (kit.magic.freeze && canFreeze && canCast(player, kit.magic.freeze)) {
+      spell = kit.magic.freeze;
+    } else {
+      spell = [kit.magic.spell, "Fire Blast", "Fire Bolt"].find((s) => canCast(player, s)) ?? null;
+    }
+    if (spell) {
+      let score = 70;
+      if (FREEZE_SPELLS.has(spell) && canFreeze) score = 135;
+      if (/^Blood /.test(spell) && S.healthRatio(player) < 0.65) score = 145;
+      options.push({ style: "magic", weapon: kit.magic.staff, spell, spec: false, score });
+    }
+  }
+  if (before > 0 && wornWeapon(player) !== before) equipFromInventory(player, state, before);
+
+  const range = rangeWeaponFor(kit);
+  const ammo = S.equipment(player)[Game.data().slots.ammunition]?.id ?? -1;
+  if (range > 0 && available(player, range) && ammo > 0 && d >= 1 && d <= 7) {
+    let option = { style: "ranged", weapon: range, spell: null, spec: false, score: kit.tier === "medium" ? 100 : 105 };
+    if (kit.tier === "elite" && specEnergy(player) >= 75 && S.healthRatio(target) <= 0.8 &&
+        !targetOverhead(target, "ranged")) {
+      option = { ...option, spec: true, cost: 75, score: 150 };
+    }
+      if (option.spec && S.frozen(player) !== true) option = { ...option, spec: false, cost: undefined, score: 105 };
+    options.push(option);
+  }
+  if (kit.tier !== "easy") {
+    for (const o of options) if (targetOverhead(target, o.style)) o.score -= 160;
+  }
+  options.sort((a, b) => b.score - a.score);
+  pvp.runtimeCombatSnapshot = null;
+  return options[0] ?? null;
+}
+
+function clearPracticeSpecial(player) {
+  const S = Game.server();
+  if (S.specialActive(player) || S.specialQueued(player)) PvpEffects.specialAttack(player);
+}
+
+function issuePracticeDistanceAttack(player, state, target, choice, nowMs) {
+  const S = Game.server();
+  const pvp = state.pvp;
+  const kit = kitFor(state);
+  if (kit.tier === "elite") {
+    const result = issueEliteAttack(player, state, target, choice, nowMs, true);
+    if (result) {
+      pvp.practiceElitePlan = { choice, cycle: cycleNow(nowMs), targetName: S.name(target), fired: false };
+      pvp.practiceAttackCycle = cycleNow(nowMs);
+      const p = playerObject(player);
+      if (p) elitePlans.set(p, pvp);
+    }
+    return result;
+  }
+  clearPracticeSpecial(player);
+  if (S.castingSpell(player) || S.walkQueue(player).length) PvpEffects.stand(player);
+  if (S.autocastSpell(player) && S.autocastSpell(player) !== choice.spell) PvpEffects.autocast(player, null);
+  if (!equipFromInventory(player, state, choice.weapon)) return null;
+  if (choice.style === "magic") {
+    equipMageSetup(player, state, kit, null);
+    castSpell(player, target, choice.spell, state, nowMs);
+    pvp.practiceMageOut = true;
+  } else {
+    equipStyleGear(player, choice.style, { maxSwitches: kit.tier === "hard" ? 8 : 4 });
+    PvpEffects.attack(player, target);
+    if (pvp.practiceMageOut) {
+      pvp.practiceSwappedBack = Number(pvp.practiceSwappedBack ?? 0) + 1;
+    }
+    pvp.practiceMageOut = false;
+  }
+  setOffensivePrayer(player, kit, choice.style);
+  pvp.runtimeCombatSnapshot = null;
+  pvp.practiceLastStyle = choice.style;
+  pvp.lastStyleSwitchAt = nowMs;
+  pvp.pressureAttackReviewed = true;
+  return { handled: true, forcedCombatType: choice.style };
+}
+
+function frozenNeedsDistance(player, state, target) {
+  return practiceSelfReacting(player, state) && distance(player, target) > 0 && !cardinalMelee(player, target);
+}
+
+function currentDistanceAttack(player, target, state) {
+  const S = Game.server();
+  const d = distance(player, target);
+  const weapon = wornWeapon(player);
+  if ((S.specialActive(player) || S.specialQueued(player)) && MELEE_SPEC_WEAPONS.has(weapon)) return null;
+  const reach = S.attackReach(player);
+  if (!reach || (reach.style !== "magic" && reach.style !== "ranged")) return null;
+  if (d < 1 || d > reach.distance) return null;
+  const spell = S.castingSpell(player) || S.autocastSpell(player);
+  if (reach.style === "magic" && !spell) return null;
+  // A queued freeze should not be wasted after an earlier result revealed immunity.
+  const kit = kitFor(state);
+  if (kit && ["hard", "elite"].includes(kit.tier) && spell && FREEZE_SPELLS.has(spell) &&
+      practiceTargetImmune(player, state, target)) return null;
+  return reach.style;
+}
+
+function syncCurrentOffensivePrayer(player, state, style) {
+  const kit = kitFor(state);
+  const S = Game.server();
+  if (!kit || kit.tier === "easy") return;
+  const want = (OFFENSIVE[style] ?? []).map(prayerId)
+    .find((id) => id >= 0 && S.canPray(player, id));
+  if (want != null && !S.prayerActive(player, want)) setOffensivePrayer(player, kit, style);
+}
+
+function adaptToOwnFreeze(player, state, target, nowMs, force = false) {
+  const S = Game.server();
+  const pvp = state.pvp;
+  if (!frozenNeedsDistance(player, state, target)) return null;
+  let style = force ? null : currentDistanceAttack(player, target, state);
+  if (style) {
+    if (S.target(player) !== target) {
+      const spell = S.castingSpell(player);
+      if (style === "magic" && spell) PvpEffects.castOn(player, target, spell);
+      else PvpEffects.attack(player, target);
+    }
+    syncCurrentOffensivePrayer(player, state, style);
+    return { handled: true, forcedCombatType: style };
+  }
+  const choice = availableDistanceAttack(player, state, target, nowMs);
+  if (!choice) return null;
+  const result = issuePracticeDistanceAttack(player, state, target, choice, nowMs);
+  if (result) {
+    pvp.practiceFrozenReactions = Number(pvp.practiceFrozenReactions ?? 0) + 1;
+    pvp.practiceFreezeAction = { action: "self-frozen", style: choice.style, cycle: freezeCycle() };
+  }
+  return result;
+}
+
+function freezeSpecChoice(player, kit, target) {
+  if (specEnergy(player) < 50) return null;
+  const candidates = [];
+  if (kit.tier === "hard" || kit.tier === "elite") {
+    candidates.push([I.DRAGON_CLAWS, "melee"], [I.AGS, "melee"]);
+  }
+  if (kit.tier === "elite") candidates.push([I.VOIDWAKER, "magic"]);
+  for (const [weapon, style] of candidates) {
+    if (available(player, weapon) && !targetOverhead(target, style)) {
+      return { weapon, style, spec: true, cost: 50, spell: null };
+    }
+  }
+  return null;
+}
+
+function freezeProtection(player, state, target) {
+  if (!player || !target || !state?.pvp?.practiceKitApplied || !active(player, state)) return null;
+  const kit = kitFor(state);
+  if (!kit || !["hard", "elite"].includes(kit.tier)) return null;
+  if (!practiceSelfReacting(player, state)) return null;
+  if (require("./bot-scripts/pvp/WildernessHotspotRegistry.BotScripts").usesSmiteOnlyPrayers(player, state)) return null;
+  const S = Game.server();
+  const { resolveCurrentCombatType } = require("./bot-scripts/pvp/PvpCombatRuntimeCache.BotScripts");
+  const weapon = wornWeapon(target);
+  let style = resolveCurrentCombatType(target, S.weaponInterface(target), weapon);
+  const d = distance(player, target);
+  if (weapon === I.VOIDWAKER) {
+    style = "magic";
+  } else if (MELEE_SPEC_WEAPONS.has(weapon)) {
+    style = "melee";
+  } else if (S.frozen(target) !== true && d <= 3 &&
+             (d === 0 || !cardinalMelee(player, target))) {
+    // A mobile opponent close by can run in and special. If it is already adjacent,
+    // protect against the weapon it is visibly showing.
+    if (kit.tier === "hard" || d <= 2 || !style || style === "melee") style = "melee";
+  }
+  if (!style) return null;
+  const id = Game.data().protectingPrayer(style);
+  return id != null && (S.prayerActive(player, id) || S.canPray(player, id)) ? id : null;
+}
+
+/** Shortest routes inside the practice ring, avoiding blocked tiles and planted flowers. */
+function practiceRingRoutes(player, target) {
+  const S = Game.server();
+  const start = S.location(player);
+  const enemy = S.location(target);
+  if (!start || !enemy || start.z !== 0 || enemy.z !== 0) return [];
+  const inside = (x, y) => x >= 3077 && x <= 3081 && y >= 3489 && y <= 3496;
+  if (!inside(start.x, start.y)) return [];
+  const flowers = new Set(plantedFlowers.filter((f) => f.z === start.z).map((f) => f.x + "," + f.y));
+  const open = (x, y) => {
+    if (!inside(x, y) || flowers.has(x + "," + y)) return false;
+    const tile = { x, y, z: start.z };
+    return !S.tileBlocked(player, tile) && !S.water(tile);
+  };
+  const queue = [{ x: start.x, y: start.y, z: start.z, steps: 0 }];
+  const seen = new Set([start.x + "," + start.y]);
+  for (let i = 0; i < queue.length; i++) {
+    const cur = queue[i];
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const x = cur.x + dx, y = cur.y + dy, key = x + "," + y;
+      if (seen.has(key) || !open(x, y)) continue;
+      seen.add(key);
+      queue.push({ x, y, z: start.z, steps: cur.steps + 1 });
+    }
+  }
+  return queue.slice(1).map((tile) => ({
+    ...tile,
+    edge: Math.abs(tile.x - enemy.x) + Math.abs(tile.y - enemy.y),
+    distance: Math.max(Math.abs(tile.x - enemy.x), Math.abs(tile.y - enemy.y)),
+  }));
+}
+
+function practiceFreezeMove(player, state, target, kind, nowMs, prepare = false) {
+  const S = Game.server();
+  if (S.frozen(player)) return false;
+  const m = attachFreezeObserver(player, state);
+  if (!m) return false;
+  const here = S.location(player);
+  const enemy = S.location(target);
+  const routes = practiceRingRoutes(player, target);
+  let candidates;
+  if (kind === "rush") {
+    candidates = routes.filter((t) => t.edge === 1);
+  } else {
+    candidates = routes.filter((t) => t.distance >= 2 && t.distance <= 5 &&
+      S.projectileClear(player, t, enemy));
+    if (!candidates.length) {
+      candidates = routes.filter((t) => t.distance === 1 && t.edge === 2 &&
+        S.projectileClear(player, t, enemy));
+    }
+    // If no safe corner exists, stepping beside a frozen opponent still gets off its tile.
+    if (!candidates.length && distance(player, target) === 0) {
+      candidates = routes.filter((t) => t.edge === 1);
+    }
+  }
+  candidates.sort((a, b) => a.steps - b.steps || a.x - b.x || a.y - b.y);
+  const dest = candidates[0];
+  if (!dest) return false;
+  const queue = S.walkQueue(player);
+  const end = queue[queue.length - 1];
+  if (end && end.x === dest.x && end.y === dest.y) return true;
+
+  if (prepare && kind !== "rush") {
+    const current = currentDistanceAttack(player, target, state);
+    if (!current || distance(player, target) === 0) {
+      const d = Math.max(Math.abs(dest.x - enemy.x), Math.abs(dest.y - enemy.y));
+      // Equip without casting yet; the next attack chooses its own spell.
+      const kit = kitFor(state);
+      const range = rangeWeaponFor(kit);
+      const ammo = S.equipment(player)[Game.data().slots.ammunition]?.id ?? -1;
+      const pvp = state.pvp;
+      if (range > 0 && ammo > 0 && available(player, range) && d <= 7) {
+        clearPracticeSpecial(player);
+        if (S.castingSpell(player)) PvpEffects.stand(player);
+        if (equipFromInventory(player, state, range)) {
+          if (pvp.practiceMageOut) pvp.practiceSwappedBack = Number(pvp.practiceSwappedBack ?? 0) + 1;
+          pvp.practiceMageOut = false;
+          pvp.practiceElitePlan = null;
+          pvp.practiceLastStyle = "ranged";
+          setOffensivePrayer(player, kit, "ranged");
+        }
+      }
+    }
+  }
+  if (kind === "rush") {
+    clearPracticeSpecial(player);
+    state.pvp.practiceElitePlan = null;
+  }
+  PvpEffects.setRunning(player, true);
+  PvpEffects.walkToward(player, dest.x, dest.y);
+  const pvp = state.pvp;
+  pvp.lastCombatStep = null;
+  pvp.backstep = null;
+  m.lastMove = { cycle: freezeCycle(), x: dest.x, y: dest.y, fromX: here.x, fromY: here.y, kind };
+  pvp.practiceFreezeAction = { action: kind, cycle: freezeCycle(), x: dest.x, y: dest.y };
+  return true;
+}
+
+function practiceFreezeControlsMovement(player, state, target) {
+  try {
+    if (!player || !target || !state?.pvp?.practiceKitApplied || !active(player, state)) return false;
+    const kit = kitFor(state);
+    if (!kit || !["hard", "elite"].includes(kit.tier)) return false;
+    return practiceTargetFrozen(player, state, target) || selfFreezeImmunity(player);
+  } catch {
+    return false;
+  }
+}
+
+function practiceFreezeTurn(player, state, target, nowMs) {
+  if (!player || !state?.pvp || !target || !state.pvp.practiceKitApplied || !active(player, state)) return;
+  const S = Game.server();
+  const pvp = state.pvp;
+  const kit = kitFor(state);
+  if (!kit || pvp.retreat || !S.online(target) || S.healthRatio(player) <= 0 || S.healthRatio(target) <= 0) return;
+  if (!S.canAttack(player, target)) return;
+
+  const self = syncFreezeObservation(player, state, player);
+  syncFreezeObservation(player, state, target);
+  const now = freezeCycle();
+  const d = distance(player, target);
+  const advanced = kit.tier === "hard" || kit.tier === "elite";
+
+  if (S.frozen(player)) {
+    if (self && now < self.reactAt) return;
+    if (d === 0) {
+      maybePlantSeed(player, state, target, kit, nowMs);
+    } else {
+      adaptToOwnFreeze(player, state, target, nowMs);
+    }
+    const prayer = freezeProtection(player, state, target);
+    if (prayer != null) {
+      const overheads = Game.data().overheadPrayers ?? [];
+      for (const other of overheads) {
+        if (other !== prayer && S.prayerActive(player, other)) PvpEffects.prayerOff(player, other);
+      }
+      PvpEffects.prayerOn(player, prayer);
+    }
+    return;
+  }
+
+  if (!advanced || pvp.practiceLastSeedCycle === cycleNow(nowMs)) return;
+  const delay = Number(S.attackDelay(player) ?? 0);
+
+  // Follow up only on a freeze that is actually holding the target now.
+  if (practiceTargetFrozen(player, state, target)) {
+    const spec = freezeSpecChoice(player, kit, target);
+    const within = d <= 5;
+    const wantsRush = !!spec && within;
+
+    if (d === 0) {
+      practiceFreezeMove(player, state, target, wantsRush ? "rush" : "step-out", nowMs, !wantsRush);
+      return;
+    }
+    // Leave the attack window to the attack itself. If the target is frozen and an
+    // off-prayer spec is possible, lower tiers and Elite approach through their attack.
+    if (wantsRush) {
+      if (!cardinalMelee(player, target)) {
+        const steps = d;
+        if (delay >= 2 && delay <= Math.max(3, steps)) {
+          practiceFreezeMove(player, state, target, "rush", nowMs);
+        }
+      }
+      return;
+    }
+    if (d <= 1 && delay >= 2) {
+      practiceFreezeMove(player, state, target, "step-out", nowMs, true);
+    }
+    return;
+  }
+
+  // The few ticks after thawing are safe from another freeze.
+  if (selfFreezeImmunity(player) && self && !self.usedImmunity) {
+    if (delay < 2) {
+      // Keep this opportunity for the next between-hit turn.
+      return;
+    }
+    self.usedImmunity = true;
+    const spec = freezeSpecChoice(player, kit, target);
+    if (spec && d > 0 && d <= 3 && S.healthRatio(target) <= 0.65 && !cardinalMelee(player, target)) {
+      practiceFreezeMove(player, state, target, "rush", nowMs);
+    } else if (d <= 1) {
+      practiceFreezeMove(player, state, target, "step-out", nowMs, true);
+      pvp.practiceFreezeAction = { ...pvp.practiceFreezeAction, immunity: true };
+    }
+  }
+}
+
 /** Before the bot's first turn / each turn: make sure the practice kit is on. */
 function ensurePracticeGear(player, state) {
   if (!state?.pvp || !isEnabled()) return false;
   if (!isPracticeBot(player, state)) return false;
   state.pvp.practiceRingBot = true;
-  if (state.pvp.practiceKitApplied) return false;
+  if (state.pvp.practiceKitApplied) {
+    attachFreezeObserver(player, state);
+    return false;
+  }
   return applyPracticeKit(player, state);
 }
 
@@ -750,14 +1844,31 @@ function onDespawn() {
 module.exports = {
   name: "ValPracticeBotUpgrades",
   description: "Edgeville Practice Ring bots: tiered strong PvP gear, mage swaps, potions, and mithril seeds on a death dot.",
+  config: {
+    [SWITCH]: {
+      type: "boolean",
+      label: "Edgeville Practice Ring Bot Upgrades",
+      defaultText: "On for Val's live server when unset; off under the base unit tests",
+      help: "Gives Edgeville Practice Ring bots tiered gear, mage swaps, potions, freeze reactions, and mithril seeds for stepping off an opponent. Wilderness bots are unchanged.",
+    },
+  },
   register(pluginApi) {
     api = pluginApi;
     pluginApi.onCustomEvent("practice-ring:spawn", rememberSpawn);
     pluginApi.onCustomEvent("practice-ring:despawn", onDespawn);
+    pluginApi.onCustomEvent("combat:attack-finished", onEliteAttackFinished);
+    pluginApi.onCustomEvent("combat:frozen", recordPracticeFreeze);
+    pluginApi.onCustomEvent("magic:cast-committed", recordPracticeCastCommitted);
   },
   ensurePracticeGear,
+  practiceFreezeTurn,
+  freezeProtection,
+  practiceFreezeControlsMovement,
   practicePressure,
   cleanupFlowers,
+  isPracticeElite,
+  profileForState,
+  eliteProtection,
   _test: {
     SWITCH,
     PRACTICE_KITS,
@@ -768,5 +1879,8 @@ module.exports = {
     applyPracticeKit,
     plantedFlowers,
     rememberSpawn,
+    attachFreezeObserver,
+    practiceTargetFrozen,
+    practiceTargetImmune,
   },
 };

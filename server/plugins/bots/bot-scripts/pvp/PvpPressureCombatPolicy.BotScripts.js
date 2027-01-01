@@ -464,9 +464,25 @@ function maybeRunPressureCombatScript(context) {
 
   if (!isAttackWindowOpen(player)) {
     pvp.pressureAttackReviewed = false;
-    practicePressureHook(context, "between");
+    const betweenResult = practicePressureHook(context, "between");
+    if (betweenResult?.handled) return betweenResult;
     maybeDoBetweenHitActions(player, state, target, profile, nowMs);
     return { handled: false, forcedCombatType: null };
+  }
+  // Val: practice Elite rechecks its queued attack until the attack actually fires.
+  if (pvp.profileId === "elite") {
+    let elite = false;
+    try {
+      elite = require("../../ValPracticeBotUpgrades.plugin").isPracticeElite(player, state);
+    } catch {}
+    if (elite) {
+      const result = practicePressureHook(context, "attack");
+      if (result) {
+        pvp.lastPressureScriptAt = nowMs;
+        scheduleCombatAction?.(state, nowMs);
+        return result;
+      }
+    }
   }
   // Val: practice ring mage swaps decide once per attack opportunity, before the pressure cooldown.
   if (!pvp.pressureAttackReviewed && pvp.lastSpecAt !== nowMs) {

@@ -686,6 +686,22 @@ class PvpCombatExecutionNode {
       );
     }
 
+    // Val: practice Elite follows the opponent's visible weapon, without reading planned attacks.
+    if (!smiteOnly && pvp.profileId === "elite" && pvp.practiceRingBot === true) {
+      try {
+        const visiblePrayer = require("../../ValPracticeBotUpgrades.plugin").eliteProtection(player, state, target);
+        if (visiblePrayer != null) desiredProtectionPrayer = visiblePrayer;
+      } catch {}
+    }
+
+    // Val: practice Hard/Elite anticipate a melee rush or special while frozen.
+    if (!smiteOnly && (pvp.profileId === "veteran" || pvp.profileId === "elite") && pvp.practiceRingBot === true) {
+      try {
+        const freezePrayer = require("../../ValPracticeBotUpgrades.plugin").freezeProtection(player, state, target);
+        if (freezePrayer != null) desiredProtectionPrayer = freezePrayer;
+      } catch {}
+    }
+
     const flickPrayers = confidenceTier >= 3;
     const protectionStable =
       desiredProtectionPrayer != null

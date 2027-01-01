@@ -636,6 +636,13 @@ function maybeUseSpecialAttack(context) {
   const S = server();
   const profile = context?.profile ?? getPvpProfile(pvp.profileId);
 
+  // Val: practice Elite owns its special attacks; keep the generic policy from cancelling them.
+  if (pvp.profileId === "elite") {
+    try {
+      if (require("../../ValPracticeBotUpgrades.plugin").isPracticeElite(player, state)) return false;
+    } catch {}
+  }
+
   // Execute a pending Granite Maul follow-up stack if queued from the previous tick's spec.
   if (Number(pvp.pendingGmaulStackUntil ?? 0) >= nowMs) {
     if (tryGmaulFollowUpStack(player, state, target, profile, nowMs)) {

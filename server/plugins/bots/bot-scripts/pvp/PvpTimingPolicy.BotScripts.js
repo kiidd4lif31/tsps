@@ -4,6 +4,12 @@ const { randomInRange } = require("./Game.BotScripts");
 const { getPvpProfile } = require("./PvpAssignment.BotScripts");
 
 function resolvePvpProfile(state) {
+  if (state?.pvp?.profileId === "elite" && state.pvp.practiceRingBot === true) {
+    try {
+      const practice = require("../../ValPracticeBotUpgrades.plugin").profileForState(state);
+      if (practice) return practice;
+    } catch {}
+  }
   return getPvpProfile(state?.pvp?.profileId);
 }
 

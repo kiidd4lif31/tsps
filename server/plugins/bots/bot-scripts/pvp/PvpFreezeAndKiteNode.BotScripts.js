@@ -97,6 +97,17 @@ class PvpFreezeAndKiteNode {
     const playerLoc = player ? S.location(player) : null;
     const targetLoc = target ? S.location(target) : null;
     if (!playerLoc || !targetLoc || playerLoc.z !== targetLoc.z) return false;
+    // Val: practice Hard/Elite handle movement around an actually frozen opponent themselves.
+    if (state?.pvp?.practiceRingBot === true && state.pvp.practiceKitApplied === true &&
+        (state.pvp.profileId === "veteran" || state.pvp.profileId === "elite")) {
+      try {
+        if (require("../../ValPracticeBotUpgrades.plugin").practiceFreezeControlsMovement(player, state, target) &&
+            !S.frozen(player)) {
+          state.pvp.backstep = null;
+          return false;
+        }
+      } catch {}
+    }
     if (S.frozen(player)) {
       state.pvp.backstep = null;
       if (state.pvp.lastCombatStep) state.pvp.lastCombatStep.holding = false;

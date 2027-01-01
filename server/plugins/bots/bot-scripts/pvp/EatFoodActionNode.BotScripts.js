@@ -105,6 +105,12 @@ class EatFoodActionNode {
     if (state?.mode !== "pvp" || !state?.pvp) {
       return null;
     }
+    if (state?.pvp?.profileId === "elite" && state.pvp.practiceRingBot === true) {
+      try {
+        const practice = require("../../ValPracticeBotUpgrades.plugin").profileForState(state);
+        if (practice) return practice;
+      } catch {}
+    }
     return getPvpProfile(state.pvp.profileId);
   }
 
@@ -112,6 +118,12 @@ class EatFoodActionNode {
     const pvp = state?.pvp;
     if (!pvp) {
       return this.lowHpRatio;
+    }
+    if (state.pvp.profileId === "elite" && pvp.practiceRingBot === true) {
+      try {
+        const practice = require("../../ValPracticeBotUpgrades.plugin").profileForState(state);
+        if (practice) return practice.safeHpRatio;
+      } catch {}
     }
     const profileId = pvp.profileId ?? "standard";
     if (pvp.cachedEatAtHpRatioProfileId !== profileId) {

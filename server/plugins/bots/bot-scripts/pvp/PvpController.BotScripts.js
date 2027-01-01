@@ -353,6 +353,12 @@ class PvpController {
   }
 
   getProfile(state) {
+    if (state?.pvp?.profileId === "elite" && state.pvp.practiceRingBot === true) {
+      try {
+        const practice = require("../../ValPracticeBotUpgrades.plugin").profileForState(state);
+        if (practice) return practice;
+      } catch {}
+    }
     return getPvpProfile(state?.pvp?.profileId);
   }
 
@@ -1480,6 +1486,32 @@ class PvpController {
       nextInMs: Math.max(0, Math.floor(Number(entry.state?.pvp?.nextActionAt ?? 0) - nowMs)),
     });
   }
+}
+
+// Val: run freeze reactions after every practice bot turn, including turns that ate food
+// or returned early. Other bots and the shared Wilderness behavior are unchanged.
+for (const method of ["tick", "tickSupport"]) {
+  const original = PvpController.prototype[method];
+  PvpController.prototype[method] = function practiceFreezeAwareTurn(context) {
+    const result = original.apply(this, arguments);
+    try {
+      if (method === "tickSupport" && result?.skip !== true) return result;
+      const resolved = context?.__resolvedBotNodeContext;
+      const state = resolved?.state;
+      const pvp = state?.pvp;
+      if (pvp?.practiceRingBot !== true || pvp.practiceKitApplied !== true ||
+          state.mode !== this.behaviorMode.PVP || pvp.retreat) return result;
+      const player = resolved.player;
+      const S = server();
+      const target = this.resolveTargetPlayer(state) ?? S.target(player) ?? S.attacker(player);
+      if (target) {
+        require("../../ValPracticeBotUpgrades.plugin").practiceFreezeTurn(player, state, target, resolved.nowMs);
+      }
+    } catch {
+      // Keep the normal combat turn if the practice upgrade is unavailable.
+    }
+    return result;
+  };
 }
 
 module.exports = {

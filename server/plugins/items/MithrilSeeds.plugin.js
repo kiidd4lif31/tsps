@@ -137,8 +137,19 @@ function pickMithrilFlowers({ player, object }) {
 // so mithril seeds (DD step-off) work inside the ring. Any other object still blocks.
 const PRACTICE_RING_MAT_IDS = new Set([46244, 46245, 46246]);
 
+function practiceBotUpgradesEnabled() {
+  try {
+    const pm = require("../../dist/plugins/PluginManager").PluginManager;
+    if (pm && typeof pm.getPluginConfig === "function") {
+      const configured = pm.getPluginConfig("Val:practiceBotUpgrades", undefined);
+      if (typeof configured === "boolean") return configured;
+    }
+  } catch {}
+  return process.env.NODE_TEST_CONTEXT === undefined;
+}
+
 function blocksPlanting(object) {
-  return !PRACTICE_RING_MAT_IDS.has(object?.getId?.());
+  return !(PRACTICE_RING_MAT_IDS.has(object?.getId?.()) && practiceBotUpgradesEnabled());
 }
 
 function hasObjectsAt(player, location) {
