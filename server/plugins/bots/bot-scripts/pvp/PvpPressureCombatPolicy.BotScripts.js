@@ -32,6 +32,15 @@ const FREEZE_SPELLS = Object.freeze({
 const ICE_FREEZE_SPELLS = new Set(["Ice Barrage", "Ice Blitz", "Ice Burst", "Ice Rush"]);
 const STYLES = new Set(["melee", "ranged", "magic"]);
 
+/** Val: practice ring bot upgrades (mage swaps, potions, seeds). Null for every other bot or switch off. */
+function practicePressureHook(context, phase) {
+  try {
+    return require("../../ValPracticeBotUpgrades.plugin").practicePressure(context, phase) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function currentWorldCycle(nowMs) {
   const S = server();
   if (typeof S.worldCycle === "function") {
@@ -455,8 +464,19 @@ function maybeRunPressureCombatScript(context) {
 
   if (!isAttackWindowOpen(player)) {
     pvp.pressureAttackReviewed = false;
+    practicePressureHook(context, "between");
     maybeDoBetweenHitActions(player, state, target, profile, nowMs);
     return { handled: false, forcedCombatType: null };
+  }
+  // Val: practice ring mage swaps decide once per attack opportunity, before the pressure cooldown.
+  if (!pvp.pressureAttackReviewed && pvp.lastSpecAt !== nowMs) {
+    const practiceResult = practicePressureHook(context, "attack");
+    if (practiceResult) {
+      pvp.lastPressureScriptAt = nowMs;
+      schedulePressureCheck(state, nowMs, PRESSURE_RETRY_COOLDOWN_MS);
+      scheduleCombatAction?.(state, nowMs);
+      return practiceResult;
+    }
   }
   // Hold the selected setup until this attack opportunity has passed. This also
   // prevents repeated rolls while chasing or waiting for a clear attack tile.

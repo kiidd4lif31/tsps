@@ -37,6 +37,12 @@ function pvpTurn({ player, state, controller, nowMs, exitWhenIdle = false }) {
     return "running";
   }
   controller.ensureLoadout(player, state);
+  // Val: practice ring bot upgrades (gear), gated by Val:practiceBotUpgrades and practice bots only.
+  try {
+    require("../../ValPracticeBotUpgrades.plugin").ensurePracticeGear(player, state);
+  } catch {
+    // upgrades unavailable: keep the normal kit
+  }
   // A fight another bot started with it (the engine pairs two bots): it answers on its own turn.
   controller.answerEngagement?.(player, state);
   if (state.pvp.retreat) {

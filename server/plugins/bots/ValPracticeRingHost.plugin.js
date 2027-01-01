@@ -47,6 +47,11 @@ function onSpawn(event) {
   };
   api.emitCustomEvent("bots:control", deployEvent);
   event.result = deployEvent.result;
+  try {
+    require("./ValPracticeBotUpgrades.plugin")._test.rememberSpawn({ result: deployEvent.result });
+  } catch {
+    // upgrades unavailable
+  }
   event.error = deployEvent.error;
 }
 

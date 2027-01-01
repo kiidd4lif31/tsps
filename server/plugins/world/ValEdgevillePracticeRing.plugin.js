@@ -484,6 +484,22 @@ function getActiveMatch() {
   return activeMatch;
 }
 
+// Test-only sparring pair: [nameA, nameB] lowercase, set through _test.setSparPair. Never set live.
+let sparPair = null;
+function setSparPair(a, b) {
+  if (process.env.NODE_TEST_CONTEXT === undefined) return false;
+  sparPair = a && b ? [String(a).toLowerCase(), String(b).toLowerCase()] : null;
+  return true;
+}
+function isSparBot(p) {
+  if (!sparPair || !p) return false;
+  const k = playerKey(p);
+  return !!k && sparPair.includes(k);
+}
+function isSparPair(a, b) {
+  return !!sparPair && isSparBot(a) && isSparBot(b) && playerKey(a) !== playerKey(b);
+}
+
 function isMatchPair(a, b) {
   const match = activeMatch;
   if (!match || !a || !b) return false;
@@ -617,6 +633,11 @@ function onPlayerBeforeDeath(event) {
   if (!isEnabled() || !activeMatch) return;
   const victim = event?.player;
   if (!victim) return;
+  if (sparPair && isSparBot(victim)) {
+    // Sparring practice bots die like match bots: nothing dropped, no credit.
+    event.preventDeath = true;
+    return;
+  }
 
   const match = activeMatch;
   if (!match.bot && match.botUsername) {
@@ -718,6 +739,8 @@ function createPracticeRingArea(core) {
       if (!attacker?.isPlayer?.() || !target?.isPlayer?.()) return null;
       if (!isInRing(attacker.getLocation?.()) || !isInRing(target.getLocation?.())) return false;
       if (isMatchPair(attacker, target)) return true;
+      // Headless bot-vs-bot practice sparring (tests only): two practice bots paired by the test.
+      if (isSparPair(attacker, target)) return true;
       return false;
     }
 
@@ -870,6 +893,7 @@ module.exports = {
     });
   },
   _test: {
+    setSparPair,
     SWITCH,
     HOUSE_FOOTPRINT,
     RING_INTERIOR,

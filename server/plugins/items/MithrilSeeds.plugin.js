@@ -132,13 +132,22 @@ function pickMithrilFlowers({ player, object }) {
   return true;
 }
 
+// Val: the Edgeville Practice Ring floor is covered by "Combat ring" ground mats (type 22
+// decorations, ids 46244-46246). They are walkable floor, not scenery that blocks planting,
+// so mithril seeds (DD step-off) work inside the ring. Any other object still blocks.
+const PRACTICE_RING_MAT_IDS = new Set([46244, 46245, 46246]);
+
+function blocksPlanting(object) {
+  return !PRACTICE_RING_MAT_IDS.has(object?.getId?.());
+}
+
 function hasObjectsAt(player, location) {
   const privateArea = player.getPrivateArea();
-  const scenery = core.MapObjects.getObjectsAt(location, privateArea);
+  const scenery = core.MapObjects.getObjectsAt(location, privateArea).some(blocksPlanting);
   const runtimeObjects = core.ObjectManager.objectsAt(location).some(
-    (object) => object.getPrivateArea() === privateArea,
+    (object) => object.getPrivateArea() === privateArea && blocksPlanting(object),
   );
-  return scenery.length > 0 || runtimeObjects;
+  return scenery || runtimeObjects;
 }
 
 function plant({ player, item, itemId, slot }) {
