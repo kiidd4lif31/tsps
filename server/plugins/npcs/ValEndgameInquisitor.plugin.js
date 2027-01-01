@@ -27,6 +27,10 @@ const ADDITIONAL_ITEMS = [
   { id: 22481, name: "Sanguinesti staff (uncharged)", price: 20_000_000 },
 ];
 
+// Val:zealScroll has its own switch; the shop, buyback and Grand Exchange rules are the same.
+const ZealScroll = require("../items/ValZealScroll.plugin");
+const ZEAL_SCROLL = { id: ZealScroll.SCROLL_ID, name: "Zeal prayer scroll", price: 200_000_000 };
+
 let api = null;
 let core = null;
 
@@ -43,7 +47,7 @@ function isEnabled() {
 }
 
 function availableItems() {
-  return [...ITEMS, ...ADDITIONAL_ITEMS].filter((item) =>
+  return [...ITEMS, ...ADDITIONAL_ITEMS, ...(ZealScroll.isEnabled() ? [ZEAL_SCROLL] : [])].filter((item) =>
     Number.isSafeInteger(item.price) && item.price > 0 && item.price <= 2_147_483_647);
 }
 

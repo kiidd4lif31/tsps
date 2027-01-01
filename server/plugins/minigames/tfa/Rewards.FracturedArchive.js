@@ -2,12 +2,12 @@
 
 /**
  * The Fractured Archive's reward items that do something when used (docs/fractured-archive.md).
- *
+
  * Horn of Bran (https://oldschool.runescape.wiki/w/Horn_of_Bran; options Inspect and Drop): entering
  * Camelot Castle with it unlocks the Zeal prayer for good (varbit prayer_zeal_unlocked), without the
  * Wiki's cutscene. Zeal itself is core's PrayerData.ZEAL: Prayer 84,
  * Attack 75, Strength 75 and, from the cache's unlock table (dbrow 17168), Defence 70.
- *
+
  * Archivist's folio (https://oldschool.runescape.wiki/w/Archivist%27s_folio): Read teleports to
  * the lobby, Charge/ascension shards add 5 charges each, Check says how many. Out of charges it
  * is the inert folio. The Wiki gives no cap or wilderness limit: *estimates* of no cap and 20.
@@ -17,6 +17,7 @@ const ZEAL_UNLOCKED_ATTRIBUTE = "prayer:zeal-unlocked";
 /** Item meta: the folio counts its own charges. */
 const FOLIO_CHARGES_META = "fractured-archive:folio-charges";
 const ZEAL_UNLOCKED_VARBIT = 16578;
+const ZEAL_UNLOCK_EVENT = "prayer:unlock-zeal";
 const ZEAL_ATTACK = 75;
 const ZEAL_STRENGTH = 75;
 const ZEAL_DEFENCE = 70;
@@ -43,6 +44,21 @@ function inspectHorn({ player }) {
   player.sendMessage("You notice a small symbol, similar to the one you've seen the Knights of the Round Table wear.");
 }
 
+/** Shared by the Horn of Bran and Val's Zeal prayer scroll. */
+function unlockZeal(player, message) {
+  if (player.getAttribute(ZEAL_UNLOCKED_ATTRIBUTE) === true) return false;
+  player.setAttribute(ZEAL_UNLOCKED_ATTRIBUTE, true);
+  syncZeal({ player });
+  player.sendMessage(message);
+  return true;
+}
+
+function onUnlockZeal(request) {
+  if (!request?.player) return;
+  request.available = true;
+  if (!request.prepare) request.unlocked = unlockZeal(request.player, request.message);
+}
+
 /** Wiki: "Upon entering Camelot, a cutscene begins" - the cutscene is not built, a message stands in. */
 function enterCamelot(mobile) {
   const player = mobile.isPlayer?.() ? mobile.getAsPlayer() : null;
@@ -50,9 +66,7 @@ function enterCamelot(mobile) {
   if (!inventory?.contains(core.ItemIdentifiers.HORN_OF_BRAN) || player.getAttribute(ZEAL_UNLOCKED_ATTRIBUTE) === true) return;
   // Estimate: the Wiki doesn't say whether the (tradeable) horn is used up.
   inventory.deleteNumber(core.ItemIdentifiers.HORN_OF_BRAN, 1);
-  player.setAttribute(ZEAL_UNLOCKED_ATTRIBUTE, true);
-  syncZeal({ player });
-  player.sendMessage("You present the Horn of Bran to King Arthur. You have unlocked the Zeal prayer.");
+  unlockZeal(player, "You present the Horn of Bran to King Arthur. You have unlocked the Zeal prayer.");
 }
 
 function createCamelotArea(api) {
@@ -153,6 +167,7 @@ function chargeWithShards({ player, usedItemId, usedItem, usedWithItem }) {
 module.exports = function registerFracturedArchiveRewards(api) {
   core = api.core;
   api.persistAttribute(ZEAL_UNLOCKED_ATTRIBUTE, false);
+  api.onCustomEvent?.(ZEAL_UNLOCK_EVENT, onUnlockZeal);
   api.onPlayerLogin(syncZeal);
   api.onPrayerDisabled(zealRequirements);
   api.onItemAction("Horn of Bran", { Inspect: inspectHorn });
@@ -162,4 +177,5 @@ module.exports = function registerFracturedArchiveRewards(api) {
     api.onItemOnItem("Ascension shards", folio, chargeWithShards);
   }
 };
+module.exports.ZEAL_UNLOCK_EVENT = ZEAL_UNLOCK_EVENT;
 module.exports._test = { zealRequirements, readFolio, chargeFolio, enterCamelot, inspectHorn, chargeWithShards };

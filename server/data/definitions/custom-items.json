@@ -2859,5 +2859,34 @@
       "tradeable": false,
       "sellable": false
     }
+  },
+  {
+    "id": 50054,
+    "baseItemId": 21034,
+    "objType": {
+      "name": "Zeal prayer scroll",
+      "examine": "A scroll that teaches the Zeal prayer.",
+      "inventoryActions": [
+        "Read",
+        null,
+        null,
+        null,
+        "Drop"
+      ],
+      "note": -1,
+      "notedId": -1,
+      "unnotedId": -1,
+      "placeholder": -1,
+      "isTradable": true,
+      "isUntradable": false
+    },
+    "itemDef": {
+      "tradeable": true,
+      "stackable": false,
+      "sellable": true,
+      "grandExchangeValue": 200000000,
+      "grandExchangeSellValue": 200000000,
+      "guidePrice": 200000000
+    }
   }
 ]
