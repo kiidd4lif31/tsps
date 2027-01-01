@@ -1233,7 +1233,18 @@ function showLeaderboard(player) {
       lines.push("<col=d8d8d8>#" + rank + "  " + name + "  " + stars + "  " + fives + "   " + xp + "</col>");
     });
   }
-  return showJournal(player, "Prestige Leaderboard", lines);
+  const seasonLink = { player };
+  api?.emitCustomEvent?.("val:season:hiscores-link", seasonLink);
+  if (Array.isArray(seasonLink.lines)) lines.unshift(...seasonLink.lines);
+  const result = showJournal(player, "Prestige Leaderboard", lines);
+  if (result === "interface" && Array.isArray(seasonLink.lines)) {
+    api.emitCustomEvent("val:season:hiscores-link-open", {
+      player,
+      component: (JOURNAL_GROUP << 16) | JOURNAL_FIRST_LINE,
+      line: seasonLink.lines[0],
+    });
+  }
+  return result;
 }
 
 function showOverview(player) {

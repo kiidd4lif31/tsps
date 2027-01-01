@@ -902,7 +902,18 @@ function showLeaderboard(player) {
       lines.push("<col=d8d8d8>#" + rank + "  " + name + "  " + tierColored + "  " + uniques + "     " + total + "</col>");
     });
   }
-  return showJournal(player, "Collection Log Highscores", lines);
+  const seasonLink = { player };
+  api?.emitCustomEvent?.("val:season:hiscores-link", seasonLink);
+  if (Array.isArray(seasonLink.lines)) lines.unshift(...seasonLink.lines);
+  const result = showJournal(player, "Collection Log Highscores", lines);
+  if (result === "interface" && Array.isArray(seasonLink.lines)) {
+    api.emitCustomEvent("val:season:hiscores-link-open", {
+      player,
+      component: (JOURNAL_GROUP << 16) | JOURNAL_FIRST_LINE,
+      line: seasonLink.lines[0],
+    });
+  }
+  return result;
 }
 
 function handleCommand({ player, parts }, isLogRanksAlias = false) {
