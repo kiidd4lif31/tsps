@@ -276,3 +276,23 @@ td.col-rank { color: var(--muted); }
 .back-cell { text-align: left; }
 .overall-row td { font-weight: bold; }
 #board-title .mode { margin-left: 6px; }
+
+/* Monthly Seasons view (Val). */
+.season-summary {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  background: rgba(42, 36, 28, 0.9);
+  border: 1px solid var(--border-dark);
+  outline: 1px solid var(--border-light);
+}
+.season-summary .season-name { color: var(--gold); font-size: 17px; text-shadow: 1px 1px 0 #000; }
+.season-summary .season-time { color: var(--yellow); margin-top: 2px; }
+.season-summary .season-note { color: var(--muted); margin-top: 2px; font-size: 13px; }
+.season-breakdown { color: var(--muted); font-size: 13px; }
+.table.season-table th.col-xp, .table.season-table td.col-xp { width: 44%; }
+.table.season-table td.season-breakdown { text-align: left !important; padding-left: 10px; white-space: normal; }
+.table.season-champions th, .table.season-champions td { text-align: left; padding-left: 10px; }
+.rank-gold { color: #ffd700; }
+.rank-silver { color: #d8d8d8; }
+.rank-bronze { color: #d08a4a; }
+

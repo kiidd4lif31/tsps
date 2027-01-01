@@ -28,6 +28,7 @@
       <button type="button" role="tab" data-view="prestige" aria-selected="false">Prestige</button>
       <button type="button" role="tab" data-view="collection-log" aria-selected="false">Collection Log</button>
       <button type="button" role="tab" data-view="boss-rush" aria-selected="false">Boss Rush</button>
+      <button type="button" role="tab" data-view="seasons" aria-selected="false">Seasons</button>
     </div>
   </div>
 
@@ -39,6 +40,8 @@
     </nav>
 
     <section class="board" aria-live="polite">
+      <div id="season-summary" class="season-summary" hidden></div>
+
       <div class="board-head">
         <h2 id="board-title">Overall</h2>
         <form id="search-form" class="search" role="search">
@@ -72,6 +75,21 @@
             </tr>
           </thead>
           <tbody id="personal-boss-rows"></tbody>
+        </table>
+      </div>
+
+      <div id="season-champions" hidden>
+        <h3 class="sub-title">Past champions</h3>
+        <table class="table season-champions">
+          <thead>
+            <tr>
+              <th class="col-name">Season</th>
+              <th class="col-name">Champion</th>
+              <th class="col-level">Points</th>
+              <th class="col-xp">Top Clue Hunter</th>
+            </tr>
+          </thead>
+          <tbody id="season-champion-rows"></tbody>
         </table>
       </div>
 

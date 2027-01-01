@@ -30,6 +30,7 @@ const SWITCH = "Val:bossRush";
 const SIGNATURE_SWITCH = "Val:bossRushSignatures";
 const MODIFIER_SWITCH = "Val:bossRushModifiers";
 const CHOICE_WINDOW_SWITCH = "Val:bossRushChoiceWindow";
+const HARD_HISCORES_SWITCH = "Val:bossRushHardModeHiscores";
 /** plugin_message channel for the Colosseum-style Boss Rush choice window (client/components/BossRushChoice). */
 const CHOICE_WINDOW_CHANNEL = "val-boss-rush-choice";
 /** If the client never confirms the window opened (older client build), fall back to the chatbox prompt. */
@@ -555,6 +556,20 @@ function isChoiceWindowEnabled() {
   return process.env.NODE_TEST_CONTEXT === undefined;
 }
 
+/**
+ * Hard Mode records kept separately (hardBestWave / hardDuoBestWave ...) so the hiscores can show
+ * Hard Mode Boss Rush on its own. Unset: ON live, OFF under node --test; explicit boolean wins.
+ * When off, Hard Mode runs count toward the normal Solo/Duo records as before.
+ */
+function isHardHiscoresEnabled() {
+  const pm = pluginManager();
+  if (pm && typeof pm.getPluginConfig === "function") {
+    const configured = pm.getPluginConfig(HARD_HISCORES_SWITCH, undefined);
+    if (typeof configured === "boolean") return configured;
+  }
+  return !(process.argv.includes("--test") || process.env.NODE_TEST_CONTEXT !== undefined);
+}
+
 function isModifiersEnabled() {
   if (!isEnabled()) return false;
   const pm = pluginManager();
@@ -832,6 +847,17 @@ function defaultState() {
     duoTotalRuns: 0,
     duoWavesCleared: 0,
     duoBestCashoutGp: 0,
+    hardBestWave: 0,
+    hardBestWaveTimeMs: 0,
+    hardTotalRuns: 0,
+    hardWavesCleared: 0,
+    hardBestCashoutGp: 0,
+    hardDuoBestWave: 0,
+    hardDuoBestWaveTimeMs: 0,
+    hardDuoBestPartner: "",
+    hardDuoTotalRuns: 0,
+    hardDuoWavesCleared: 0,
+    hardDuoBestCashoutGp: 0,
     lastRunAt: 0,
     pendingClaim: { gp: 0, boxes: {} },
   };
@@ -852,6 +878,17 @@ function normalizeState(raw) {
   base.duoTotalRuns = Math.max(0, Math.floor(Number(raw.duoTotalRuns) || 0));
   base.duoWavesCleared = Math.max(0, Math.floor(Number(raw.duoWavesCleared) || 0));
   base.duoBestCashoutGp = Math.max(0, Math.floor(Number(raw.duoBestCashoutGp) || 0));
+  base.hardBestWave = Math.max(0, Math.floor(Number(raw.hardBestWave) || 0));
+  base.hardBestWaveTimeMs = Math.max(0, Math.floor(Number(raw.hardBestWaveTimeMs) || 0));
+  base.hardTotalRuns = Math.max(0, Math.floor(Number(raw.hardTotalRuns) || 0));
+  base.hardWavesCleared = Math.max(0, Math.floor(Number(raw.hardWavesCleared) || 0));
+  base.hardBestCashoutGp = Math.max(0, Math.floor(Number(raw.hardBestCashoutGp) || 0));
+  base.hardDuoBestWave = Math.max(0, Math.floor(Number(raw.hardDuoBestWave) || 0));
+  base.hardDuoBestWaveTimeMs = Math.max(0, Math.floor(Number(raw.hardDuoBestWaveTimeMs) || 0));
+  base.hardDuoBestPartner = typeof raw.hardDuoBestPartner === "string" ? raw.hardDuoBestPartner.slice(0, 32) : "";
+  base.hardDuoTotalRuns = Math.max(0, Math.floor(Number(raw.hardDuoTotalRuns) || 0));
+  base.hardDuoWavesCleared = Math.max(0, Math.floor(Number(raw.hardDuoWavesCleared) || 0));
+  base.hardDuoBestCashoutGp = Math.max(0, Math.floor(Number(raw.hardDuoBestCashoutGp) || 0));
   base.lastRunAt = Math.max(0, Math.floor(Number(raw.lastRunAt) || 0));
   if (raw.pendingClaim && typeof raw.pendingClaim === "object") {
     base.pendingClaim.gp = Math.max(0, Math.floor(Number(raw.pendingClaim.gp) || 0));
@@ -2646,7 +2683,54 @@ function recordProgressAndCheckRecord(player, state, run, keptGp) {
   let newPersonalBest = false;
   let isNewServerRecord = false;
 
-  if (isDuoRun) {
+  const hardSeparate = Boolean(run.hardMode) && isHardHiscoresEnabled();
+
+  if (hardSeparate && isDuoRun) {
+    const duoWaves = run.duoWavesCleared > 0 ? run.duoWavesCleared : wavesCleared;
+    const duoTime = run.duoElapsedMs > 0 ? run.duoElapsedMs : elapsedMs;
+    const prevTop = getLeaderboardEntries({ limit: 1, type: "hard-duo" })[0] ?? null;
+    if (
+      duoWaves > state.hardDuoBestWave ||
+      (duoWaves > 0 && duoWaves === state.hardDuoBestWave && (state.hardDuoBestWaveTimeMs === 0 || duoTime < state.hardDuoBestWaveTimeMs))
+    ) {
+      state.hardDuoBestWave = duoWaves;
+      state.hardDuoBestWaveTimeMs = Math.max(1, Math.floor(duoTime));
+      state.hardDuoBestPartner = partnerName;
+      newPersonalBest = true;
+    }
+    state.hardDuoTotalRuns += 1;
+    state.hardDuoWavesCleared += duoWaves;
+    if (keptGp > state.hardDuoBestCashoutGp) state.hardDuoBestCashoutGp = keptGp;
+    state.totalCashedOutGp += keptGp;
+    state.lastRunAt = nowFn();
+
+    isNewServerRecord = duoWaves > 0 && (
+      !prevTop ||
+      duoWaves > prevTop.bestWave ||
+      (duoWaves === prevTop.bestWave && duoTime < prevTop.bestWaveTimeMs && prevTop.name.toLowerCase() !== userKeyOf(player))
+    );
+  } else if (hardSeparate) {
+    const prevTop = getLeaderboardEntries({ limit: 1, type: "hard" })[0] ?? null;
+    if (
+      wavesCleared > state.hardBestWave ||
+      (wavesCleared > 0 && wavesCleared === state.hardBestWave && (state.hardBestWaveTimeMs === 0 || elapsedMs < state.hardBestWaveTimeMs))
+    ) {
+      state.hardBestWave = wavesCleared;
+      state.hardBestWaveTimeMs = Math.max(1, Math.floor(elapsedMs));
+      newPersonalBest = true;
+    }
+    state.hardTotalRuns += 1;
+    state.hardWavesCleared += wavesCleared;
+    if (keptGp > state.hardBestCashoutGp) state.hardBestCashoutGp = keptGp;
+    state.totalCashedOutGp += keptGp;
+    state.lastRunAt = nowFn();
+
+    isNewServerRecord = wavesCleared > 0 && (
+      !prevTop ||
+      wavesCleared > prevTop.bestWave ||
+      (wavesCleared === prevTop.bestWave && elapsedMs < prevTop.bestWaveTimeMs && prevTop.name.toLowerCase() !== userKeyOf(player))
+    );
+  } else if (isDuoRun) {
     const duoWaves = run.duoWavesCleared > 0 ? run.duoWavesCleared : wavesCleared;
     const duoTime = run.duoElapsedMs > 0 ? run.duoElapsedMs : elapsedMs;
     const prevTop = getLeaderboardEntries({ limit: 1, type: "duo" })[0] ?? null;
@@ -2973,14 +3057,14 @@ function exitPlayerFromRun(player, mode) {
       );
     }
     if (newPersonalBest && wavesCleared > 0) {
-      tell(player, "<col=00ffff>[Boss Rush]</col> New " + (run.startedAsDuo ? "Duo" : "Solo") + " personal best: Wave " + wavesCleared + " (" + formatDurationMs(elapsedMs) + ")!");
+      tell(player, "<col=00ffff>[Boss Rush]</col> New " + (run.hardMode && isHardHiscoresEnabled() ? "Hard Mode " : "") + (run.startedAsDuo ? "Duo" : "Solo") + " personal best: Wave " + wavesCleared + " (" + formatDurationMs(elapsedMs) + ")!");
     }
   }
 
   if (isNewServerRecord && wavesCleared >= 1) {
     broadcast(
       "<col=ff7000>[Boss Rush]</col> <col=ffff00>" + usernameOf(player) + "</col> set a new #1 " +
-      (run.startedAsDuo ? "Duo " : "Solo ") + "Boss Rush server record: Wave " + wavesCleared +
+      (run.hardMode && isHardHiscoresEnabled() ? "Hard Mode " : "") + (run.startedAsDuo ? "Duo " : "Solo ") + "Boss Rush server record: Wave " + wavesCleared +
       " in " + formatDurationMs(elapsedMs) + "!"
     );
   }
@@ -3232,6 +3316,31 @@ function sortLeaderboard(entries) {
 }
 
 function rowFromState(name, st, type) {
+  if (type === "hard") {
+    if (st.hardBestWave <= 0) return null;
+    return {
+      name,
+      bestWave: st.hardBestWave,
+      bestWaveTimeMs: st.hardBestWaveTimeMs,
+      totalRuns: st.hardTotalRuns,
+      totalWavesCleared: st.hardWavesCleared,
+      bestCashoutGp: st.hardBestCashoutGp,
+      totalCashedOutGp: st.totalCashedOutGp,
+    };
+  }
+  if (type === "hard-duo") {
+    if (st.hardDuoBestWave <= 0) return null;
+    return {
+      name,
+      bestWave: st.hardDuoBestWave,
+      bestWaveTimeMs: st.hardDuoBestWaveTimeMs,
+      partner: st.hardDuoBestPartner,
+      totalRuns: st.hardDuoTotalRuns,
+      totalWavesCleared: st.hardDuoWavesCleared,
+      bestCashoutGp: st.hardDuoBestCashoutGp,
+      totalCashedOutGp: st.totalCashedOutGp,
+    };
+  }
   if (type === "duo") {
     if (st.duoBestWave <= 0) return null;
     return {
@@ -3291,7 +3400,7 @@ function readOfflineEntries(type = "solo") {
 }
 
 function getLeaderboardEntries({ limit = 50, type = "solo" } = {}) {
-  const mode = type === "duo" ? "duo" : "solo";
+  const mode = type === "duo" || type === "hard" || type === "hard-duo" ? type : "solo";
   const byKey = new Map();
   for (const e of readOfflineEntries(mode)) {
     byKey.set(e.name.toLowerCase(), e);
@@ -3677,6 +3786,12 @@ module.exports = {
       defaultText: "On for Val's live server when unset; off under node --test",
       help: "Every 2 waves in Boss Rush, offers 3 choices (2 temporary run upgrades + 1 harder-boss Challenge for Boss Tokens) with group voting and a 25s auto-pick timeout.",
     },
+    [HARD_HISCORES_SWITCH]: {
+      type: "boolean",
+      label: "Record Boss Rush Hard Mode Separately for the Hiscores",
+      defaultText: "On for Val's live server when unset; off under node --test",
+      help: "Hard Mode Boss Rush runs (solo and duo/party) save their own records (hardBestWave, hardDuoBestWave) so the web hiscores can show Hard Mode Boss Rush separately. When off, Hard Mode runs count toward the normal Solo/Duo records as before.",
+    },
     [CHOICE_WINDOW_SWITCH]: {
       type: "boolean",
       label: "Show Boss Rush Upgrades & Challenges in a Colosseum-style Window",
@@ -3688,6 +3803,8 @@ module.exports = {
   SIGNATURE_SWITCH,
   MODIFIER_SWITCH,
   CHOICE_WINDOW_SWITCH,
+  HARD_HISCORES_SWITCH,
+  isHardHiscoresEnabled,
   CHOICE_WINDOW_CHANNEL,
   BOSS_TOKEN_ID,
   MODIFIER_WAVE_INTERVAL,

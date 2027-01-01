@@ -520,6 +520,8 @@ function bossRushFromSave(save) {
         return {
             bestWave: 0, bestWaveTimeMs: 0, totalRuns: 0, totalWavesCleared: 0, bestCashoutGp: 0, totalCashedOutGp: 0,
             duoBestWave: 0, duoBestWaveTimeMs: 0, duoBestPartner: "", duoTotalRuns: 0, duoWavesCleared: 0, duoBestCashoutGp: 0,
+            hardBestWave: 0, hardBestWaveTimeMs: 0, hardTotalRuns: 0, hardWavesCleared: 0, hardBestCashoutGp: 0,
+            hardDuoBestWave: 0, hardDuoBestWaveTimeMs: 0, hardDuoBestPartner: "", hardDuoTotalRuns: 0, hardDuoWavesCleared: 0, hardDuoBestCashoutGp: 0,
         };
     }
     return {
@@ -535,6 +537,17 @@ function bossRushFromSave(save) {
         duoTotalRuns: Math.max(0, Math.floor(Number(raw.duoTotalRuns) || 0)),
         duoWavesCleared: Math.max(0, Math.floor(Number(raw.duoWavesCleared) || 0)),
         duoBestCashoutGp: Math.max(0, Math.floor(Number(raw.duoBestCashoutGp) || 0)),
+        hardBestWave: Math.max(0, Math.floor(Number(raw.hardBestWave) || 0)),
+        hardBestWaveTimeMs: Math.max(0, Math.floor(Number(raw.hardBestWaveTimeMs) || 0)),
+        hardTotalRuns: Math.max(0, Math.floor(Number(raw.hardTotalRuns) || 0)),
+        hardWavesCleared: Math.max(0, Math.floor(Number(raw.hardWavesCleared) || 0)),
+        hardBestCashoutGp: Math.max(0, Math.floor(Number(raw.hardBestCashoutGp) || 0)),
+        hardDuoBestWave: Math.max(0, Math.floor(Number(raw.hardDuoBestWave) || 0)),
+        hardDuoBestWaveTimeMs: Math.max(0, Math.floor(Number(raw.hardDuoBestWaveTimeMs) || 0)),
+        hardDuoBestPartner: typeof raw.hardDuoBestPartner === "string" ? raw.hardDuoBestPartner.slice(0, 32) : "",
+        hardDuoTotalRuns: Math.max(0, Math.floor(Number(raw.hardDuoTotalRuns) || 0)),
+        hardDuoWavesCleared: Math.max(0, Math.floor(Number(raw.hardDuoWavesCleared) || 0)),
+        hardDuoBestCashoutGp: Math.max(0, Math.floor(Number(raw.hardDuoBestCashoutGp) || 0)),
     };
 }
 
@@ -972,16 +985,29 @@ function createHiscores({ dbPath, cacheMs = 30_000, now = () => Date.now() }) {
         };
     }
 
-    /** Builds the JSON body for the Boss Rush leaderboard (/api/hiscores/boss-rush?type=solo|duo). */
+    // Boss Rush leaderboard types -> the val:bossRush fields each one ranks by.
+    const BOSS_RUSH_TYPES = {
+        solo: { wave: "bestWave", time: "bestWaveTimeMs", runs: "totalRuns", cleared: "totalWavesCleared", cashout: "bestCashoutGp", duo: false },
+        duo: { wave: "duoBestWave", time: "duoBestWaveTimeMs", runs: "duoTotalRuns", cleared: "duoWavesCleared", cashout: "duoBestCashoutGp", partner: "duoBestPartner", duo: true },
+        hard: { wave: "hardBestWave", time: "hardBestWaveTimeMs", runs: "hardTotalRuns", cleared: "hardWavesCleared", cashout: "hardBestCashoutGp", duo: false },
+        "hard-duo": { wave: "hardDuoBestWave", time: "hardDuoBestWaveTimeMs", runs: "hardDuoTotalRuns", cleared: "hardDuoWavesCleared", cashout: "hardDuoBestCashoutGp", partner: "hardDuoBestPartner", duo: true },
+    };
+
+    /** Builds the JSON body for the Boss Rush leaderboard (/api/hiscores/boss-rush?type=solo|duo|hard|hard-duo). */
     function bossRushQuery(params) {
         const limit = clampInt(params.get("limit"), DEFAULT_LIMIT, 1, MAX_LIMIT);
         const offset = clampInt(params.get("offset"), 0, 0, 1_000_000);
         const search = normaliseSearch(params.get("name"));
         const rawType = String(params.get("type") ?? "solo").trim().toLowerCase();
-        if (rawType !== "solo" && rawType !== "duo") {
-            return { status: 400, body: { error: "Unknown Boss Rush type", types: ["solo", "duo"] } };
+        const fields = Object.prototype.hasOwnProperty.call(BOSS_RUSH_TYPES, rawType) ? BOSS_RUSH_TYPES[rawType] : null;
+        if (!fields) {
+            return { status: 400, body: { error: "Unknown Boss Rush type", types: Object.keys(BOSS_RUSH_TYPES) } };
         }
-        const isDuo = rawType === "duo";
+        const isDuo = fields.duo;
+        const waveOf = (e) => e.bossRush?.[fields.wave] ?? 0;
+        const timeOf = (e) => e.bossRush?.[fields.time] ?? 0;
+        const clearedOf = (e) => e.bossRush?.[fields.cleared] ?? 0;
+        const cashOf = (e) => e.bossRush?.[fields.cashout] ?? 0;
         const mode = findMode(params.get("mode"));
         if (mode === undefined) {
             return { status: 400, body: { error: "Unknown mode", modes: MODES.map((m) => m.key) } };
@@ -995,21 +1021,21 @@ function createHiscores({ dbPath, cacheMs = 30_000, now = () => Date.now() }) {
         }
         const pool = mode === "all" ? data.entries : data.entries.filter((entry) => entry.modeKey === mode);
         const ranked = pool
-            .filter((entry) => (isDuo ? (entry.bossRush?.duoBestWave ?? 0) : (entry.bossRush?.bestWave ?? 0)) > 0)
+            .filter((entry) => waveOf(entry) > 0)
             .sort((a, b) => {
-                const wa = isDuo ? a.bossRush.duoBestWave : a.bossRush.bestWave;
-                const wb = isDuo ? b.bossRush.duoBestWave : b.bossRush.bestWave;
+                const wa = waveOf(a);
+                const wb = waveOf(b);
                 if (wb !== wa) return wb - wa;
-                const taRaw = isDuo ? a.bossRush.duoBestWaveTimeMs : a.bossRush.bestWaveTimeMs;
-                const tbRaw = isDuo ? b.bossRush.duoBestWaveTimeMs : b.bossRush.bestWaveTimeMs;
+                const taRaw = timeOf(a);
+                const tbRaw = timeOf(b);
                 const ta = taRaw > 0 ? taRaw : Number.MAX_SAFE_INTEGER;
                 const tb = tbRaw > 0 ? tbRaw : Number.MAX_SAFE_INTEGER;
                 if (ta !== tb) return ta - tb;
-                const ca = isDuo ? a.bossRush.duoWavesCleared : a.bossRush.totalWavesCleared;
-                const cb = isDuo ? b.bossRush.duoWavesCleared : b.bossRush.totalWavesCleared;
+                const ca = clearedOf(a);
+                const cb = clearedOf(b);
                 if (cb !== ca) return cb - ca;
-                const ga = isDuo ? a.bossRush.duoBestCashoutGp : a.bossRush.bestCashoutGp;
-                const gb = isDuo ? b.bossRush.duoBestCashoutGp : b.bossRush.bestCashoutGp;
+                const ga = cashOf(a);
+                const gb = cashOf(b);
                 if (gb !== ga) return gb - ga;
                 return byName(a, b);
             });
@@ -1018,12 +1044,12 @@ function createHiscores({ dbPath, cacheMs = 30_000, now = () => Date.now() }) {
             name: entry.name,
             mode: entry.mode,
             modeKey: entry.modeKey,
-            bestWave: isDuo ? entry.bossRush.duoBestWave : entry.bossRush.bestWave,
-            bestWaveTimeMs: isDuo ? entry.bossRush.duoBestWaveTimeMs : entry.bossRush.bestWaveTimeMs,
-            ...(isDuo ? { partner: entry.bossRush.duoBestPartner } : {}),
-            totalRuns: isDuo ? entry.bossRush.duoTotalRuns : entry.bossRush.totalRuns,
-            totalWavesCleared: isDuo ? entry.bossRush.duoWavesCleared : entry.bossRush.totalWavesCleared,
-            bestCashoutGp: isDuo ? entry.bossRush.duoBestCashoutGp : entry.bossRush.bestCashoutGp,
+            bestWave: waveOf(entry),
+            bestWaveTimeMs: timeOf(entry),
+            ...(isDuo ? { partner: entry.bossRush[fields.partner] ?? "" } : {}),
+            totalRuns: entry.bossRush[fields.runs] ?? 0,
+            totalWavesCleared: clearedOf(entry),
+            bestCashoutGp: cashOf(entry),
             totalCashedOutGp: entry.bossRush.totalCashedOutGp,
         }));
         let selected = rows;
@@ -1068,8 +1094,198 @@ const PAGE_FILES = {
  * Handles /hiscores* and /api/hiscores for serve-build. Returns true when it answered.
  * pageDir is where the page's files live (client/build/hiscores, or client/public/hiscores).
  */
-function createHiscoresHandler({ pageDir, dbPath, cacheMs }) {
+// ---- Monthly Seasons (read-only view of server/data/saves/val-monthly-seasons.json) ----
+const SEASON_MONTHS = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+];
+const SEASON_1_KEY = "2027-01";
+
+function etSeasonKey(date) {
+    const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit" }).formatToParts(date);
+    const year = parts.find((p) => p.type === "year")?.value || "2027";
+    const month = parts.find((p) => p.type === "month")?.value || "01";
+    return year + "-" + month;
+}
+
+/** UTC instant of ET midnight on the 1st of the given month (month may be 13 = January next year). */
+function seasonMonthStartEt(year, month) {
+    if (month > 12) { year += 1; month -= 12; }
+    for (const hour of [4, 5]) {
+        const candidate = new Date(Date.UTC(year, month - 1, 1, hour));
+        const etHour = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "2-digit", hourCycle: "h23" }).format(candidate);
+        if (Number(etHour) === 0) return candidate;
+    }
+    return new Date(Date.UTC(year, month - 1, 1, 5));
+}
+
+function seasonMonthName(key) {
+    const m = Number(String(key).split("-")[1]) - 1;
+    return SEASON_MONTHS[m] || String(key);
+}
+
+function seasonNumberOf(key) {
+    const [year, month] = String(key).split("-").map(Number);
+    return (year - 2027) * 12 + month;
+}
+
+function seasonTitle(key) {
+    const year = String(key).split("-")[0];
+    return "Season " + seasonNumberOf(key) + " - " + seasonMonthName(key) + " " + year;
+}
+
+function seasonTimeLeft(ms) {
+    const totalMinutes = Math.max(1, Math.ceil(ms / 60000));
+    const days = Math.floor(totalMinutes / 1440);
+    const hours = Math.floor((totalMinutes % 1440) / 60);
+    const minutes = totalMinutes % 60;
+    if (days > 0) return days + "d " + hours + "h " + minutes + "m";
+    if (hours > 0) return hours + "h " + minutes + "m";
+    return minutes + "m";
+}
+
+function seasonCount(v) {
+    return Math.max(0, Math.floor(Number(v) || 0));
+}
+
+function seasonName(v, fallback) {
+    const n = typeof v === "string" && v.trim() ? v.trim() : String(fallback ?? "");
+    return n.replace(/[<>]/g, "").slice(0, 32);
+}
+
+/** Usernames of saved bot accounts (bots:pool), lower-cased. Empty when the saves DB can't be read. */
+function readBotNames(dbPath) {
+    const bots = new Set();
+    if (!dbPath || !fs.existsSync(dbPath)) return bots;
+    let db;
+    try {
+        db = new DatabaseSync(dbPath, { readOnly: true });
+        db.exec("PRAGMA busy_timeout = 3000;");
+        for (const row of db.prepare("SELECT username, save_json FROM player_saves").all()) {
+            try {
+                const save = JSON.parse(row.save_json);
+                if (save?.attributes?.["bots:pool"] !== undefined) bots.add(String(row.username).toLowerCase());
+            } catch {
+                // unreadable save: ignore
+            }
+        }
+    } catch {
+        // saves DB unavailable: show the season file as saved
+    } finally {
+        try { db?.close(); } catch { /* ignore */ }
+    }
+    return bots;
+}
+
+function createSeasonsHiscores({ seasonsPath, dbPath, now = () => new Date() }) {
+    function readStore() {
+        try {
+            if (!seasonsPath || !fs.existsSync(seasonsPath)) return { store: null, missing: true };
+            const parsed = JSON.parse(fs.readFileSync(seasonsPath, "utf8"));
+            if (!parsed || typeof parsed !== "object") return { store: null, missing: false, unreadable: true };
+            return { store: parsed, missing: false };
+        } catch {
+            return { store: null, missing: false, unreadable: true };
+        }
+    }
+
+    function query(params) {
+        const limit = clampInt(params.get("limit"), DEFAULT_LIMIT, 1, MAX_LIMIT);
+        const offset = clampInt(params.get("offset"), 0, 0, 1_000_000);
+        const search = normaliseSearch(params.get("name"));
+        const date = now();
+        const currentKey = etSeasonKey(date);
+        const preSeason = currentKey < SEASON_1_KEY;
+        const liveKey = preSeason ? SEASON_1_KEY : currentKey;
+        const { store, missing, unreadable } = readStore();
+        const seasons = store?.seasons && typeof store.seasons === "object" ? store.seasons : {};
+        const requested = String(params.get("season") ?? "").trim();
+        const key = /^\d{4}-\d{2}$/.test(requested) && seasons[requested] ? requested : liveKey;
+        const season = seasons[key] && typeof seasons[key] === "object" ? seasons[key] : { players: {} };
+        const players = season.players && typeof season.players === "object" ? season.players : {};
+        const bots = readBotNames(dbPath);
+
+        const ranked = Object.entries(players)
+            .filter(([k]) => !bots.has(String(k).toLowerCase()))
+            .map(([k, row]) => {
+                const r = row && typeof row === "object" ? row : {};
+                return {
+                    key: String(k).toLowerCase(),
+                    name: seasonName(r.name, k),
+                    points: seasonCount(r.points),
+                    bossKills: seasonCount(r.bossKills),
+                    clog: seasonCount(r.clog),
+                    prestiges: seasonCount(r.prestiges),
+                    bossRush: seasonCount(r.bossRush),
+                    clues: seasonCount(r.clues),
+                };
+            })
+            .filter((r) => r.points > 0)
+            .sort((a, b) => b.points - a.points || a.name.localeCompare(b.name))
+            .map((r, i) => ({ rank: i + 1, ...r }));
+
+        let selected = ranked.slice(offset, offset + limit);
+        let found;
+        if (search) {
+            const hit = ranked.find((r) => r.name.toLowerCase() === search || r.key === search) ?? null;
+            found = hit !== null;
+            selected = hit ? [hit] : [];
+        }
+
+        const [year, month] = liveKey.split("-").map(Number);
+        const end = seasonMonthStartEt(year, month + 1);
+        const start = seasonMonthStartEt(2027, 1);
+        const remainingMs = preSeason ? Math.max(0, start.getTime() - date.getTime()) : Math.max(0, end.getTime() - date.getTime());
+
+        const pastChampions = Object.keys(seasons)
+            .filter((k) => /^\d{4}-\d{2}$/.test(k) && seasons[k] && seasons[k].finalized === true)
+            .sort((a, b) => b.localeCompare(a))
+            .map((k) => {
+                const sn = seasons[k];
+                const winners = Array.isArray(sn.winners) ? sn.winners : [];
+                const champ = winners.find((w) => w && Number(w.rank) === 1) ?? null;
+                const clue = sn.topClueHunter && typeof sn.topClueHunter === "object" ? sn.topClueHunter : null;
+                return {
+                    season: k,
+                    seasonName: seasonTitle(k),
+                    monthName: seasonMonthName(k),
+                    champion: champ ? { name: seasonName(champ.name, ""), points: seasonCount(champ.points), title: "Champion of " + seasonMonthName(k) } : null,
+                    winners: winners.filter((w) => w && typeof w === "object").map((w) => ({ rank: seasonCount(w.rank), name: seasonName(w.name, ""), points: seasonCount(w.points) })),
+                    topClueHunter: clue ? { name: seasonName(clue.name, ""), clues: seasonCount(clue.clues), title: "Master Sleuth (" + seasonMonthName(k) + ")" } : null,
+                };
+            });
+
+        return {
+            status: 200,
+            body: {
+                view: "seasons",
+                modes: MODES,
+                season: key,
+                seasonName: seasonTitle(key),
+                monthName: seasonMonthName(key),
+                current: key === liveKey,
+                preSeason,
+                finalized: season.finalized === true,
+                endsAt: end.toISOString(),
+                timeLeftMs: remainingMs,
+                timeLeft: seasonTimeLeft(remainingMs),
+                total: ranked.length,
+                offset: search ? 0 : offset,
+                limit,
+                entries: selected,
+                ...(search ? { search, found } : {}),
+                pastChampions,
+                available: !missing && !unreadable,
+                generatedAt: date.toISOString(),
+            },
+        };
+    }
+    return { query };
+}
+
+function createHiscoresHandler({ pageDir, dbPath, cacheMs, seasonsPath }) {
     const hiscores = createHiscores({ dbPath, cacheMs });
+    const seasons = createSeasonsHiscores({ seasonsPath: seasonsPath ?? path.join(path.dirname(dbPath), "val-monthly-seasons.json"), dbPath });
     return function handle(req, res, url) {
         let pathname;
         try {
@@ -1078,23 +1294,26 @@ function createHiscoresHandler({ pageDir, dbPath, cacheMs }) {
             return false;
         }
         // The client build lives under /play (homepage), so accept that prefix too.
-        if (pathname.startsWith("/play/hiscores") || pathname === "/play/api/hiscores" || pathname === "/play/api/hiscores/bosses" || pathname === "/play/api/hiscores/prestige" || pathname === "/play/api/hiscores/collection-log" || pathname === "/play/api/hiscores/boss-rush") pathname = pathname.slice("/play".length);
+        if (pathname.startsWith("/play/hiscores") || pathname === "/play/api/hiscores" || pathname === "/play/api/hiscores/bosses" || pathname === "/play/api/hiscores/prestige" || pathname === "/play/api/hiscores/collection-log" || pathname === "/play/api/hiscores/boss-rush" || pathname === "/play/api/hiscores/seasons") pathname = pathname.slice("/play".length);
 
-        if (pathname === "/api/hiscores" || pathname === "/api/hiscores/bosses" || pathname === "/api/hiscores/prestige" || pathname === "/api/hiscores/collection-log" || pathname === "/api/hiscores/boss-rush") {
+        if (pathname === "/api/hiscores" || pathname === "/api/hiscores/bosses" || pathname === "/api/hiscores/prestige" || pathname === "/api/hiscores/collection-log" || pathname === "/api/hiscores/boss-rush" || pathname === "/api/hiscores/seasons") {
             const bossesApi = pathname === "/api/hiscores/bosses";
             const prestigeApi = pathname === "/api/hiscores/prestige";
             const clogApi = pathname === "/api/hiscores/collection-log";
             const bossRushApi = pathname === "/api/hiscores/boss-rush";
+            const seasonsApi = pathname === "/api/hiscores/seasons";
             if (req.method !== "GET" && req.method !== "HEAD") {
                 res.writeHead(405, { Allow: "GET, HEAD" });
                 res.end();
                 return true;
             }
-            const personal = !bossesApi && !prestigeApi && !clogApi && !bossRushApi && url.searchParams.has("player");
+            const personal = !bossesApi && !prestigeApi && !clogApi && !bossRushApi && !seasonsApi && url.searchParams.has("player");
             const { status, body } = personal
                 ? hiscores.playerQuery(url.searchParams)
-                : bossRushApi
-                    ? hiscores.bossRushQuery(url.searchParams)
+                : seasonsApi
+                    ? seasons.query(url.searchParams)
+                    : bossRushApi
+                        ? hiscores.bossRushQuery(url.searchParams)
                     : clogApi
                         ? hiscores.collectionLogQuery(url.searchParams)
                         : prestigeApi
@@ -1154,6 +1373,7 @@ const handleHiscores = createHiscoresHandler({
         ? path.resolve(process.env.HISCORES_DB)
         : path.resolve(root, "..", "..", "server", "data", "saves", "players.sqlite"),
     cacheMs: Number(process.env.HISCORES_CACHE_MS) > 0 ? Number(process.env.HISCORES_CACHE_MS) : 30_000,
+    seasonsPath: process.env.HISCORES_SEASONS ? path.resolve(process.env.HISCORES_SEASONS) : undefined,
 });
 
 const server = http.createServer((req, res) => {

@@ -4,6 +4,14 @@
 
   var PAGE_SIZE = 50;
   var state = { view: "skills", skill: "overall", boss: "", bossRushType: "solo", mode: "all", offset: 0, name: "" };
+  var BOSS_RUSH_TYPES = [
+    { key: "solo", name: "Solo Boss Rush" },
+    { key: "duo", name: "Duo Boss Rush" },
+    { key: "hard", name: "Hard Mode Boss Rush" },
+    { key: "hard-duo", name: "Hard Mode Duo Boss Rush" }
+  ];
+  var BOSS_RUSH_LABELS = { solo: "Solo Boss Rush", duo: "Duo Boss Rush", hard: "Hard Mode Boss Rush", "hard-duo": "Hard Mode Duo Boss Rush" };
+  function isBossRushType(t) { return t === "solo" || t === "duo" || t === "hard" || t === "hard-duo"; }
   var skills = [{ key: "overall", name: "Overall" }];
   var bosses = [];
   var modes = [{ key: "all", name: "All" }];
@@ -41,10 +49,10 @@
   function readHash() {
     var params = new URLSearchParams(location.hash.replace(/^#/, ""));
     var v = params.get("view");
-    state.view = v === "bosses" ? "bosses" : v === "prestige" ? "prestige" : v === "collection-log" ? "collection-log" : v === "boss-rush" ? "boss-rush" : "skills";
+    state.view = v === "bosses" ? "bosses" : v === "prestige" ? "prestige" : v === "collection-log" ? "collection-log" : v === "boss-rush" ? "boss-rush" : v === "seasons" ? "seasons" : "skills";
     state.skill = params.get("skill") || "overall";
     state.boss = params.get("boss") || "";
-    state.bossRushType = params.get("type") === "duo" ? "duo" : "solo";
+    state.bossRushType = isBossRushType(params.get("type")) ? params.get("type") : "solo";
     state.offset = Math.max(0, parseInt(params.get("offset") || "0", 10) || 0);
     state.name = params.get("name") || "";
     state.mode = params.get("mode") || "all";
@@ -61,7 +69,9 @@
       params.set("view", "collection-log");
     } else if (state.view === "boss-rush") {
       params.set("view", "boss-rush");
-      if (state.bossRushType === "duo") params.set("type", "duo");
+      if (state.bossRushType !== "solo") params.set("type", state.bossRushType);
+    } else if (state.view === "seasons") {
+      params.set("view", "seasons");
     } else if (state.skill !== "overall") {
       params.set("skill", state.skill);
     }
@@ -81,8 +91,9 @@
     var prestigeView = state.view === "prestige";
     var clogView = state.view === "collection-log";
     var bossRushView = state.view === "boss-rush";
-    var items = bossRushView ? [{ key: "solo", name: "Solo Boss Rush" }, { key: "duo", name: "Duo Boss Rush" }] : clogView ? [{ key: "collection-log", name: "Collection Log" }] : prestigeView ? [{ key: "prestige", name: "Prestige" }] : bossView ? bosses : skills;
-    var current = bossRushView ? state.bossRushType : clogView ? "collection-log" : prestigeView ? "prestige" : bossView ? state.boss : state.skill;
+    var seasonsView = state.view === "seasons";
+    var items = seasonsView ? [{ key: "seasons", name: "Season Leaderboard" }] : bossRushView ? BOSS_RUSH_TYPES : clogView ? [{ key: "collection-log", name: "Collection Log" }] : prestigeView ? [{ key: "prestige", name: "Prestige" }] : bossView ? bosses : skills;
+    var current = seasonsView ? "seasons" : bossRushView ? state.bossRushType : clogView ? "collection-log" : prestigeView ? "prestige" : bossView ? state.boss : state.skill;
     list.textContent = "";
     select.textContent = "";
     items.forEach(function (item) {
@@ -152,7 +163,7 @@
 
   function choose(key) {
     if (state.view === "bosses") state.boss = key;
-    else if (state.view === "boss-rush") state.bossRushType = key === "duo" ? "duo" : "solo";
+    else if (state.view === "boss-rush") state.bossRushType = isBossRushType(key) ? key : "solo";
     else state.skill = key;
     clearSearch();
     load();
@@ -337,12 +348,13 @@
     xpHeading.textContent = "Best Time";
     renderList();
     var modePrefix = data.mode && data.mode !== "all" ? data.modeName + " " : "";
-    var typeLabel = data.type === "duo" ? "Duo Boss Rush" : "Solo Boss Rush";
+    var typeLabel = BOSS_RUSH_LABELS[data.type] || "Solo Boss Rush";
     title.textContent = modePrefix + typeLabel + " Leaderboard" + (state.name ? " - \"" + state.name + "\"" : "");
     document.title = "Hiscores - Boss Rush";
 
     if (!data.entries.length) {
-      message(state.name ? "No Boss Rush player named \"" + state.name + "\"." : "No Boss Rush runs recorded yet.");
+      var hardEmpty = data.type === "hard" || data.type === "hard-duo";
+      message(state.name ? "No Boss Rush player named \"" + state.name + "\"." : hardEmpty ? "No Hard Mode Boss Rush runs recorded yet." : "No Boss Rush runs recorded yet.");
     } else {
       rows.textContent = "";
       data.entries.forEach(function (entry) {
@@ -363,6 +375,78 @@
       });
     }
     renderPager(data);
+  }
+
+  var seasonSummary = document.getElementById("season-summary");
+  var seasonChampions = document.getElementById("season-champions");
+  var seasonChampionRows = document.getElementById("season-champion-rows");
+
+  function renderSeasons(data) {
+    common(data);
+    table.classList.remove("boss-table");
+    table.classList.add("season-table");
+    headCells[3].hidden = false;
+    headCells[0].textContent = "Rank";
+    headCells[1].textContent = "Name";
+    levelHeading.textContent = "Points";
+    xpHeading.textContent = "Breakdown";
+    renderList();
+    title.textContent = (data.seasonName || "Season") + " Leaderboard" + (state.name ? " - \"" + state.name + "\"" : "");
+    document.title = "Hiscores - Seasons";
+
+    if (seasonSummary) {
+      seasonSummary.textContent = "";
+      seasonSummary.appendChild(cell("div", data.seasonName || "Season", "season-name"));
+      var timeText = data.preSeason
+        ? "Season 1 starts January 1, 2027 at 12:00 AM ET (in " + (data.timeLeft || "-") + ")"
+        : data.finalized
+          ? "This season has ended."
+          : "Time left: " + (data.timeLeft || "-") + " (ends at 12:00 AM ET on the 1st of next month)";
+      seasonSummary.appendChild(cell("div", timeText, "season-time"));
+      seasonSummary.appendChild(cell("div", "Points: boss kills, new Collection Log items, prestiges, Boss Rush waves and clues. Bots are not ranked.", "season-note"));
+      seasonSummary.hidden = false;
+    }
+
+    if (!data.entries.length) {
+      message(state.name ? "No season player named \"" + state.name + "\"." : "No season points yet.");
+    } else {
+      rows.textContent = "";
+      data.entries.forEach(function (entry) {
+        var tr = document.createElement("tr");
+        var rankCls = entry.rank === 1 ? " rank-gold" : entry.rank === 2 ? " rank-silver" : entry.rank === 3 ? " rank-bronze" : "";
+        tr.appendChild(cell("td", fmt(entry.rank), "col-rank" + rankCls));
+        tr.appendChild(nameCell(entry, { mode: "all" }, function () { lookUp(entry.name); }));
+        tr.appendChild(cell("td", fmt(entry.points), "col-level"));
+        tr.appendChild(cell("td",
+          "Bosses " + fmt(entry.bossKills) + " \u00b7 Log " + fmt(entry.clog) + " \u00b7 Prestige " + fmt(entry.prestiges) +
+          " \u00b7 Rush " + fmt(entry.bossRush) + " \u00b7 Clues " + fmt(entry.clues),
+          "col-xp season-breakdown"));
+        rows.appendChild(tr);
+      });
+    }
+    renderPager(data);
+
+    if (seasonChampions && seasonChampionRows) {
+      var past = Array.isArray(data.pastChampions) ? data.pastChampions : [];
+      seasonChampionRows.textContent = "";
+      if (!past.length) {
+        var tr0 = document.createElement("tr");
+        var td0 = cell("td", "No past champions yet. The first season ends when the month rolls over.", "note");
+        td0.colSpan = 4;
+        tr0.appendChild(td0);
+        seasonChampionRows.appendChild(tr0);
+      } else {
+        past.forEach(function (c) {
+          var tr = document.createElement("tr");
+          tr.appendChild(cell("td", c.seasonName || c.season));
+          tr.appendChild(cell("td", c.champion ? c.champion.name : "-"));
+          tr.appendChild(cell("td", c.champion ? fmt(c.champion.points) : "-"));
+          tr.appendChild(cell("td", c.topClueHunter ? c.topClueHunter.name + " (" + fmt(c.topClueHunter.clues) + " clues)" : "-"));
+          seasonChampionRows.appendChild(tr);
+        });
+      }
+      seasonChampions.hidden = false;
+    }
   }
 
   function renderBosses(data) {
@@ -564,6 +648,9 @@
     writeHash();
     renderSections();
     personalBosses.hidden = true;
+    if (seasonSummary) seasonSummary.hidden = true;
+    if (seasonChampions) seasonChampions.hidden = true;
+    table.classList.remove("season-table");
     var id = ++requestId;
     if (state.name) {
       var pp = new URLSearchParams();
@@ -593,6 +680,7 @@
     var prestigeView = state.view === "prestige";
     var clogView = state.view === "collection-log";
     var bossRushView = state.view === "boss-rush";
+    var seasonsView = state.view === "seasons";
     var params = new URLSearchParams();
     if (bossView) {
       if (state.boss) params.set("boss", state.boss);
@@ -606,7 +694,7 @@
     if (state.name) params.set("name", state.name);
     else if (state.offset) params.set("offset", String(state.offset));
     var span = bossView ? 3 : 4;
-    var endpoint = bossRushView ? "/api/hiscores/boss-rush?" : clogView ? "/api/hiscores/collection-log?" : prestigeView ? "/api/hiscores/prestige?" : bossView ? "/api/hiscores/bosses?" : "/api/hiscores?";
+    var endpoint = seasonsView ? "/api/hiscores/seasons?" : bossRushView ? "/api/hiscores/boss-rush?" : clogView ? "/api/hiscores/collection-log?" : prestigeView ? "/api/hiscores/prestige?" : bossView ? "/api/hiscores/bosses?" : "/api/hiscores?";
     fetch(endpoint + params.toString(), { headers: { Accept: "application/json" } })
       .then(function (response) {
         return response.json().then(function (body) { return { ok: response.ok, body: body }; });
@@ -618,7 +706,8 @@
           pager.hidden = true;
           return;
         }
-        if (bossRushView) renderBossRush(result.body);
+        if (seasonsView) renderSeasons(result.body);
+        else if (bossRushView) renderBossRush(result.body);
         else if (clogView) renderCollectionLog(result.body);
         else if (prestigeView) renderPrestige(result.body);
         else if (bossView) renderBosses(result.body);
