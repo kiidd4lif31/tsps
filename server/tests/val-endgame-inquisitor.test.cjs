@@ -91,9 +91,9 @@ const GE = require("../plugins/interface/GrandExchange.plugin")._test;
 const Switch = "Val:endgameInquisitor";
 const live = { [Switch]: true, [BUYBACK_SWITCH]: true, "Val:shopExpansionsAndBuyback": true };
 const expected = [
-  [24419, "Inquisitor's great helm", 30_000_000],
-  [24420, "Inquisitor's hauberk", 30_000_000],
-  [24421, "Inquisitor's plateskirt", 30_000_000],
+  [24419, "Inquisitor's great helm", 135_000_000],
+  [24420, "Inquisitor's hauberk", 135_000_000],
+  [24421, "Inquisitor's plateskirt", 135_000_000],
   [24417, "Inquisitor's mace", 200_000_000],
   [24511, "Harmonised orb", 150_000_000],
   [24514, "Volatile orb", 125_000_000],
@@ -205,7 +205,7 @@ test("other shops, the Grand Exchange and the grinder cannot turn these purchase
     withConfig({ ...live, "Val:shopExpansionsAndBuyback": universal }, () => {
       PluginManager.emitCustomEvent("shop:opened", { shopId: 40 });
       const caps = new Map(expected.map(([id, , price]) => [id, price]));
-      caps.set(24488, 90_000_000); // packed Inquisitor armour
+      caps.set(24488, 405_000_000); // packed Inquisitor armour
       caps.set(22323, 20_000_000); // charged Sanguinesti staff
       const failures = [];
       for (const [shopId, shop] of ShopManager.shopsById) {
@@ -226,13 +226,13 @@ test("other shops, the Grand Exchange and the grinder cannot turn these purchase
   }
   withConfig(live, () => {
     const caps = new Map(expected.map(([id, , price]) => [id, price]));
-    caps.set(24488, 90_000_000);
+    caps.set(24488, 405_000_000);
     for (const [id, cap] of caps) {
       const filled = GE.fillUnitPrice({ itemId: id, sell: true, price: 1_000_000_000, quantity: 1 });
       assert.ok(filled <= cap, "GE pays " + filled + " for " + id + ", cap " + cap);
       assert.ok(filled > 0);
     }
-    assert.equal(GE.fillUnitPrice({ itemId: 24419, sell: true, price: 10_000_000, quantity: 1 }), 30_000_000);
+    assert.equal(GE.fillUnitPrice({ itemId: 24419, sell: true, price: 10_000_000, quantity: 1 }), 135_000_000);
     assert.equal(GE.fillUnitPrice({ itemId: 22481, sell: true, price: 1, quantity: 1 }), GE.sellPrice(22481));
   });
   withConfig({ [Switch]: false }, () => {
@@ -263,7 +263,7 @@ test("Grand Exchange purchases cannot be resold to shops for a profit", async ()
   overrides = live;
   try {
     const caps = new Map(expected.map(([id, , price]) => [id, price]));
-    caps.set(24488, 90_000_000);
+    caps.set(24488, 405_000_000);
     for (const [id, cap] of caps) {
       assert.ok(GE.buyPrice(id) >= cap);
       for (const bid of [1, cap - 1]) {

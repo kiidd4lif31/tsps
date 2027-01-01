@@ -11,9 +11,9 @@ const UNLIMITED = 2_000_000_000;
 const RESTOCK_TICKS = 100;
 
 const ITEMS = [
-  { id: 24419, name: "Inquisitor's great helm", price: 30_000_000 },
-  { id: 24420, name: "Inquisitor's hauberk", price: 30_000_000 },
-  { id: 24421, name: "Inquisitor's plateskirt", price: 30_000_000 },
+  { id: 24419, name: "Inquisitor's great helm", price: 135_000_000 },
+  { id: 24420, name: "Inquisitor's hauberk", price: 135_000_000 },
+  { id: 24421, name: "Inquisitor's plateskirt", price: 135_000_000 },
   { id: 24417, name: "Inquisitor's mace", price: 200_000_000 },
 ];
 
@@ -133,7 +133,7 @@ module.exports = {
       type: "boolean",
       label: "Endgame shop Inquisitor and Nightmare items",
       defaultText: "On for Val's live server when unset; off under node --test",
-      help: "Adds Inquisitor's armour (30m each), Inquisitor's mace (200m), and additional Nightmare items and an uncharged Sanguinesti staff to the Endgame Armour Shop, and caps their resale prices.",
+      help: "Adds Inquisitor's armour (135m each), Inquisitor's mace (200m), and additional Nightmare items and an uncharged Sanguinesti staff to the Endgame Armour Shop, and caps their resale prices.",
     },
   },
   register,
