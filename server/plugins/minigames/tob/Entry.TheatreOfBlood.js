@@ -147,6 +147,7 @@ function spawn(raid, id, tile, details = {}) {
   npc.getMovementQueue().setBlockMovement(true);
   if(details.tornado)npc.setMaxHitpoints(1).setHitpoints(1);
   raid.area.enter(npc);
+  npc.__valRaidNpc = true;
   NPC_RAIDS.set(npc, {raid,...details});
   raid.npcs.add(npc);
   return npc;

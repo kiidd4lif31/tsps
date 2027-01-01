@@ -226,7 +226,7 @@ function obtain(player, itemId, amount = 1, { ensure = false, silent = false } =
   pluginApi.emitCustomEvent("collection-log:item-obtained", { player, itemId, amount: all[itemId] });
   if (before > 0) return false;
   // "collection-log:slot-filled" { player, itemId }: any slot filled, silent ones too (a league's "Fill 15 slots...").
-  pluginApi.emitCustomEvent("collection-log:slot-filled", { player, itemId });
+  pluginApi.emitCustomEvent("collection-log:slot-filled", silent ? { player, itemId, silent: true } : { player, itemId });
   const total = uniqueCount(player);
   player.getPacketSender().sendConfig(VARP.UNSYNCED, total);
   if (!silent) announce(player, itemId);

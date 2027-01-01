@@ -1003,6 +1003,7 @@ function executePrestige(player, skill) {
   } catch { /* mock */ }
 
   api?.emitCustomEvent?.("persistence:save", { player, reason: "skill-prestige" });
+  api?.emitCustomEvent?.("val:season:skill-prestige", { player, skill: skillKey, stars: nextStar });
   return true;
 }
 

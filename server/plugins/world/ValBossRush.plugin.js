@@ -2785,6 +2785,13 @@ function onBossKilled(run, killedNpc) {
     applyOptionalIntermissionRestore(p);
   }
 
+  api?.emitCustomEvent?.("boss-rush:wave-cleared", {
+    players: [...run.players],
+    runId: run.id,
+    wave,
+    hardMode: Boolean(run.hardMode),
+  });
+
   // Milestone broadcasts (Wave 5, 10, 15, ...)
   if (wave % BROADCAST_WAVE_INTERVAL === 0) {
     const names = run.players.map((p) => usernameOf(p)).join(" & ");

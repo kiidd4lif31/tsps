@@ -19,6 +19,7 @@ const path = require("node:path");
 
 const SWITCH = "Val:monthlySeasons";
 const WINDOW_SWITCH = "Val:seasonsWindow";
+const SCORING_SWITCH = "Val:seasonsScoringFixes";
 const CLUE_PRIZE = Object.freeze({ cosmeticBoxes: 1 });
 const DEFAULT_SAVE_PATH = path.resolve(__dirname, "../../data/saves/val-monthly-seasons.json");
 const SEASON_1_KEY = "2027-01";
@@ -359,6 +360,50 @@ function handleSeasonChatCommand({ player }) {
   }
 }
 
+// --- Corrected scoring (Val:seasonsScoringFixes) ----------------------------------------------
+function isScoringFixesEnabled(pluginApi = api) {
+  const raw = (pluginApi || api)?.getPluginConfig?.(SCORING_SWITCH, undefined);
+  if (typeof raw === "boolean") return raw;
+  return !isTestProcess();
+}
+
+const RAID_AREA_CLASSES = new Set(["TombsOfAmascutArea", "TheatreOfBloodArea", "TheatreArea"]);
+// Nex and both Nightmares report credited players separately; their loot rolls are not kills.
+const COMPLETION_ENDGAME_BOSSES = new Set(["nex", "the nightmare", "nightmare", "nightmare, the", "phosani's nightmare"]);
+// The Boss Token shop's endgame tier, plus Zulrah and Vorkath for Seasons only.
+let endgameNames = null;
+function getEndgameNames() {
+  if (!endgameNames) {
+    const shop = require("./ValBossRewardShop.plugin");
+    endgameNames = new Set([...shop.ENDGAME_BOSS_NAMES, "zulrah", "vorkath"]);
+  }
+  return endgameNames;
+}
+
+function npcName(npc) {
+  return String(npc?.getDefinition?.()?.getName?.() ?? npc?.getName?.() ?? "").toLowerCase().replace(/\u2019/g, "'");
+}
+
+function inSeparateActivity(entity) {
+  if (!entity) return false;
+  if (entity.__toaRoom || entity.__tobRoom || entity.__valRaidNpc || entity.__valBossRush) return true;
+  for (const area of [entity.getPrivateArea?.(), entity.getArea?.()]) {
+    if (area && (area.isBossRushInstance || RAID_AREA_CLASSES.has(area.constructor?.name))) return true;
+  }
+  return false;
+}
+
+function uniquePlayers(players) {
+  const seen = new Set();
+  return players.filter((p) => {
+    if (!p) return false;
+    const key = String(p.getUsername?.() || "").trim().toLowerCase() || p;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 // --- Scrollable Monthly Seasons window (native quest journal 119) -----------------------------
 const JOURNAL_GROUP = 119;
 const journalId = (child) => (JOURNAL_GROUP << 16) | child;
@@ -536,10 +581,11 @@ function buildSeasonWindow(player) {
   section("How to earn points");
   const p = POINT_VALUES;
   add("Boss kill (150+ HP monster): " + p.standardBossKill + " points");
+  if (isScoringFixesEnabled()) add("Endgame boss kill: " + p.endgameBossKill + " points");
   add("ToB, ToA or Echo boss: " + p.raidOrEchoKill + " points");
   add("New Collection Log item: " + p.newCollectionLogItem + " points");
   add("Skill prestige: " + p.skillPrestigeStar + " points");
-  add("Boss Rush wave: " + p.bossRushWave + " points, +" + p.bossRushHardBonus + " on hard mode");
+  add("Boss Rush wave: " + p.bossRushWave + " points, +" + p.bossRushHardBonus + " on hard mode" + (isScoringFixesEnabled() ? " per wave" : ""));
   add("Clues:");
   add("Easy " + p.clueEasy + " | Medium " + p.clueMedium + " | Hard " + p.clueHard, WC.text, "  ");
   add("Elite " + p.clueElite + " | Master " + p.clueMaster, WC.text, "  ");
@@ -652,6 +698,12 @@ module.exports = {
       defaultText: "On for Val's live server when unset; off under node --test",
       help: "Tracks monthly seasonal points from boss kills, new Collection Log items, prestiges, Boss Rush, and clues, with Top 3 prizes and permanent Champion titles.",
     },
+    [SCORING_SWITCH]: {
+      type: "boolean",
+      label: "Monthly Seasons corrected scoring",
+      defaultText: "On for Val's live server when unset; off under node --test",
+      help: "Awards Seasons points for Boss Rush waves, new Collection Log items, skill prestiges, Tombs of Amascut completions and endgame boss kills, and counts each kill only once.",
+    },
     [WINDOW_SWITCH]: {
       type: "boolean",
       label: "Monthly Seasons popup window",
@@ -682,18 +734,55 @@ module.exports = {
     pluginApi.onCustomEvent("npc-drops:roll", (ev) => {
       if (!isEnabled() || !ev?.player || ev.echo || ev.countKill === false) return;
       const maxHp = Number(ev.npc?.getDefinition?.()?.getHitpoints?.() ?? ev.npc?.getMaxHitpoints?.() ?? 0);
+      if (isScoringFixesEnabled(pluginApi)) {
+        const npc = ev.npc;
+        // Raids, Echo encounters and Boss Rush award their own points on completion.
+        if (npc?.getAttribute?.("echo-boss:encounter") || npc?.__ggRoof?.echo) return;
+        if (inSeparateActivity(npc) || inSeparateActivity(ev.player)) return;
+        const name = npcName(npc);
+        if (COMPLETION_ENDGAME_BOSSES.has(name)) return;
+        if (name && getEndgameNames().has(name)) {
+          addPoints(ev.player, "bossKills", POINT_VALUES.endgameBossKill);
+          return;
+        }
+      }
       if (maxHp >= 150) addPoints(ev.player, "bossKills", POINT_VALUES.standardBossKill);
+    });
+    pluginApi.onCustomEvent("combat-achievements:kill", (ev) => {
+      if (!isEnabled() || !isScoringFixesEnabled(pluginApi) || !ev?.player) return;
+      const name = String(ev.monster || "").toLowerCase().replace(/\u2019/g, "'");
+      if (!COMPLETION_ENDGAME_BOSSES.has(name)) return;
+      if (ev.echo || ev.npc?.getAttribute?.("echo-boss:encounter") || inSeparateActivity(ev.player)) return;
+      addPoints(ev.player, "bossKills", POINT_VALUES.endgameBossKill);
+    });
+    pluginApi.onCustomEvent("boss-rush:wave-cleared", (ev) => {
+      if (!isEnabled() || !isScoringFixesEnabled(pluginApi) || !Array.isArray(ev?.players)) return;
+      const points = POINT_VALUES.bossRushWave + (ev.hardMode ? POINT_VALUES.bossRushHardBonus : 0);
+      for (const p of uniquePlayers(ev.players)) addPoints(p, "bossRush", points);
+    });
+    pluginApi.onCustomEvent("collection-log:slot-filled", (ev) => {
+      // Silent entries are login re-syncs (pets) or backfills, not newly earned items.
+      if (!isEnabled() || !isScoringFixesEnabled(pluginApi) || !ev?.player || ev.silent) return;
+      addPoints(ev.player, "clog", POINT_VALUES.newCollectionLogItem);
+    });
+    pluginApi.onCustomEvent("val:season:skill-prestige", (ev) => {
+      if (!isEnabled() || !isScoringFixesEnabled(pluginApi) || !ev?.player) return;
+      addPoints(ev.player, "prestiges", POINT_VALUES.skillPrestigeStar);
     });
     pluginApi.onCustomEvent("echo-boss:credited", (ev) => {
       if (ev?.player) addPoints(ev.player, "bossKills", POINT_VALUES.raidOrEchoKill);
     });
     pluginApi.onCustomEvent("tob:completed", (ev) => {
       const players = Array.isArray(ev?.players) ? ev.players : (ev?.player ? [ev.player] : []);
-      for (const p of players) addPoints(p, "bossKills", POINT_VALUES.raidOrEchoKill);
+      for (const p of (isScoringFixesEnabled(pluginApi) ? uniquePlayers(players) : players)) addPoints(p, "bossKills", POINT_VALUES.raidOrEchoKill);
     });
     pluginApi.onCustomEvent("toa:raid-won", (ev) => {
       const players = Array.isArray(ev?.players) ? ev.players : (ev?.player ? [ev.player] : []);
-      for (const p of players) addPoints(p, "bossKills", POINT_VALUES.raidOrEchoKill);
+      if (isScoringFixesEnabled(pluginApi) && !Array.isArray(ev?.players) && !ev?.player && Array.isArray(ev?.raid?.players)) {
+        for (const p of uniquePlayers(ev.raid.players)) addPoints(p, "bossKills", POINT_VALUES.raidOrEchoKill);
+        return;
+      }
+      for (const p of (isScoringFixesEnabled(pluginApi) ? uniquePlayers(players) : players)) addPoints(p, "bossKills", POINT_VALUES.raidOrEchoKill);
     });
     pluginApi.onCustomEvent("collection-log:unlocked", (ev) => {
       if (ev?.player) addPoints(ev.player, "clog", POINT_VALUES.newCollectionLogItem);
@@ -741,6 +830,8 @@ module.exports = {
   },
   SWITCH,
   WINDOW_SWITCH,
+  SCORING_SWITCH,
+  isScoringFixesEnabled,
   CLUE_PRIZE,
   isWindowEnabled,
   buildSeasonWindow,
