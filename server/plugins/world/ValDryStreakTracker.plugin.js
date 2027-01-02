@@ -768,12 +768,33 @@ function ratesFor(src, player) {
 
 // ---------------------------------------------------------------- window
 
+// Interface 119: 431px container, less the 16px scrollbar = 415px. Keep a small margin.
+const JOURNAL_WIDTH = 415;
+const JOURNAL_TEXT_WIDTH = JOURNAL_WIDTH - 5;
+const INDENT = "   ";
+// Advances of the journal font (cache fontmetrics 495, p12_full), ASCII 32-126. Kerning only narrows text.
+const P12_ADVANCES = [
+  3, 3, 5, 13, 8, 11, 11, 4, 4, 4, 9, 7, 4, 6, 3, 6, 8, 6, 8, 7, 7, 7, 8, 7, 8, 8, 3, 4, 6, 8, 6, 8,
+  13, 8, 7, 7, 7, 6, 6, 8, 7, 3, 7, 7, 6, 9, 8, 8, 7, 8, 7, 7, 5, 8, 7, 9, 7, 7, 7, 5, 6, 5, 8, 9,
+  4, 7, 7, 6, 7, 7, 6, 7, 7, 3, 6, 6, 3, 9, 7, 7, 7, 7, 5, 7, 5, 7, 7, 7, 7, 7, 7, 5, 3, 5, 11,
+];
+
+function journalWidth(text) {
+  let width = 0;
+  for (const char of String(text).replace(/<\/?col(?:=[0-9a-fA-F]{6})?>/g, "")) {
+    const code = char.charCodeAt(0);
+    width += code >= 32 && code <= 126 ? P12_ADVANCES[code - 32] : 13;
+  }
+  return width;
+}
+
 const col = (colour, text) => "<col=" + colour + ">" + text + "</col>";
 
 function rateText(p) {
   if (!(p > 0)) return "rate varies";
+  if (p >= 1) return "guaranteed";
   const inv = 1 / p;
-  return "1/" + (inv < 100 ? Number(inv.toFixed(1)).toLocaleString("en-US") : Math.round(inv).toLocaleString("en-US"));
+  return "1/" + Math.max(1, Math.round(inv)).toLocaleString("en-US");
 }
 
 function drynessColour(ratio) {
@@ -791,7 +812,8 @@ function pctByNow(p, n) {
 
 function pctText(v) {
   if (v == null) return "";
-  if (v >= 99.95) return "over 99.9%";
+  if (v >= 99.95) return ">99.9%";
+  if (v > 0 && v < 0.1) return "under 0.1%";
   return Number(v.toFixed(v < 10 ? 1 : 0)) + "%";
 }
 
@@ -804,39 +826,164 @@ function thirdAgeRemoved() {
   return process.env.NODE_TEST_CONTEXT === undefined && !process.argv.includes("--test");
 }
 
+/** Display-only filter: saved history and the underlying tracking are left intact. */
+const COMMON_CHANCE = 1 / 40;
+const FILLER_ITEMS = new Set([
+  // Guaranteed after a number of kills or for completing the activity.
+  "vorkath's head", "kbd heads", "kq head", "alchemical hydra heads",
+  "gauntlet cape", "fire cape", "infernal cape",
+  // Supplies, currency and teleports, including sources without a single reported rate.
+  "nihil shard", "zulrah's scales", "zul-andra teleport", "purple sweets",
+  "slepey tablet", "parasitic egg", "bolt rack", "atlatl dart", "mole skin", "mole claw",
+  "mokhaiotl waystone", "demon tear", "sunfire splinters", "burnt page",
+  "big harpoonfish", "soaked page", "spirit flakes", "cache of runes",
+  "desiccated page", "granite dust",
+]);
+// The drop viewer reports only the conditional share for these rare boss uniques.
+const CONDITIONAL_UNIQUES = {
+  "npc:corporeal beast": new Set(["arcane sigil", "spectral sigil", "elysian sigil"]),
+  "npc:alchemical hydra": new Set(["hydra's eye", "hydra's fang", "hydra's heart"]),
+  "slayer:hydra": new Set(["hydra's eye", "hydra's fang", "hydra's heart"]),
+};
+const DETAIL_NOTE = "Percentage: chance you would have received the item by now.";
+const COLOUR_NOTE = "Colours: green under 1x, orange 1-2x, red 2-3x, dark red 3x+.";
+
+function conditionalUnique(src, name) {
+  return Boolean(CONDITIONAL_UNIQUES[src.key]?.has(name.toLowerCase()));
+}
+
+function isFiller(src, name, p) {
+  const n = String(name).toLowerCase();
+  if (FILLER_ITEMS.has(n)) return true;
+  if (/^(sinhaza shroud tier [1-5]|icthlarin's shroud \(tier [1-5]\))$/.test(n)) return true;
+  if (conditionalUnique(src, name)) return false;
+  return p > COMMON_CHANCE;
+}
+
 function rowsForSource(player, src, st) {
   const rec = st.s[src.key] ?? { n: 0, i: {} };
   const { rates, notes } = ratesFor(src, player);
   const rows = [];
   for (const id of src.items.keys()) {
     const item = rec.i[id] ?? (clogObtained(player, id) > 0 ? { d: 0, g: 1, a: null } : { d: rec.n, g: 0, a: null });
-    const p = rates.get(id) ?? null;
+    let p = rates.get(id) ?? null;
+    const name = itemName(id);
+    if (isFiller(src, name, p)) continue;
+    // Keep these uniques, but do not rank them by a conditional chance as if it were the per-kill rate.
+    if (p > COMMON_CHANCE && conditionalUnique(src, name)) p = null;
     if (!p && item.d === 0 && !item.g) continue;
     // Clue items no longer in the casket tables (3rd age, moved to the Partyhat Shop) are not tracked.
     if (!p && src.kind === "clue" && rates.size > 0) continue;
     if (src.kind === "clue" && thirdAgeRemoved() && /(^|\s)3rd age\b/i.test(itemName(id))) continue;
-    rows.push({ src, id, name: itemName(id), dry: item.d, got: item.g === 1, at: item.a, n: rec.n, p,
+    rows.push({ src, id, name, dry: item.d, got: item.g === 1, at: item.a, n: rec.n, p,
       ratio: p ? item.d * p : null });
   }
   return { rows, notes, rec };
+}
+
+/** Wrap one coloured journal line to the usable pixel width, preserving indentation. */
+function wrapJournal(line) {
+  if (!line) return [line];
+  const m = /^<col=([0-9a-fA-F]{6})>(.*)<\/col>$/.exec(line);
+  const text = m ? m[2] : String(line);
+  if (journalWidth(text) <= JOURNAL_TEXT_WIDTH) return [line];
+  const indent = (text.match(/^ */) || [""])[0];
+  const continuation = indent || INDENT;
+  const out = [];
+  let prefix = indent;
+  let current = prefix;
+  const emit = () => { out.push(m ? col(m[1], current) : current); prefix = continuation; current = prefix; };
+  for (const word of text.trim().split(/ +/)) {
+    const candidate = current === prefix ? current + word : current + " " + word;
+    if (journalWidth(candidate) <= JOURNAL_TEXT_WIDTH) { current = candidate; continue; }
+    if (current !== prefix) emit();
+    for (const char of word) {
+      if (journalWidth(current + char) > JOURNAL_TEXT_WIDTH && current !== prefix) emit();
+      current += char;
+    }
+  }
+  if (current !== prefix) emit();
+  return out;
+}
+
+/** Keep logical details together where possible, breaking at separators first. */
+function detailLines(parts, colour) {
+  const out = [];
+  let current = "";
+  for (const part of parts) {
+    const candidate = current ? current + " | " + part : part;
+    if (current && journalWidth(INDENT + candidate) > JOURNAL_TEXT_WIDTH) {
+      out.push(...wrapJournal(col(colour, INDENT + current)));
+      current = part;
+    } else current = candidate;
+  }
+  if (current) out.push(...wrapJournal(col(colour, INDENT + current)));
+  return out;
+}
+
+function ratioText(ratio) {
+  if (ratio > 0 && ratio < 0.01) return "under 0.01x";
+  const digits = ratio >= 10 ? 0 : ratio >= 1 ? 1 : 2;
+  return Number(ratio.toFixed(digits)).toLocaleString("en-US") + "x";
 }
 
 function rowLines(row, { showSource = true } = {}) {
   const unit = row.src.unit ?? "kills";
   const head = (showSource ? row.src.label + " - " : "") + row.name;
   if (row.got && row.dry === 0 && row.at != null) {
-    return [col(WC.got, head + ": obtained at " + plural(row.at, unit) + ", 0 since")];
+    return [
+      ...wrapJournal(col(WC.got, head)),
+      ...detailLines(["Obtained at " + plural(row.at, unit), "0 since"], WC.got),
+    ];
   }
   const parts = [plural(row.dry, unit) + " since last drop"];
   if (row.p) {
     parts.push(rateText(row.p));
-    parts.push(Number(row.ratio.toFixed(2)) + "x the rate");
+    parts.push(ratioText(row.ratio));
     const pct = pctByNow(row.p, row.dry);
-    if (pct != null) parts.push(pctText(pct) + " would have it by now");
+    if (pct != null) parts.push(pctText(pct) + " by now");
   }
   const colour = row.got && row.dry === 0 ? WC.got : drynessColour(row.ratio);
-  const tail = row.got ? (row.at != null ? " (last got at " + row.at.toLocaleString("en-US") + ")" : " (owned before tracking)") : "";
-  return [col(colour, head + ": " + parts.join(" | ") + tail)];
+  if (row.got) {
+    parts.push(row.at != null ? "last: " + row.at.toLocaleString("en-US") : "owned before tracking");
+    // The colour already shows dryness; leave out the multiplier if that keeps this to two lines.
+    if (row.p && journalWidth(INDENT + parts.join(" | ")) > JOURNAL_TEXT_WIDTH) {
+      const shorter = parts.filter((_, i) => i !== 2);
+      if (journalWidth(INDENT + shorter.join(" | ")) <= JOURNAL_TEXT_WIDTH) {
+        return [...wrapJournal(col(colour, head)), ...detailLines(shorter, colour)];
+      }
+    }
+  }
+  return [...wrapJournal(col(colour, head)), ...detailLines(parts, colour)];
+}
+
+/** Assemble complete item entries within the journal's line limit, keeping the footer. */
+function assembleWindow(header, rows, footer, showSource, paging = null) {
+  const head = header.flatMap(wrapJournal);
+  const foot = footer.flatMap(wrapJournal);
+  const groups = rows.map((r) => rowLines(r, { showSource }));
+  const total = head.length + foot.length + groups.reduce((n, g) => n + g.length, 0);
+  if (total <= JOURNAL_LINE_COUNT && (!paging || paging.page <= 1)) return [...head, ...groups.flat(), ...foot];
+  const shownByPage = [];
+  const notice = (page, pages) => {
+    if (!paging) return [col(WC.sub, "Showing " + shownByPage[0] + " of " + rows.length + " items (journal limit).")];
+    let text = "Page " + page + " of " + pages + ".";
+    if (page < pages) text += " Next: ::dry " + paging.query + " " + (page + 1);
+    return wrapJournal(col(WC.sub, text));
+  };
+  const budget = JOURNAL_LINE_COUNT - head.length - foot.length - 3;
+  const pages = [];
+  let current = [];
+  for (const g of groups) {
+    if (current.length && current.length + g.length > budget) { pages.push(current); current = []; }
+    if (!current.length) shownByPage.push(0);
+    shownByPage[shownByPage.length - 1]++;
+    current.push(...g);
+  }
+  pages.push(current);
+  const page = paging ? Math.min(Math.max(1, paging.page), pages.length) : 1;
+  const kept = pages[page - 1];
+  return [...head, ...notice(page, pages.length), "", ...kept, ...foot].slice(0, JOURNAL_LINE_COUNT);
 }
 
 function echoPityLines(player) {
@@ -859,6 +1006,7 @@ function overviewLines(player) {
   const st = stateOf(player);
   seed(player, st); save(player, st);
   const lines = [];
+  const footer = [];
   const all = [];
   const notes = new Set();
   for (const src of catalogue().sources.values()) {
@@ -875,34 +1023,34 @@ function overviewLines(player) {
   all.sort((a, b) => (b.ratio ?? -1) - (a.ratio ?? -1) || b.dry - a.dry);
   lines.push(col(WC.section, "Your driest items"));
   if (!all.length) lines.push(col(WC.text, "Nothing tracked yet. Kill bosses, open caskets or skill to start tracking."));
-  for (const r of all.slice(0, 25)) lines.push(...rowLines(r));
-  lines.push("");
-  lines.push(col(WC.section, "Echo dry-streak protection"));
-  for (const line of echoPityLines(player)) lines.push(line);
-  lines.push(col(WC.text, "::dry echo shows this in chat."));
-  lines.push("");
-  lines.push(col(WC.sub, "Colours: green under 1x the rate, orange 1-2x, red 2-3x, dark red 3x or more."));
-  lines.push(col(WC.sub, "::dry <boss, raid, clue tier or slayer monster> shows one source, e.g. ::dry zulrah."));
-  for (const n of notes) lines.push(col(WC.sub, n));
-  lines.push(col(WC.sub, "Existing kill counts were used to seed items you never had; skilling pets count from release."));
-  return lines;
+  footer.push("");
+  footer.push(col(WC.section, "Echo dry-streak protection"));
+  for (const line of echoPityLines(player)) footer.push(line);
+  footer.push(col(WC.text, "::dry echo shows this in chat."));
+  footer.push("");
+  footer.push(col(WC.sub, DETAIL_NOTE));
+  footer.push(col(WC.sub, COLOUR_NOTE));
+  footer.push(col(WC.sub, "For one source, add its name, e.g. ::dry zulrah."));
+  for (const n of notes) footer.push(col(WC.sub, n));
+  footer.push(col(WC.sub, "Existing kill counts were used to seed items you never had; skilling pets count from release."));
+  return assembleWindow(lines, all.slice(0, 25), footer, true);
 }
 
-function sourceLines(player, src) {
+function sourceLines(player, src, page = 1, query = null) {
   const st = stateOf(player);
   seed(player, st); save(player, st);
   const { rows, notes, rec } = rowsForSource(player, src, st);
-  const lines = [];
+  const lines = [], footer = [];
   lines.push(col(WC.text, plural(rec.n, src.unit) + " tracked" + (rec.seed ? " (including " + rec.seed.toLocaleString("en-US") + " from before tracking)" : "")));
   lines.push("");
   rows.sort((a, b) => (b.ratio ?? -1) - (a.ratio ?? -1) || b.dry - a.dry);
-  if (!rows.length) lines.push(col(WC.text, "No tracked collection log items for this source."));
-  for (const r of rows) lines.push(...rowLines(r, { showSource: false }));
-  if (notes.length) lines.push("");
-  for (const n of notes) lines.push(col(WC.sub, n));
-  lines.push("");
-  lines.push(col(WC.sub, "Colours: green under 1x the rate, orange 1-2x, red 2-3x, dark red 3x or more."));
-  return lines;
+  if (!rows.length) lines.push(col(WC.text, "No tracked rare collection log items for this source."));
+  if (notes.length) footer.push("");
+  for (const n of notes) footer.push(col(WC.sub, n));
+  footer.push("");
+  footer.push(col(WC.sub, DETAIL_NOTE));
+  footer.push(col(WC.sub, COLOUR_NOTE));
+  return assembleWindow(lines, rows, footer, false, { page, query: query || src.label.toLowerCase() });
 }
 
 const aligned = new WeakMap();
@@ -917,7 +1065,7 @@ function restoreAlignment(player) {
 }
 
 function show(player, title, lines) {
-  lines = lines.slice(0, JOURNAL_LINE_COUNT);
+  lines = lines.flatMap(wrapJournal).slice(0, JOURNAL_LINE_COUNT);
   const sender = player.getPacketSender?.();
   if (sender?.sendSubInterface && sender?.sendString && sender?.sendInterfaceScript) {
     try {
@@ -997,9 +1145,18 @@ function handleCommand(event) {
     show(player, "Dry Streak Tracker", overviewLines(player));
     return true;
   }
-  const found = findSource(tail);
+  let found = findSource(tail);
+  let page = 1;
+  let query = tail;
+  if (found.kind === "none") {
+    const m = /^(.*\S)\s+(?:page\s+)?([1-9][0-9]*)$/i.exec(tail);
+    if (m) {
+      const paged = findSource(m[1]);
+      if (paged.kind === "one") { found = paged; page = Number(m[2]); query = m[1]; }
+    }
+  }
   if (found.kind === "one") {
-    show(player, "Dry Streaks: " + found.src.label, sourceLines(player, found.src));
+    show(player, "Dry Streaks: " + found.src.label, sourceLines(player, found.src, page, query));
     return true;
   }
   if (found.kind === "many") {
@@ -1052,6 +1209,7 @@ module.exports = {
   SWITCH,
   ATTR,
   _test: {
+    rateText, journalWidth, wrapJournal, JOURNAL_WIDTH, JOURNAL_LINE_COUNT,
     SWITCH, ATTR, isEnabled, catalogue, resetCatalogue: () => { cat = null; }, sourceOfNpc, stateOf, overviewLines, sourceLines,
     findSource, handleCommand, show, existingCount, onRoll, onObtain, onCount, onCombatAchievementKill, onCasketOpened,
   },

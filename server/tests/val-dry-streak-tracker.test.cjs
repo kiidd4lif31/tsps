@@ -64,6 +64,13 @@ async function roll(p, name, drops = [], extra = {}) {
   await tick(); await tick();
 }
 const state = (p) => p.getAttribute(T.ATTR);
+function assertEntry(view, name, details) {
+  const lines = view.split(String.fromCharCode(10));
+  const at = lines.indexOf(name);
+  assert.ok(at >= 0, "missing " + name + " in:" + String.fromCharCode(10) + view);
+  assert.match(lines[at + 1] ?? "", details);
+}
+
 
 test("the switch is off under node --test when unset, and an explicit boolean wins", () => {
   delete overrides[SWITCH];
@@ -94,8 +101,8 @@ test("Zulrah kills count, a drop resets the streak and records the kill count", 
   const view = command(who, "::dry zulrah");
   assert.match(view.window, /Dry Streaks: Zulrah/);
   assert.match(view.window, /6 kills tracked/);
-  assert.match(view.window, /Tanzanite fang: obtained at 6 kills, 0 since/);
-  assert.match(view.window, /Magic fang: 6 kills since last drop \| 1\/[\d,.]+ \| [\d.]+x the rate \| [\d.]+% would have it by now/);
+  assertEntry(view.window, "Tanzanite fang", /^   Obtained at 6 kills [|] 0 since$/);
+  assertEntry(view.window, "Magic fang", /^   6 kills since last drop [|] 1[/][0-9,]+ [|] [0-9.]+x [|] [0-9.]+% by now$/);
   const opened = who.calls.some((c) => c.method === "sendInterface");
   assert.ok(opened || view.window.length > 0);
 });
@@ -169,8 +176,11 @@ test("clue caskets count per tier, and 3rd age items are not listed", async (t) 
   assert.equal(rec.i[2581].a, 7);
   const view = command(who, "::dry hard clues").window;
   assert.match(view, /7 caskets tracked/);
-  assert.match(view, /Robin Hood hat: obtained at 7 caskets, 0 since/);
-  assert.deepEqual(view.split("\n").filter((l) => /^3rd age/i.test(l) && /caskets since/.test(l)), [], "3rd age items are not listed");
+  const secondPage = command(who, "::dry hard clues 2").window;
+  assert.match(view, /Page 1 of 2[.] Next: ::dry hard clues 2/);
+  assert.match(secondPage, /Page 2 of 2/);
+  assertEntry(view + String.fromCharCode(10) + secondPage, "Robin Hood hat", /^   Obtained at 7 caskets [|] 0 since$/);
+  assert.deepEqual((view + String.fromCharCode(10) + secondPage).split(String.fromCharCode(10)).filter((l) => /^3rd age/i.test(l) && l !== "3rd age items are not in clue rewards on this server"), [], "3rd age items are not listed");
 });
 
 test("slayer monsters count kills and show their live rates", async (t) => {
@@ -179,7 +189,7 @@ test("slayer monsters count kills and show their live rates", async (t) => {
   for (let i = 0; i < 6; i++) await roll(who.p, "Abyssal demon", []);
   assert.equal(state(who.p).s["slayer:abyssal demon"].n, 6);
   const view = command(who, "::dry abyssal demon").window;
-  assert.match(view, /Abyssal whip: 6 kills since last drop \| 1\/512/);
+  assertEntry(view, "Abyssal whip", /^   6 kills since last drop [|] 1[/]512 [|] /);
 });
 
 test("skilling pet rolls count once per roll and show the pet chance", async (t) => {
@@ -190,7 +200,7 @@ test("skilling pet rolls count once per roll and show the pet chance", async (t)
     PM.emitCustomEvent("mining:success", { player: who.p, skill: Skill.MINING, petBase: 100000, petRolled: true });
   }
   assert.equal(state(who.p).sp.mining.n, 9);
-  assert.match(command(who, "::dry").window, /Skilling - Rock golem: 9 rolls since last drop \| 1\/[\d,]+/);
+  assertEntry(command(who, "::dry").window, "Skilling - Rock golem", /^   9 rolls since last drop [|] 1[/][0-9,]+/);
 });
 
 test("bots are not tracked, and nothing is tracked while the switch is off", async (t) => {
@@ -220,7 +230,7 @@ test("existing players start never-obtained items from their saved kill counts",
   assert.equal(state(who.p).s["npc:zulrah"].n, 301);
   const view = command(who, "::dry zulrah").window;
   assert.match(view, /301 kills tracked \(including 300 from before tracking\)/);
-  assert.match(view, /Tanzanite fang: .*\(owned before tracking\)/);
+  assertEntry(view, "Tanzanite fang", /^   .* [|] owned before tracking$/);
 });
 
 test("::dry echo still shows Echo dry-streak protection", (t) => {
@@ -247,4 +257,91 @@ test("::dry overview shows the Echo pity counters, and ::dry keeps its old Echo 
   assert.match(off.chat, /Echo Dry-Streak Protection/);
   assert.doesNotMatch(off.window, /Your driest items/);
   overrides[SWITCH] = true;
+});
+
+test("common drops and guaranteed trophies are hidden from both views, including seeded history", (t) => {
+  overrides[SWITCH] = true;
+  const who = actor(t, "filter");
+  who.p.setAttribute("combat-achievements:kills", { Zulrah: 1240, Vorkath: 612, "King Black Dragon": 500, Barrows: 200, "Corporeal Beast": 700 });
+  who.p.setAttribute("clog.items", {});
+  T.overviewLines(who.p);
+  const st = state(who.p);
+  for (const key of ["nex", "npc:zulrah", "npc:vorkath", "npc:king black dragon", "barrows", "npc:corporeal beast"]) {
+    const src = T.catalogue().sources.get(key);
+    const rec = st.s[key] ??= { n: 700, i: {} };
+    for (const id of src.items.keys()) rec.i[id] = { d: 700, g: 0, a: null };
+  }
+  const saved = JSON.stringify(st);
+  const overview = T.overviewLines(who.p).map(plain);
+  const cases = [
+    ["nex", ["Nihil shard"], ["Nexling"]],
+    ["npc:zulrah", ["Zul-andra teleport", "Zulrah's scales"], ["Magic fang", "Serpentine visage"]],
+    ["npc:vorkath", ["Vorkath's head"], ["Draconic visage"]],
+    ["npc:king black dragon", ["Kbd heads"], []],
+    ["barrows", ["Bolt rack"], ["Ahrim's hood"]],
+    ["npc:corporeal beast", [], ["Arcane sigil", "Spectral sigil", "Elysian sigil"]],
+  ];
+  for (const [key, hidden, shown] of cases) {
+    const src = T.catalogue().sources.get(key);
+    const view = T.sourceLines(who.p, src).map(plain);
+    for (const name of hidden) {
+      assert.ok(!view.includes(name), key + " should hide " + name);
+      assert.ok(!overview.includes(src.label + " - " + name), "overview should hide " + name);
+    }
+    for (const name of shown) assert.ok(view.includes(name), key + " should keep " + name);
+  }
+  assert.equal(JSON.stringify(state(who.p)), saved, "hiding display entries does not erase saved history");
+});
+
+test("journal entries fit the usable width and long lists stay within 210 lines", (t) => {
+  overrides[SWITCH] = true;
+  overrides["Val:clueUpgrades"] = true;
+  t.after(() => { delete overrides["Val:clueUpgrades"]; });
+  const who = actor(t, "layout");
+  who.p.setAttribute("combat-achievements:kills", { Zulrah: 12400, Vorkath: 20000, "General Graardor": 30000 });
+  who.p.setAttribute("clog.items", {});
+  T.overviewLines(who.p);
+  const st = state(who.p);
+  for (const [key, src] of T.catalogue().sources) {
+    if (!key.startsWith("clue:")) continue;
+    const rec = st.s[key] ??= { n: 1000, i: {} };
+    for (const id of src.items.keys()) rec.i[id] = { d: 1000, g: 0, a: null };
+  }
+  assert.equal(T.JOURNAL_WIDTH, 415, "431px journal container less the 16px scrollbar");
+  const views = [T.overviewLines(who.p), ...["npc:zulrah", "npc:vorkath", "clue:hard", "clue:easy", "cox", "toa"]
+    .map((key) => T.sourceLines(who.p, T.catalogue().sources.get(key)))];
+  for (const view of views) {
+    assert.ok(view.length <= 210, "journal line limit: " + view.length);
+    for (const raw of view) {
+      assert.ok(T.journalWidth(raw) <= T.JOURNAL_WIDTH, plain(raw) + " is " + T.journalWidth(raw) + "px");
+      const text = plain(raw);
+      assert.ok(!text.includes("<"), "unescaped markup in " + text);
+      if (/^[0-9,]+ [^|]+ since last drop/.test(text.trim())) assert.ok(text.startsWith("   "), "details are indented: " + text);
+      assert.doesNotMatch(text, /[|] 1[/][0-9,]*,?[0-9]+[.][0-9]+/);
+    }
+  }
+  const clues = views[3].map(plain);
+  assert.ok(clues.some((l) => /^Page 1 of [0-9]+[.] Next: ::dry hard clues 2$/.test(l)), clues.slice(-12).join(String.fromCharCode(10)));
+  assert.ok(clues.at(-1).startsWith("Colours:"), "footer remains visible");
+
+  const commandView = command(who, "::dry zulrah").window.split(String.fromCharCode(10));
+  assertEntry(commandView.join(String.fromCharCode(10)), "Magic fang", /^   12,400 kills since last drop [|] 1[/]/);
+
+  const long = "<col=000000>" + "MMMM ".repeat(40) + "</col>";
+  const wrapped = T.wrapJournal(long);
+  assert.ok(wrapped.length > 1);
+  for (const l of wrapped) {
+    assert.ok(l.startsWith("<col=000000>") && l.endsWith("</col>"));
+    assert.ok(T.journalWidth(l) <= T.JOURNAL_WIDTH);
+  }
+  assert.equal(wrapped.map(plain).join(" ").trim().split(/ +/).length, 40);
+});
+
+test("drop rates are displayed as whole-number chances", () => {
+  assert.equal(T.rateText(1 / 15.8), "1/16");
+  assert.equal(T.rateText(1 / 64), "1/64");
+  assert.equal(T.rateText(1 / 99.7), "1/100");
+  assert.equal(T.rateText(1 / 2667), "1/2,667");
+  assert.equal(T.rateText(1), "guaranteed");
+  assert.equal(T.rateText(null), "rate varies");
 });
