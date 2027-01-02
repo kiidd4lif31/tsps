@@ -428,7 +428,7 @@ test("2. Boss Hunter & 7. Pet Hunter boss drops (1/400 reg, 1/200 endgame, Nex/P
     Bonds.activateBond(player, "boss", 4);
     const bossChance = { player, npc: kbd, npcId: 239, rules: [] };
     api.emitCustomEvent("npc-drops:chance", bossChance);
-    assert.ok(bossChance.rules.some((r) => r.maxChance === 0.1 && r.multiplier === 1.05));
+    assert.ok(bossChance.rules.some((r) => r.rarerThan === 0.1 && r.pattern instanceof RegExp && r.multiplier === 1.05));
 
     const raidChance = { player, source: "Chambers of Xeric", rules: [] };
     api.emitCustomEvent("drops:chance", raidChance);
@@ -498,12 +498,15 @@ test("4. Raider drops (1/60 CoX/ToB/ToA + 1/1000 pet) and buffs (ToB +10% unique
     assert.ok(tobDrops.rules.some((r) => r.multiplier === 1.1));
 
     // Buff: 50% cheaper raid retrieval fees (ToB & ToA only, not Vorkath)
+    // The retrieval chest must be open for the discount (a stale __retrievalOwner must not count)
+    const baseSender = player.getPacketSender();
+    player.getPacketSender = () => ({ ...baseSender, isSubInterfaceOpen: (id) => id === 602 });
     player.__retrievalOwner = "tob";
     const tobFee = { player, amount: 100_000, office: false };
     api.emitCustomEvent("gravestones:pay-fee", tobFee);
     assert.equal(tobFee.amount, 50_000);
 
-    player.__retrievalOwner = "toa";
+    player.__retrievalOwner = "tombs-of-amascut"; // real owner set by Retrieval.TombsOfAmascut.js
     const toaFee = { player, amount: 500_000, office: false };
     api.emitCustomEvent("gravestones:pay-fee", toaFee);
     assert.equal(toaFee.amount, 250_000);
@@ -642,6 +645,144 @@ test("CoX & ToA raid point/death wrappers (+10% points, CoX 50% less death point
       const vorkRows = DropViewer._test.customRows({ name: "Vorkath", ids: [8061] }, player);
       assert.ok(vorkRows.some((r) => r.itemId === 50056 && r.exact === "1/200"), "Vorkath should show 1/200 Boss Hunter bond");
     }
+  } finally {
+    api.restore();
+  }
+});
+
+// --- Audit fixes (real emitters / real rule fields) ---
+
+test("audit: Boss Hunter unique rule uses pattern + rarerThan that NpcDrops actually reads", () => {
+  const api = makeHarness({ [Bonds.SWITCH]: true });
+  try {
+    Bonds.register(api);
+    const player = makePlayer("Bosser");
+    Bonds.activateBond(player, "boss", 4);
+    const kbd = { getId: () => 239, getName: () => "King Black Dragon" };
+    const req = { player, npc: kbd, npcId: 239, rules: [] };
+    api.emitCustomEvent("npc-drops:chance", req);
+    const rule = req.rules.find((r) => r.multiplier === 1.05);
+    assert.ok(rule, "boss unique rule pushed");
+    assert.equal(typeof rule.pattern?.test, "function", "NpcDrops calls rule.pattern.test");
+    assert.equal(rule.rarerThan, 0.1, "NpcDrops limits rare rows via rarerThan");
+    const src = fs.readFileSync(path.resolve(__dirname, "../plugins/npcs/NpcDrops.plugin.js"), "utf8");
+    assert.ok(src.includes("rule.rarerThan"), "NpcDrops still reads rarerThan");
+  } finally {
+    api.restore();
+  }
+});
+
+test("audit: ToA completion { raid } payload rolls Raider/Pet bonds for raid.players", () => {
+  const api = makeHarness({ [Bonds.SWITCH]: true });
+  try {
+    Bonds.register(api);
+    const a = makePlayer("ToaA");
+    const b = makePlayer("ToaB");
+    Bonds._test.setRandom(() => 0.0);
+    api.emitCustomEvent("toa:raid-won", { raid: { players: [a, b] } });
+    assert.equal(a.getInventory().getAmount(50058), 1);
+    assert.equal(b.getInventory().getAmount(50058), 1);
+    assert.equal(a.getInventory().getAmount(50061), 1);
+    const src = fs.readFileSync(path.resolve(__dirname, "../plugins/minigames/toa/RaidState.TombsOfAmascut.js"), "utf8");
+    assert.ok(src.includes('emitCustomEvent("toa:raid-won", { raid })'), "ToA still emits { raid }");
+  } finally {
+    api.restore();
+  }
+});
+
+test("audit: raid retrieval discount uses real ToA owner, needs the chest open, never Death's Office", () => {
+  const api = makeHarness({ [Bonds.SWITCH]: true });
+  try {
+    Bonds.register(api);
+    const toaSrc = fs.readFileSync(path.resolve(__dirname, "../plugins/minigames/toa/Retrieval.TombsOfAmascut.js"), "utf8");
+    const tobSrc = fs.readFileSync(path.resolve(__dirname, "../plugins/minigames/tob/Retrieval.TheatreOfBlood.js"), "utf8");
+    const toaOwner = toaSrc.match(/const OWNER = "([^"]+)"/)[1];
+    const tobOwner = tobSrc.match(/const OWNER = "([^"]+)"/)[1];
+    assert.equal(toaOwner, "tombs-of-amascut");
+
+    const player = makePlayer("Raider");
+    Bonds.activateBond(player, "raider", 5);
+    let open = true;
+    const base = player.getPacketSender();
+    player.getPacketSender = () => ({ ...base, isSubInterfaceOpen: () => open });
+    const fee = (extra = {}) => { const r = { player, amount: 100_000, office: false, ...extra }; api.emitCustomEvent("gravestones:pay-fee", r); return r.amount; };
+
+    player.__retrievalOwner = toaOwner;
+    assert.equal(fee(), 50_000, "ToA retrieval fee halved while chest open");
+    player.__retrievalOwner = tobOwner;
+    assert.equal(fee(), 50_000, "ToB retrieval fee halved while chest open");
+
+    // Stale owner after closing the chest: later fees are not discounted
+    open = false;
+    assert.equal(fee(), 100_000, "stale ToB owner with chest closed");
+    open = true;
+    assert.equal(fee({ office: true }), 100_000, "Death's Office fee never discounted");
+    player.__retrievalOwner = "vorkath";
+    assert.equal(fee(), 100_000);
+    player.__retrievalOwner = "toa";
+    assert.equal(fee(), 100_000, "old fake owner no longer matches");
+  } finally {
+    api.restore();
+  }
+});
+
+test("audit: raid +10% points is not floored away on small awards (CoX and ToA)", () => {
+  const api = makeHarness({ [Bonds.SWITCH]: true });
+  try {
+    Bonds.register(api);
+    const player = makePlayer("Raider3");
+    Bonds.activateBond(player, "raider", 5);
+
+    const CoxState = require("../plugins/minigames/cox/RaidState.ChambersOfXeric");
+    const CoxRaid = CoxState.CoxRaid || CoxState.Raid;
+    const fakeRaid = Object.create(CoxRaid.prototype);
+    fakeRaid.original = new Set(["Raider3"]);
+    fakeRaid.points = new Map([["Raider3", 0]]);
+    fakeRaid.totalPoints = 0;
+    fakeRaid.players = new Set();
+    fakeRaid.refreshPoints = () => {};
+    for (let i = 0; i < 10; i++) fakeRaid.addPoints(player, 1);
+    assert.equal(fakeRaid.points.get("Raider3"), 11, "ten 1-point awards become 11");
+
+    try {
+      const ToaState = require("../plugins/minigames/toa/RaidState.TombsOfAmascut");
+      const ToaRaid = ToaState.ToaRaid || ToaState.Raid;
+      const member = { roomPoints: 0 };
+      const fakeToa = Object.create(ToaRaid.prototype);
+      fakeToa.members = new Map([[player, member]]);
+      for (let i = 0; i < 10; i++) fakeToa.addPoints(player, 5);
+      assert.equal(member.roomPoints, 55, "ten 5-point awards become 55");
+    } catch (e) {
+      if (e instanceof assert.AssertionError) throw e;
+    }
+
+    // Without the bond nothing changes
+    const plain = makePlayer("Plain");
+    const r2 = Object.create(CoxRaid.prototype);
+    r2.original = new Set(["Plain"]);
+    r2.points = new Map([["Plain", 0]]);
+    r2.totalPoints = 0;
+    r2.players = new Set();
+    r2.refreshPoints = () => {};
+    for (let i = 0; i < 10; i++) r2.addPoints(plain, 1);
+    assert.equal(r2.points.get("Plain"), 10);
+  } finally {
+    api.restore();
+  }
+});
+
+test("audit: full bank tab 0 sends the bond to another bank tab before holding it", () => {
+  const api = makeHarness({ [Bonds.SWITCH]: true });
+  try {
+    Bonds.register(api);
+    const player = makePlayer("Tabs", { invCap: 0 });
+    const tab0 = makeBank(0);
+    const tab1 = makeBank(5);
+    player.getBanks = () => [tab0, tab1];
+    player.getBank = (i = 0) => [tab0, tab1][i];
+    Bonds.deliverBond(player, Bonds.BOND_BY_KEY.get("boss"), "Vorkath");
+    assert.equal(tab1.getAmount(50056), 1);
+    assert.equal(player.getAttribute(Bonds._test.PENDING_ATTRIBUTE), undefined);
   } finally {
     api.restore();
   }

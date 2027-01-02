@@ -416,18 +416,47 @@ function setPendingBonds(player, list) {
   player?.setAttribute?.(PENDING_ATTRIBUTE, list);
 }
 
+/** Bank tabs that can take items (skips the bank search tab), tab 0 first. */
+function bankTabs(player) {
+  const tabs = [];
+  try {
+    const all = player?.getBanks?.();
+    if (Array.isArray(all)) {
+      const searchIdx = core?.Bank?.BANK_SEARCH_TAB_INDEX;
+      all.forEach((tab, idx) => { if (tab && idx !== searchIdx) tabs.push(tab); });
+    }
+  } catch { /* fall back to tab 0 */ }
+  if (tabs.length === 0) {
+    try {
+      const b0 = player?.getBank?.(0);
+      if (b0) tabs.push(b0);
+    } catch { /* no bank */ }
+  }
+  return tabs;
+}
+
+/** Puts the bond in the first bank tab with room. Returns true when it was banked. */
+function bankBond(player, item) {
+  for (const tab of bankTabs(player)) {
+    if ((tab.getAddableAmount?.(item) ?? 1) < 1) continue;
+    if (tab.addItem) tab.addItem(item);
+    else if (tab.add) tab.add(item);
+    else continue;
+    return true;
+  }
+  return false;
+}
+
 function deliverBond(player, bond, sourceLabel = "") {
   if (!player || isBot(player) || !bond) return { delivered: false, destination: "none" };
   const item = makeItem(bond.id, 1);
   const inventory = player.getInventory?.();
-  const bank = player.getBank?.();
 
   let destination = null;
   if (inventory && (inventory.getAddableAmount?.(item) ?? (inventory.getFreeSlots?.() ?? 0)) >= 1) {
     inventory.addItem ? inventory.addItem(item) : inventory.add?.(item);
     destination = "inventory";
-  } else if (bank && (bank.getAddableAmount?.(item) ?? 1) >= 1) {
-    bank.addItem ? bank.addItem(item) : bank.add?.(item);
+  } else if (bankBond(player, item)) {
     destination = "bank";
   } else {
     const pending = getPendingBonds(player);
@@ -455,7 +484,6 @@ function claimPendingBonds(player) {
   const remaining = [];
   let claimed = 0;
   const inventory = player.getInventory?.();
-  const bank = player.getBank?.();
   for (const entry of pending) {
     const bond = BOND_BY_ID.get(entry.itemId);
     const item = makeItem(entry.itemId, entry.amount);
@@ -463,8 +491,7 @@ function claimPendingBonds(player) {
       inventory.addItem ? inventory.addItem(item) : inventory.add?.(item);
       claimed += entry.amount;
       player.sendMessage?.(TAG + "Claimed held " + (bond?.name ?? "Buff bond") + " (sent to your inventory).");
-    } else if (bank && (bank.getAddableAmount?.(item) ?? 1) >= entry.amount) {
-      bank.addItem ? bank.addItem(item) : bank.add?.(item);
+    } else if (bankBond(player, item)) {
       claimed += entry.amount;
       player.sendMessage?.(TAG + "Claimed held " + (bond?.name ?? "Buff bond") + " (sent to your bank).");
     } else {
@@ -797,7 +824,8 @@ function onNpcDropChance(request) {
     request.rules.push({ pattern: CLUE_DROP_PATTERN, multiplier: CLUE_DROP_MULTIPLIER });
   }
   if (hasActiveBond(player, "boss") && isBossNpc(request.npc, request.npcId)) {
-    request.rules.push({ maxChance: RARE_CHANCE, multiplier: BOSS_UNIQUE_MULTIPLIER });
+    // NpcDrops reads `rarerThan` (not `maxChance`) and calls rule.pattern.test, so both are required.
+    request.rules.push({ pattern: /.*/, rarerThan: RARE_CHANCE, multiplier: BOSS_UNIQUE_MULTIPLIER });
   }
   if (hasActiveBond(player, "pet")) {
     request.rules.push({ pattern: getPetNameRegex(), multiplier: PET_CHANCE_MULTIPLIER });
@@ -871,7 +899,8 @@ function onTobCompleted(ev) {
 }
 
 function onToaRaidWon(ev) {
-  const players = ev?.players ?? (ev?.player ? [ev.player] : []);
+  // Tombs of Amascut emits { raid }; the raiders are raid.players.
+  const players = ev?.players ?? ev?.raid?.players ?? (ev?.player ? [ev.player] : []);
   handleRaidCompletion(players, "Tombs of Amascut");
 }
 
@@ -880,13 +909,55 @@ function onDiaryTask(ev) {
   handleRaidCompletion([ev.player], "Chambers of Xeric");
 }
 
+// Retrieval owners as the retrieval plugins set player.__retrievalOwner when they open their chest.
+const RAID_RETRIEVAL_OWNERS = new Set(["tob", "tombs-of-amascut"]);
+let retrievalInterfaceId = null;
+
+/**
+ * __retrievalOwner is never cleared when the chest closes, so it can be stale. The ToB/ToA chest is
+ * only the one being paid while the shared gravestone_retrieval interface is still open.
+ */
+function retrievalChestOpen(player) {
+  const sender = player?.getPacketSender?.();
+  if (typeof sender?.isSubInterfaceOpen !== "function") return false;
+  try {
+    if (retrievalInterfaceId === null) {
+      const { CacheDefinitions } = require("../../dist/game/cache/CacheDefinitions");
+      let comp = null;
+      try { comp = CacheDefinitions.getComponentId("gravestone_retrieval:items"); } catch { comp = null; }
+      // gravestone_retrieval is interface 602 (cache names unavailable before the cache loads).
+      retrievalInterfaceId = Number.isInteger(comp) ? comp >>> 16 : 602;
+    }
+    return sender.isSubInterfaceOpen(retrievalInterfaceId) === true;
+  } catch {
+    return false;
+  }
+}
+
 function onGravestonesPayFee(request) {
   if (!isEnabled() || !request?.player || !hasActiveBond(request.player, "raider")) return;
-  const owner = request.player.__retrievalOwner;
-  if (owner !== "tob" && owner !== "toa") return;
+  if (request.office === true) return; // Death's Office fees are never raid retrieval fees
+  const player = request.player;
+  if (!RAID_RETRIEVAL_OWNERS.has(player.__retrievalOwner)) return;
+  if (!retrievalChestOpen(player)) return;
   const amt = Number(request.amount);
   if (!Number.isFinite(amt) || amt <= 0) return;
   request.amount = Math.floor(amt * RAIDER_DEATH_DISCOUNT);
+}
+
+/**
+ * Raid addPoints floors what it is given, so a plain x1.1 loses the bonus on small awards
+ * (1 -> 1.1 -> 1, 5 -> 5.5 -> 5). Keep each raider's leftover fraction on the raid and add it
+ * once it reaches a whole point, so the +10% averages out exactly.
+ */
+function boostedRaidPoints(raid, player, amount) {
+  if (!isEnabled() || !(amount > 0) || !hasActiveBond(player, "raider")) return amount;
+  if (!raid.__valBuffBondsCarry) raid.__valBuffBondsCarry = new Map();
+  const key = String(player?.getUsername?.() ?? "").toLowerCase() || player;
+  const total = amount * RAIDER_POINTS_MULTIPLIER + (raid.__valBuffBondsCarry.get(key) || 0);
+  const whole = Math.floor(total + 1e-9);
+  raid.__valBuffBondsCarry.set(key, total - whole);
+  return whole;
 }
 
 function installRaidPointAndDeathWrappers() {
@@ -899,8 +970,7 @@ function installRaidPointAndDeathWrappers() {
       const origAdd = CoxRaid.prototype.addPoints;
       if (typeof origAdd === "function") {
         CoxRaid.prototype.addPoints = function (player, amount) {
-          const boost = isEnabled() && amount > 0 && hasActiveBond(player, "raider") ? RAIDER_POINTS_MULTIPLIER : 1;
-          return origAdd.call(this, player, amount * boost);
+          return origAdd.call(this, player, boostedRaidPoints(this, player, amount));
         };
       }
       const origDeath = CoxRaid.prototype.onDeath;
@@ -939,8 +1009,7 @@ function installRaidPointAndDeathWrappers() {
       const origAdd = ToaRaid.prototype.addPoints;
       if (typeof origAdd === "function") {
         ToaRaid.prototype.addPoints = function (player, amount) {
-          const boost = isEnabled() && amount > 0 && hasActiveBond(player, "raider") ? RAIDER_POINTS_MULTIPLIER : 1;
-          return origAdd.call(this, player, amount * boost);
+          return origAdd.call(this, player, boostedRaidPoints(this, player, amount));
         };
       }
     }
