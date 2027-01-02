@@ -473,7 +473,14 @@ function deliverItem(player, prize) {
 function normalizeState(raw, today) {
   const s = (raw && typeof raw === "object") ? raw : {};
   let lastFreeDay = typeof s.lastFreeDay === "string" ? s.lastFreeDay : null;
-  let freeSpins = Number.isFinite(Number(s.freeSpins)) ? Math.max(0, Math.min(FREE_SPINS_PER_DAY, Math.floor(Number(s.freeSpins)))) : 0;
+  let bonusFreeDay = typeof s.bonusFreeDay === "string" ? s.bonusFreeDay : null;
+  let bonusFreeGranted = Number.isFinite(Number(s.bonusFreeGranted)) ? Math.max(0, Math.floor(Number(s.bonusFreeGranted))) : 0;
+  if (bonusFreeDay !== today) {
+    bonusFreeDay = today;
+    bonusFreeGranted = 0;
+  }
+  const maxFreeToday = FREE_SPINS_PER_DAY + bonusFreeGranted;
+  let freeSpins = Number.isFinite(Number(s.freeSpins)) ? Math.max(0, Math.min(maxFreeToday, Math.floor(Number(s.freeSpins)))) : 0;
   let paidSpins = Number.isFinite(Number(s.paidSpins)) ? Math.max(0, Math.floor(Number(s.paidSpins))) : 0;
   const giftedSpins = Number.isFinite(Number(s.giftedSpins)) ? Math.max(0, Math.floor(Number(s.giftedSpins))) : 0;
   let paidBoughtDay = typeof s.paidBoughtDay === "string" ? s.paidBoughtDay : null;
@@ -495,6 +502,8 @@ function normalizeState(raw, today) {
   return {
     lastFreeDay,
     freeSpins,
+    bonusFreeDay,
+    bonusFreeGranted,
     paidSpins,
     giftedSpins,
     paidBoughtDay,
@@ -508,6 +517,16 @@ function getAndSyncState(player) {
   const today = dayKey();
   const raw = player?.getAttribute?.(STATE_ATTRIBUTE);
   const state = normalizeState(raw, today);
+  if (player && getTotalLevel(player) >= MIN_TOTAL_LEVEL && api?.emitCustomEvent) {
+    const req = { player, bonus: 0 };
+    try { api.emitCustomEvent("val-wheel:bonus-free-spins", req); } catch { /* ignore */ }
+    const desired = Math.max(0, Math.floor(Number(req.bonus) || 0));
+    if (desired > state.bonusFreeGranted) {
+      const delta = desired - state.bonusFreeGranted;
+      state.bonusFreeGranted = desired;
+      state.freeSpins += delta;
+    }
+  }
   player?.setAttribute?.(STATE_ATTRIBUTE, state);
   return state;
 }
@@ -762,6 +781,10 @@ function spinWheel(player) {
     } else if (prize.tier === "mega_rare") {
       broadcasted = broadcastGlobal(MEGA_TAG + "JACKPOT! " + displayName(player) + " spun a MEGA-RARE prize: <col=ff3333>" + prize.name + "</col>!");
     }
+
+    try {
+      api?.emitCustomEvent?.("val-wheel:spun", { player, usedFree, tier: prize.tier, prize: serializePrize(prize) });
+    } catch { /* never break a spin */ }
 
     return {
       ok: true,

@@ -280,6 +280,28 @@ function customRows(choice, player) {
         exact: `1/${caskets.CASKET_DROP_RATE}`, note: "Val custom drop, only on a Slayer task" });
     }
   }
+  const bonds = optional("../items/ValBuffBonds.plugin");
+  if (bonds && bonds.isEnabled?.()) {
+    const isBoss = Boolean(box?._test?.isBoss && choice.ids.some((id) => box._test.isBoss(id)));
+    if (isBoss) {
+      const endgame = Boolean(bonds.isEndgameBoss?.(null, choice.name));
+      const bossRate = endgame ? bonds.BOSS_ENDGAME_RATE : bonds.BOSS_REGULAR_RATE;
+      rows.push({
+        itemId: 50056, name: "Bond of the Boss Hunter", quantity: " x1", probability: 1 / bossRate,
+        exact: `1/${bossRate}`, note: endgame ? "Val custom drop (endgame boss, independent)" : "Val custom drop (boss, independent)",
+      });
+      rows.push({
+        itemId: 50061, name: "Bond of the Pet Hunter", quantity: " x1", probability: 1 / bonds.PET_BOSS_OR_RAID_RATE,
+        exact: `1/${bonds.PET_BOSS_OR_RAID_RATE}`, note: "Val custom drop (boss, independent)",
+      });
+    }
+    if (caskets?.isSuperiorName?.(choice.name)) {
+      rows.push({
+        itemId: 50057, name: "Bond of the Slayer", quantity: " x1", probability: 1 / bonds.SLAYER_SUPERIOR_RATE,
+        exact: `1/${bonds.SLAYER_SUPERIOR_RATE}`, note: "Val custom drop (superior slayer, independent)",
+      });
+    }
+  }
   return rows;
 }
 

@@ -2888,5 +2888,208 @@
       "grandExchangeSellValue": 200000000,
       "guidePrice": 200000000
     }
+  },
+  {
+    "id": 50055,
+    "baseItemId": 13190,
+    "objType": {
+      "name": "Bond of the Clue Hunter",
+      "examine": "Redeem for 3-7 days of Clue Hunter buffs: 1 fewer clue step (min 1) and +10% clue drops.",
+      "inventoryActions": [
+        "Redeem",
+        null,
+        null,
+        null,
+        "Drop"
+      ],
+      "note": -1,
+      "notedId": -1,
+      "unnotedId": -1,
+      "placeholder": -1,
+      "isTradable": true,
+      "isUntradable": false
+    },
+    "itemDef": {
+      "tradeable": true,
+      "stackable": false,
+      "sellable": true,
+      "grandExchangeValue": 25000000,
+      "grandExchangeSellValue": 25000000,
+      "guidePrice": 25000000
+    }
+  },
+  {
+    "id": 50056,
+    "baseItemId": 13190,
+    "objType": {
+      "name": "Bond of the Boss Hunter",
+      "examine": "Redeem for 3-7 days of Boss Hunter buffs: +5% boss unique drop chance.",
+      "inventoryActions": [
+        "Redeem",
+        null,
+        null,
+        null,
+        "Drop"
+      ],
+      "note": -1,
+      "notedId": -1,
+      "unnotedId": -1,
+      "placeholder": -1,
+      "isTradable": true,
+      "isUntradable": false
+    },
+    "itemDef": {
+      "tradeable": true,
+      "stackable": false,
+      "sellable": true,
+      "grandExchangeValue": 50000000,
+      "grandExchangeSellValue": 50000000,
+      "guidePrice": 50000000
+    }
+  },
+  {
+    "id": 50057,
+    "baseItemId": 13190,
+    "objType": {
+      "name": "Bond of the Slayer",
+      "examine": "Redeem for 3-7 days of Slayer buffs: +10% Slayer points and +20% superior chance.",
+      "inventoryActions": [
+        "Redeem",
+        null,
+        null,
+        null,
+        "Drop"
+      ],
+      "note": -1,
+      "notedId": -1,
+      "unnotedId": -1,
+      "placeholder": -1,
+      "isTradable": true,
+      "isUntradable": false
+    },
+    "itemDef": {
+      "tradeable": true,
+      "stackable": false,
+      "sellable": true,
+      "grandExchangeValue": 30000000,
+      "grandExchangeSellValue": 30000000,
+      "guidePrice": 30000000
+    }
+  },
+  {
+    "id": 50058,
+    "baseItemId": 13190,
+    "objType": {
+      "name": "Bond of the Raider",
+      "examine": "Redeem for 3-7 days of Raider buffs: +10% raid points (ToB +10% uniques) and 50% cheaper raid deaths.",
+      "inventoryActions": [
+        "Redeem",
+        null,
+        null,
+        null,
+        "Drop"
+      ],
+      "note": -1,
+      "notedId": -1,
+      "unnotedId": -1,
+      "placeholder": -1,
+      "isTradable": true,
+      "isUntradable": false
+    },
+    "itemDef": {
+      "tradeable": true,
+      "stackable": false,
+      "sellable": true,
+      "grandExchangeValue": 50000000,
+      "grandExchangeSellValue": 50000000,
+      "guidePrice": 50000000
+    }
+  },
+  {
+    "id": 50059,
+    "baseItemId": 13190,
+    "objType": {
+      "name": "Bond of the Skiller",
+      "examine": "Redeem for 3-7 days of Skiller buffs: +10% skilling XP.",
+      "inventoryActions": [
+        "Redeem",
+        null,
+        null,
+        null,
+        "Drop"
+      ],
+      "note": -1,
+      "notedId": -1,
+      "unnotedId": -1,
+      "placeholder": -1,
+      "isTradable": true,
+      "isUntradable": false
+    },
+    "itemDef": {
+      "tradeable": true,
+      "stackable": false,
+      "sellable": true,
+      "grandExchangeValue": 25000000,
+      "grandExchangeSellValue": 25000000,
+      "guidePrice": 25000000
+    }
+  },
+  {
+    "id": 50060,
+    "baseItemId": 13190,
+    "objType": {
+      "name": "Bond of the Gambler",
+      "examine": "Redeem for 3-7 days of Gambler buffs: +3 free Wheel of Fortune spins per day.",
+      "inventoryActions": [
+        "Redeem",
+        null,
+        null,
+        null,
+        "Drop"
+      ],
+      "note": -1,
+      "notedId": -1,
+      "unnotedId": -1,
+      "placeholder": -1,
+      "isTradable": true,
+      "isUntradable": false
+    },
+    "itemDef": {
+      "tradeable": true,
+      "stackable": false,
+      "sellable": true,
+      "grandExchangeValue": 35000000,
+      "grandExchangeSellValue": 35000000,
+      "guidePrice": 35000000
+    }
+  },
+  {
+    "id": 50061,
+    "baseItemId": 13190,
+    "objType": {
+      "name": "Bond of the Pet Hunter",
+      "examine": "Redeem for 3-7 days of Pet Hunter buffs: +15% boss and skilling pet chance.",
+      "inventoryActions": [
+        "Redeem",
+        null,
+        null,
+        null,
+        "Drop"
+      ],
+      "note": -1,
+      "notedId": -1,
+      "unnotedId": -1,
+      "placeholder": -1,
+      "isTradable": true,
+      "isUntradable": false
+    },
+    "itemDef": {
+      "tradeable": true,
+      "stackable": false,
+      "sellable": true,
+      "grandExchangeValue": 50000000,
+      "grandExchangeSellValue": 50000000,
+      "guidePrice": 50000000
+    }
   }
 ]
