@@ -452,8 +452,12 @@ function recordEchoGearRoll(player, gotGear) {
   saveState(player, state);
 }
 
-function handleDryCommand({ player }) {
+function handleDryCommand(event) {
+  const { player } = event || {};
   if (!player) return;
+  // The dry streak tracker owns ::dry; Echo protection stays on ::dry echo while it is on.
+  const tail = (Array.isArray(event.parts) && event.parts.length ? event.parts.slice(1).join(" ") : String(event.raw ?? "").replace(/^\S+\s*/, "")).trim().toLowerCase();
+  if (tail !== "echo" && dryTrackerOn()) return false;
   if (!isDryProtectionEnabled()) {
     player.sendMessage?.("Echo dry-streak protection is currently disabled.");
     return;
@@ -464,6 +468,12 @@ function handleDryCommand({ player }) {
   player.sendMessage?.(`Boss Echo Orb dry streak: <col=ffff00>${s.dryBossOrbKills}/${ORB_BOSS_DRY_CAP}</col> eligible boss kills (guaranteed at ${ORB_BOSS_DRY_CAP})`);
   player.sendMessage?.(`Raid Echo Orb dry streak: <col=ffff00>${s.dryRaidOrbClears}/${ORB_RAID_DRY_CAP}</col> raid clears (guaranteed at ${ORB_RAID_DRY_CAP})`);
   player.sendMessage?.(`Echo Gear dry streak: <col=ffff00>${s.dryEchoGearKills}/${ECHO_GEAR_DRY_CAP}</col> Echo kills (next kill chance: ${gearPct}%, guaranteed at ${ECHO_GEAR_DRY_CAP})`);
+}
+
+function dryTrackerOn() {
+  const raw = api?.getPluginConfig?.("Val:dryStreakTracker", undefined);
+  if (typeof raw === "boolean") return raw;
+  return !isTestProcess();
 }
 
 function onEchoCredited(event, random = Math.random) {
