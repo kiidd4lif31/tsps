@@ -146,7 +146,7 @@ function maxSwing(p, target) {
   }
 }
 
-const boost = (n) => Math.floor((n * 107) / 100);
+const boost = (n) => Math.floor((n * 120) / 100);
 const split = (n, size) => Array.from({ length: Math.min(3, size) }, (_, i) => Math.floor(n / 2 ** i));
 
 test("scythe switch defaults off under tests and on live; explicit values win", () => {
@@ -175,7 +175,7 @@ test("scythe switch defaults off under tests and on live; explicit values win", 
   }
 });
 
-test("every charged scythe gets +7% damage on all hits and +7% accuracy, once", () => {
+test("every charged scythe gets +20% damage on all hits and +20% accuracy, once", () => {
   for (const id of CHARGED) {
     const p = makePlayer(id);
     for (const size of [1, 2, 3, 5]) {

@@ -1,7 +1,7 @@
 "use strict";
 
 /**
- * Val: +7% accuracy and damage for the charged Scythe of Vitur, Holy Scythe of Vitur and
+ * Val: +20% accuracy and damage for the charged Scythe of Vitur, Holy Scythe of Vitur and
  * Sanguine Scythe of Vitur, in PvM and PvP alike (the same scope as the toxic blowpipe's +3%).
  * The scythe derives its second and third hits from the boosted max hit, so every hit gets it once.
  * Switch "Val:scytheBuff": unset means on live, off under node --test; an explicit boolean wins.
@@ -33,18 +33,18 @@ function boost(attacker, value) {
   const core = api.core;
   const weapon = attacker.getAsPlayer().getEquipment()?.get(core.Equipment.WEAPON_SLOT);
   if (!weapon || !CHARGED_SCYTHES.has(Number(weapon.getId()))) return value;
-  return Math.floor((value * 107) / 100);
+  return Math.floor((value * 120) / 100);
 }
 
 module.exports = {
   name: "ValScytheBuff",
-  description: "Val: charged Scythe of Vitur variants get +7% accuracy and damage.",
+  description: "Val: charged Scythe of Vitur variants get +20% accuracy and damage.",
   config: {
     [SWITCH]: {
       type: "boolean",
-      label: "Scythe of Vitur +7% accuracy and damage",
+      label: "Scythe of Vitur +20% accuracy and damage",
       defaultText: "On for Val's live server when unset; off under node --test",
-      help: "Charged normal, Holy and Sanguine Scythes of Vitur get +7% accuracy and +7% damage on every hit. Uncharged scythes are unchanged.",
+      help: "Charged normal, Holy and Sanguine Scythes of Vitur get +20% accuracy and +20% damage on every hit. Uncharged scythes are unchanged.",
     },
   },
   register(pluginApi) {
