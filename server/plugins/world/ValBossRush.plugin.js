@@ -2823,6 +2823,72 @@ function openIntermissionPromptForPlayer(run, player, { sendChatSummary = true }
   }
 }
 
+// ---- Empowered Vesta's longsword drop (Val:empoweredVesta) ---------------------------------------
+// Hard Mode Boss Rush only: when the Araxxor wave (wave 6, and its repeats on waves 16, 26, ...) is
+// cleared, each human player still in the run rolls 1% once per run. Not boosted by any drop multiplier.
+const EMPOWERED_VESTA_DROP_CHANCE = 0.01;
+const EMPOWERED_VESTA_WAVE_INDEX = 6;
+
+function empoweredVestaPlugin() {
+  try { return require("../items/ValEmpoweredVesta.plugin"); } catch { return null; }
+}
+
+function isEmpoweredVestaEnabled() {
+  const plugin = empoweredVestaPlugin();
+  return Boolean(plugin && plugin.isEnabled());
+}
+
+function isHardAraxxorWave(wave, hardMode) {
+  if (!hardMode) return false;
+  const boss = bossForWave(wave, 1, true);
+  return boss.short === "Araxxor" && ((wave - 1) % HARD_WAVE_ROSTER.length) + 1 === EMPOWERED_VESTA_WAVE_INDEX;
+}
+
+function deliverEmpoweredVesta(player, id) {
+  const res = deliverItem(player, id, 1);
+  if (res.remaining <= 0) return res.via.join("+") || "inventory";
+  // Inventory and bank are full (or an ultimate ironman with a full inventory): drop it at their feet.
+  try {
+    const c = getCore();
+    if (c?.ItemOnGroundManager && c?.Item) {
+      c.ItemOnGroundManager.registers(player, new c.Item(id, 1));
+      return "ground";
+    }
+  } catch { /* fall through */ }
+  return "failed";
+}
+
+function rollEmpoweredVestaDrop(run, wave) {
+  if (!run || !isHardAraxxorWave(wave, Boolean(run.hardMode))) return [];
+  if (!isEmpoweredVestaEnabled()) return [];
+  const plugin = empoweredVestaPlugin();
+  const id = plugin.EMPOWERED_VESTA_ID;
+  if (!run.empoweredVestaRolled) run.empoweredVestaRolled = new Set();
+  const results = [];
+  for (const p of run.players) {
+    if (!p || p.isPlayerBot?.()) continue;
+    const key = userKeyOf(p);
+    if (run.empoweredVestaRolled.has(key)) continue;
+    run.empoweredVestaRolled.add(key);
+    const won = rngFn() < EMPOWERED_VESTA_DROP_CHANCE;
+    if (!won) {
+      results.push({ player: key, won: false });
+      continue;
+    }
+    const where = deliverEmpoweredVesta(p, id);
+    if (where === "failed") {
+      tell(p, "<col=ff0000>[Boss Rush]</col> Your " + plugin.ITEM_NAME + " could not be delivered. Please contact an admin.");
+    } else {
+      tell(p, "<col=ff7000>[Boss Rush]</col> <col=ff0000>You received " + plugin.ITEM_NAME + "!</col>" +
+        (where === "bank" ? " It was sent to your bank." : where === "ground" ? " It fell at your feet." : ""));
+      broadcast("<col=ff7000>[Boss Rush]</col> <col=ffff00>" + usernameOf(p) + "</col> received <col=ff0000>" +
+        plugin.ITEM_NAME + "</col> after defeating Araxxor in Hard Mode Boss Rush!");
+    }
+    results.push({ player: key, won: true, where });
+  }
+  return results;
+}
+
 function onBossKilled(run, killedNpc) {
   if (!run || run.ended || run.phase !== "fighting") return false;
   if (run.bossNpc && killedNpc && run.bossNpc !== killedNpc) return false;
@@ -2875,6 +2941,8 @@ function onBossKilled(run, killedNpc) {
     wave,
     hardMode: Boolean(run.hardMode),
   });
+
+  rollEmpoweredVestaDrop(run, wave);
 
   // Milestone broadcasts (Wave 5, 10, 15, ...)
   if (wave % BROADCAST_WAVE_INTERVAL === 0) {
@@ -3936,6 +4004,8 @@ module.exports = {
     registerDefinitions,
     setHubInviteOption,
     onBossKilled,
+    rollEmpoweredVestaDrop,
+    isHardAraxxorWave,
     onChoiceWindowMessage,
     handleCommand,
     handleObjectInteraction,

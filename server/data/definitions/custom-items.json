@@ -3091,5 +3091,84 @@
       "grandExchangeSellValue": 50000000,
       "guidePrice": 50000000
     }
+  },
+  {
+    "id": 50062,
+    "baseItemId": 22613,
+    "objType": {
+      "name": "Vesta's longsword (empowered)",
+      "examine": "A Vesta's longsword empowered to three times its strength. It never degrades.",
+      "inventoryActions": [
+        null,
+        "Wield",
+        null,
+        null,
+        "Drop"
+      ],
+      "note": -1,
+      "notedId": -1,
+      "unnotedId": -1,
+      "placeholder": -1,
+      "isTradable": true,
+      "isUntradable": false
+    },
+    "itemDef": {
+      "equipmentType": "WEAPON",
+      "weaponInterface": "LONGSWORD",
+      "bonuses": [
+        318,
+        363,
+        -2,
+        0,
+        0,
+        3,
+        12,
+        9,
+        0,
+        0,
+        354,
+        0,
+        0,
+        0
+      ],
+      "requirements": [
+        78,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "tradeable": true,
+      "stackable": false,
+      "sellable": true,
+      "value": 300000,
+      "highAlch": 180000,
+      "lowAlch": 120000,
+      "dropValue": 0,
+      "grandExchangeValue": 10000000,
+      "grandExchangeSellValue": 10000000,
+      "guidePrice": 10000000
+    },
+    "specialAttack": {
+      "from": 22613
+    }
   }
 ]
