@@ -331,6 +331,28 @@ function addShopBuyX(
 }
 
 /**
+ * Shop inventory side (shopside 301:0). The server enables op 6 only when Val:shopSellX is on and
+ * the shop buys items. These widgets have an onOp handler, so check the transmitted bit itself:
+ * shouldShowMenuOption alone would also show the option while the server switch is off.
+ */
+const SHOP_INVENTORY_COMPONENT = 301 << 16;
+const SHOP_SELL_X_OP = 6;
+function addShopSellX(w: any, entries: SimpleMenuEntry[], actions: any[], flags: number): void {
+    if (!w || (w.fileId | 0) !== -1 || (w.parentUid | 0) !== SHOP_INVENTORY_COMPONENT) return;
+    if (!(typeof w.itemId === "number" && w.itemId > 0)) return;
+    if (w.hidden || w.isHidden) return;
+    if ((flags & (1 << SHOP_SELL_X_OP)) === 0) return;
+    if (!entries.some((entry) => /^sell[ -]1$/i.test(String(entry.option ?? "").trim()))) return;
+    if (entries.some((entry) => /^sell[ -]x$/i.test(String(entry.option ?? "").trim()))) return;
+    if (sanitizeText(actions[SHOP_SELL_X_OP - 1])) return;
+    const examineAt = entries.findIndex((entry) => entry.opIndex === 10);
+    const cancelAt = entries.findIndex((entry) => entry.option === "Cancel");
+    const at = examineAt >= 0 ? examineAt : cancelAt >= 0 ? cancelAt : entries.length;
+    const target = entries.find((entry) => entry.opIndex != null && entry.opIndex > 0)?.target;
+    entries.splice(at, 0, buildWidgetOpEntry(w, SHOP_SELL_X_OP - 1, "Sell X", target));
+}
+
+/**
  * An inventory item's menu as the client plugins order it (e.g. a swapped left-click), including
  * Sell menus on the shop's inventory side. `menu` is true for the opened right-click menu, which
  * plugins may extend.
@@ -511,6 +533,7 @@ export function deriveRawMenuEntriesForWidget(
         if (verb) entries.push({ option: verb, target, opIndex: 0 });
     }
     addShopBuyX(w, entries, actions, flags, opMask, hasOnOpHandler);
+    addShopSellX(w, entries, actions, flags);
 
     // widget menus use configured ops (actions + flags + handlers).
     // Do not synthesize fallback Examine options for item widgets here.

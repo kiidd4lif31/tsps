@@ -115,6 +115,25 @@ export class ShopManager {
     private static restockTaskRunning = false;
     private static readonly currencyHandlers = new Map<string, ShopCurrencyHandler>();
     private static readonly stockSources: ShopStockSource[] = [];
+    /** Val:shopSellX: the shop opening a pending Sell X prompt belongs to. Refreshes keep it. */
+    private static readonly sellXSessions = new WeakMap<object, object>();
+    private static readonly SELL_X_OP = 6;
+
+    private static sellXEnabled(): boolean {
+        const request = { enabled: false };
+        PluginManager.emitCustomEvent("val:shop-sell-x", request);
+        return request.enabled === true;
+    }
+
+    private static offersSellX(shop: RuntimeShop): boolean {
+        if (!this.sellXEnabled()) return false;
+        if (shop.definition.getSalesPolicy().buysNothing === true && !this.buysNothingBuyback(shop, -1)) return false;
+        if (this.BUYBACK_CURRENCIES.has(String(shop.definition.getCurrency()).toUpperCase())) {
+            return this.isGeneralStore(shop) || shop.originalAmounts.size > 0;
+        }
+        if (this.specialistBuyback(shop) > 0 && shop.originalAmounts.size > 0) return true;
+        return [...shop.originalAmounts.keys()].some((itemId) => this.buysItem(shop, itemId));
+    }
 
     public static registerCurrency(name: string, handler: ShopCurrencyHandler): void {
         if (!name || !handler || typeof handler.amount !== "function" || typeof handler.add !== "function" || typeof handler.remove !== "function") {
@@ -285,6 +304,7 @@ export class ShopManager {
         }
         this.activeShopByPlayer.delete(player);
         this.activeTargetByPlayer.delete(player);
+        this.sellXSessions.delete(player);
         player.getSession?.().sendClientPacket?.(encodeShopClose());
     }
 
@@ -356,6 +376,8 @@ export class ShopManager {
         const itemId = inventoryItem.getId();
         if (action.kind === "value") {
             this.priceCheck(player, shop, itemId, false, inventoryItem);
+        } else if (action.kind === "x" && this.sellXEnabled()) {
+            this.promptSellX(player, shop, action.slot, inventoryItem);
         } else if (action.kind === "x") {
             player.setEnteredAmountAction({
                 execute: (amount: number) => this.sellItem(player, shop, inventoryItem, amount),
@@ -423,7 +445,16 @@ export class ShopManager {
         if (packet.groupId === this.SIDE_INTERFACE_ID && packet.childId === 0) {
             const item = player.getInventory().getItems()[packet.slot];
             if (!item || item.getId() < 0) return true;
-            if (examine) {
+            const sellX = !examine && this.sellXEnabled() &&
+                (/^sell[ -]x$/i.test(option) || (packet.buttonNum === this.SELL_X_OP && !option));
+            if (sellX) {
+                const shop = this.currentShop(player);
+                if (!shop) return true;
+                // Native item ids are 16 bits on the wire.
+                if (packet.itemId != null && packet.itemId > 0 &&
+                    (packet.itemId & 0xffff) !== (item.getId() & 0xffff)) return true;
+                this.promptSellX(player, shop, packet.slot, item);
+            } else if (examine) {
                 examineItem(player, item.getId(), item.getAmount());
             } else {
                 this.handleItemContainerAction(player, {
@@ -437,6 +468,54 @@ export class ShopManager {
             return true;
         }
         return false;
+    }
+
+    private static promptSellX(player: any, shop: RuntimeShop, slot: number, item: Item): void {
+        const inventory = player.getInventory();
+        if (!Number.isInteger(slot) || slot < 0 || slot >= inventory.capacity() ||
+            inventory.getItems()[slot] !== item || !item || item.getId() <= 0 || item.getAmount() <= 0) return;
+        const itemId = item.getId();
+        const stockId = ItemDefinition.forId(itemId).unNote();
+        // An item this shop refuses gets the same message as the fixed sell options, without a prompt.
+        if ((shop.definition.getCurrency() === "COINS" && this.isBloodMoneyShopItem(stockId)) ||
+            !this.buysItem(shop, stockId) || !this.canSell(shop, item, player)) {
+            this.sellItem(player, shop, item, 0);
+            return;
+        }
+
+        let session = this.sellXSessions.get(player);
+        if (!session) {
+            session = {};
+            this.sellXSessions.set(player, session);
+        }
+        const opened = session;
+        let answered = false;
+        player.setEnteredAmountAction({
+            acceptsZero: true,
+            acceptsNegative: true,
+            execute: (amount: number) => {
+                if (answered) return;
+                answered = true;
+                if (!this.sellXEnabled()) return;
+                if (!this.isOpen(player) || this.currentShop(player) !== shop ||
+                    this.sellXSessions.get(player) !== opened || player.isDyingReturn?.() === true) {
+                    player.sendMessage("The shop has closed. Nothing was sold.");
+                    return;
+                }
+                if (typeof amount !== "number" || !Number.isInteger(amount) || amount <= 0) {
+                    player.sendMessage("Enter a whole number greater than 0.");
+                    return;
+                }
+                const held = player.getInventory().getItems()[slot];
+                if (held !== item || held.getId() !== itemId || held.getAmount() <= 0) {
+                    player.sendMessage("That item is no longer in your inventory slot. Nothing was sold.");
+                    return;
+                }
+                this.sellItem(player, shop, held, Math.min(amount, 0x7fffffff), true);
+            },
+            cancel: () => { answered = true; },
+        });
+        player.getPacketSender().sendEnterAmountPrompt("How many would you like to sell?");
     }
 
     /** The player's open shop; `stock` is in display order, so an entry's index is its display slot. */
@@ -550,6 +629,7 @@ export class ShopManager {
     private static setActiveShop(player: any, shopId: number, targetUid: number): void {
         this.close(player);
         this.activeShopByPlayer.set(player, shopId);
+        this.sellXSessions.set(player, {});
         this.activeTargetByPlayer.set(player, targetUid);
         const viewers = this.viewersByShopId.get(shopId) ?? new Set<any>();
         viewers.add(player);
@@ -590,7 +670,9 @@ export class ShopManager {
             .sendInterfaceScript(1074, [inventoryId, this.title(shop.definition.getName()), -1, 0, this.offersBuyFifty(shop.definition.getId()) ? 1 : 0])
             .sendInterfaceFlagsRange((this.MAIN_INTERFACE_ID << 16) | 16, 0, 299, 1662)
             .sendInterfaceScript(149, [this.SIDE_INTERFACE_ID << 16, 93, 4, 7, 0, -1, "Value", "Sell 1", "Sell 5", "Sell 10", "Sell 50"])
-            .sendInterfaceFlagsRange(this.SIDE_INTERFACE_ID << 16, 0, 27, 1086)
+            // Bit 6 enables op 6, which the client labels "Sell X" (Val:shopSellX).
+            .sendInterfaceFlagsRange(this.SIDE_INTERFACE_ID << 16, 0, 27,
+                this.offersSellX(shop) ? 1086 | (1 << this.SELL_X_OP) : 1086)
             .sendItemContainer(player.getInventory(), this.INVENTORY_INTERFACE_ID);
         player.getSession().sendClientPacket(encodeShopOpen(
             String(shop.definition.getId()), this.title(shop.definition.getName()),
@@ -900,7 +982,8 @@ export class ShopManager {
         player: any,
         shop: RuntimeShop,
         item: any,
-        amount: number
+        amount: number,
+        customAmount = false
     ): void {
         const itemId = item?.getId?.();
         if (!Number.isInteger(itemId)) {
@@ -937,7 +1020,8 @@ export class ShopManager {
             return held?.getId() === itemId && this.canSell(shop, held, player);
         });
         const held = sellable.reduce((total, index) => total + inventory.getItems()[index].getAmount(), 0);
-        let quantity = Math.min(this.normalizeAmount(amount), this.MAX_ACTION_AMOUNT, held);
+        const maxAmount = customAmount ? 0x7fffffff : this.MAX_ACTION_AMOUNT;
+        let quantity = Math.min(this.normalizeAmount(amount), maxAmount, held);
         if (quantity <= 0) {
             return;
         }
@@ -957,10 +1041,18 @@ export class ShopManager {
         // restores stock after the transaction (the league keep-stock hook).
         let payment = quantity * price;
         if (this.stockPriced(shop)) {
-            payment = 0;
-            for (let offset = 0; offset < quantity; offset++) {
-                payment += this.sellPrice(shop, definition, player, offset);
+            if (customAmount && quantity > this.MAX_ACTION_AMOUNT) {
+                payment = this.bulkSellPayment(shop, definition, player, price, quantity);
+            } else {
+                payment = 0;
+                for (let offset = 0; offset < quantity; offset++) {
+                    payment += this.sellPrice(shop, definition, player, offset);
+                }
             }
+        }
+        if (customAmount && !this.sellXPaymentFits(player, shop, payment)) {
+            player.sendMessage("You don't have enough inventory space.");
+            return;
         }
         if (!this.canReceivePayment(player, shop.definition.getCurrency(), sellable, quantity, payment)) {
             player.sendMessage("You don't have enough inventory space.");
@@ -989,6 +1081,71 @@ export class ShopManager {
         Sounds.sendSound(player, Sound.DROP_ITEM);
         this.refresh(shop.definition.getId());
         this.ensureRestockTask();
+    }
+
+    /** Custom Sell X amounts must not take any currency past the 32-bit maximum. */
+    private static sellXPaymentFits(player: any, shop: RuntimeShop, payment: number): boolean {
+        const max = 0x7fffffff;
+        if (!Number.isFinite(payment) || payment < 0 || payment > max) return false;
+        const currency = shop.definition.getCurrency();
+        const handler = this.currencyHandlers.get(currency);
+        const currencyItem = handler ? handler.itemId : this.currencyItemId(currency);
+        if (currencyItem > 0) return true; // canReceivePayment checks inventory and inventory space
+        let balance: number;
+        if (handler) balance = Math.max(0, Number(handler.amount(player)) || 0);
+        else if (currency === "POINTS") balance = this.currencyAmount(player, currency);
+        else return true;
+        return balance + payment <= max;
+    }
+
+    /**
+     * The exact sum of a large Sell X sale. The Wiki price only moves one way as the shop's stock
+     * rises, so runs of units with the same price are found by binary search and added at once.
+     */
+    private static bulkSellPayment(shop: RuntimeShop, definition: ItemDefinition, player: any, first: number, quantity: number): number {
+        const last = quantity - 1;
+        const rawLast = this.ratedSellPrice(shop, definition, last);
+        if (this.ratedSellPrice(shop, definition, 0) === rawLast) {
+            return quantity * first;
+        }
+
+        let total = 0;
+        let offset = 0;
+        let previousRaw: number | null = null;
+        let previousPrice = 0;
+        while (offset < quantity) {
+            const raw = this.ratedSellPrice(shop, definition, offset);
+            const each = offset === 0 ? first
+                : raw === previousRaw ? previousPrice
+                : this.sellPrice(shop, definition, player, offset);
+            let end = last;
+            if (rawLast !== raw) {
+                let good = offset;
+                let bad = last;
+                let step = 1;
+                while (good + 1 < bad) {
+                    const probe = Math.min(bad, good + step);
+                    if (this.ratedSellPrice(shop, definition, probe) !== raw) {
+                        bad = probe;
+                        break;
+                    }
+                    good = probe;
+                    step *= 2;
+                }
+                while (bad - good > 1) {
+                    const mid = good + Math.floor((bad - good) / 2);
+                    if (this.ratedSellPrice(shop, definition, mid) === raw) good = mid;
+                    else bad = mid;
+                }
+                end = good;
+            }
+            total += each * (end - offset + 1);
+            if (total > 0x7fffffff) return 0x7fffffff + 1;
+            offset = end + 1;
+            previousRaw = raw;
+            previousPrice = each;
+        }
+        return total;
     }
 
     private static restockShop(shop: RuntimeShop): boolean {
